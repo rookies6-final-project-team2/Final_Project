@@ -12,6 +12,11 @@ services:
       - "8189:8189/udp"    # WebRTC ICE(UDP)
       - "9997:9997"        # Control API
       - "9996:9996"        # Playback API (녹화 구간 재생)
+    volumes:
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro   # 이미지 설정 + cam2 경로
+    environment:
+      # cam2 원본 주소 (계정 포함 → .env 에만). 비어 있으면 cam2 는 대기 상태
+      MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:-publisher}
 
   gst-engine:
     build: ./engine

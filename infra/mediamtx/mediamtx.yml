@@ -1,0 +1,24 @@
+# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 cam2 경로만 추가한 설정
+# compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 대체함
+rtspTransports: [tcp]
+
+paths:
+  webcam:
+    source: publisher
+    record: false
+  cam1:
+    runOnInit: >-
+      ffmpeg -nostdin -hide_banner -loglevel warning
+      -re -stream_loop -1 -i /videos/cam1.mp4
+      -map 0:v:0 -c:v copy
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
+    runOnInitRestart: true
+    record: true
+    recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+    recordDeleteAfter: 1d
+  # 실습실 IP 카메라 중계. 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고
+  # compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
+  cam2:
+    source: publisher
+    rtspTransport: tcp
+    record: false
