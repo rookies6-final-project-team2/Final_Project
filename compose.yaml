@@ -28,5 +28,7 @@ services:
       - mediamtx
     environment:
       RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
+      RTSP_URL_CAM2: ${RTSP_URL_CAM2:-}   # 비어 있으면 cam1 만 수신
+      STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
