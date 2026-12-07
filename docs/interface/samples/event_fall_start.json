@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "event_id": "c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45",
+  "seq": 0,
+  "camera_id": "cam1",
+  "type": "fall",
+  "state": "start",
+  "roi_id": "roi-full",
+  "track_id": 12,
+  "entered_at": 1795445100000,
+  "started_at": 1795445102000,
+  "ts": 1795445102000,
+  "ts_source": "ntp",
+  "ended_at": null,
+  "duration_ms": 2000,
+  "end_reason": null,
+  "bbox": [
+    0.5204,
+    0.7211,
+    0.7012,
+    0.8603
+  ],
+  "conf": 0.803,
+  "rule": {
+    "type": "fall",
+    "aspect_ratio_min": 1.2,
+    "hold_ms": 2000,
+    "clear_ms": 3000,
+    "schedule": null,
+    "min_conf": 0.11,
+    "track_lost_ms": 1500,
+    "cooldown_ms": 10000
+  },
+  "config_source": "file",
+  "config_version": 1,
+  "snapshot": {
+    "ts": 1795445102000,
+    "path": "cam1/c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45.jpg"
+  },
+  "frame_objects": [
+    {
+      "track_id": 12,
+      "class": "person",
+      "conf": 0.803,
+      "bbox": [
+        0.5204,
+        0.7211,
+        0.7012,
+        0.8603
+      ],
+      "roi_ids": [
+        "roi-full"
+      ]
+    }
+  ]
+}

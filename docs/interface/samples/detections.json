@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "camera_id": "cam1",
+  "engine_run_id": "5d0b7c2e-8a41-4f6b-9c3d-2e7f1a6b8c90",
+  "frame_seq": 1530,
+  "ts": 1795445017123,
+  "ts_source": "ntp",
+  "recv_ts": 1795445017131,
+  "infer_ms": 18.4,
+  "width": 1280,
+  "height": 720,
+  "model": "yolo11n-person-v0.1",
+  "objects": [
+    {
+      "track_id": 7,
+      "class": "person",
+      "conf": 0.912,
+      "bbox": [
+        0.4123,
+        0.3011,
+        0.4987,
+        0.882
+      ],
+      "roi_ids": [
+        "roi-store"
+      ]
+    }
+  ]
+}

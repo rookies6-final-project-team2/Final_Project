@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "event_id": "3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11",
+  "seq": 0,
+  "camera_id": "cam1",
+  "type": "intrusion",
+  "state": "start",
+  "roi_id": "roi-store",
+  "track_id": 7,
+  "entered_at": 1795445016123,
+  "started_at": 1795445017123,
+  "ts": 1795445017123,
+  "ts_source": "ntp",
+  "ended_at": null,
+  "duration_ms": 1000,
+  "end_reason": null,
+  "bbox": [
+    0.4123,
+    0.3011,
+    0.4987,
+    0.882
+  ],
+  "conf": 0.912,
+  "rule": {
+    "type": "intrusion",
+    "min_ms": 1000,
+    "clear_ms": 2000,
+    "schedule": {
+      "tz": "Asia/Seoul",
+      "windows": [
+        {
+          "days": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "start": "22:00",
+          "end": "07:00"
+        }
+      ]
+    },
+    "min_conf": 0.11,
+    "track_lost_ms": 1500,
+    "cooldown_ms": 10000
+  },
+  "config_source": "file",
+  "config_version": 1,
+  "snapshot": {
+    "ts": 1795445017123,
+    "path": "cam1/3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11.jpg"
+  },
+  "frame_objects": [
+    {
+      "track_id": 7,
+      "class": "person",
+      "conf": 0.912,
+      "bbox": [
+        0.4123,
+        0.3011,
+        0.4987,
+        0.882
+      ],
+      "roi_ids": [
+        "roi-store"
+      ]
+    }
+  ]
+}

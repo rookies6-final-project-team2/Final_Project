@@ -1,0 +1,32 @@
+id: 1
+event: camera.status
+data: {"camera_id":"cam1","status":"online","last_frame_ts":1795445019987}
+
+id: 2
+event: event.created
+data: {"event_id":"3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11","camera_id":"cam1","type":"intrusion","started_at":1795445017123,"updated_at":1795445017300,"priority":"NORMAL","review_status":"WAITING"}
+
+id: 3
+event: event.updated
+data: {"event_id":"3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11","updated_at":1795445018900,"priority":"NORMAL"}
+
+id: 4
+event: ping
+data: {}
+
+id: 5
+event: event.updated
+data: {"event_id":"3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11","updated_at":1795445034600,"priority":"NORMAL"}
+
+id: 6
+event: event.created
+data: {"event_id":"8a2d4e61-3c5f-4b7a-9e12-6f0b1c3d5a77","camera_id":"cam1","type":"loitering","started_at":1795445070000,"updated_at":1795445070200,"priority":"NORMAL","review_status":"WAITING"}
+
+id: 7
+event: event.updated
+data: {"event_id":"8a2d4e61-3c5f-4b7a-9e12-6f0b1c3d5a77","updated_at":1795445071400,"priority":"LOW"}
+
+id: 8
+event: event.created
+data: {"event_id":"c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45","camera_id":"cam1","type":"fall","started_at":1795445102000,"updated_at":1795445102500,"priority":"NORMAL","review_status":"WAITING"}
+

@@ -136,7 +136,9 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | 탐지 모델 | YOLO(Ultralytics) 등, PyTorch, CUDA | `model/` (추후) | |
 | VLM | 추후 확정 (모델 · 호스팅 방식) | `vlm/` (추후) | |
 | Messaging | MQTT(Mosquitto), SSE | | |
-| Backend / Frontend / DB / Mobile | 추후 확정 | | |
+| Backend | Python **3.12**, FastAPI, aiomqtt(MQTT 구독), SSE (12/07 확정) | `backend/` (12/9 뼈대) | |
+| DB | PostgreSQL, SQLAlchemy · Alembic (12/07 확정, 버전은 12/9 DB 구현 때 기재) | `backend/` | |
+| Frontend / Mobile | 추후 확정 (웹: 전승호) | | |
 | Infra | Docker, Docker Compose, Docker Hub, AWS | | |
 | Hardware | IR 지원 RTSP IP 카메라, GPU 서버 (Core Ultra 9 285K · RTX 5080 · 2TB) | | |
 
@@ -229,7 +231,7 @@ copy .env.example .env
 | 사람 탐지 모델 | `model/` | 데이터 확보 전략 수립 단계 | [model/README.md](model/README.md) |
 | AI 엔진 | `engine/` | ✅ RTSP 수신 · 프레임별 타임스탬프 · 재연결 → 다음: YOLO 연결, MQTT 발행 | [engine/README.md](engine/README.md) |
 | VLM | `vlm/` | 모델 · 호스팅 방식 검토 | [vlm/README.md](vlm/README.md) |
-| 백엔드 | `backend/` | 프레임워크 · DB 확정 전 | [backend/README.md](backend/README.md) |
+| 백엔드 | `backend/` | FastAPI + PostgreSQL 확정(12/07), 뼈대 12/9 → 개발 중에는 `docs/interface/samples/` mock으로 테스트 | [backend/README.md](backend/README.md) |
 | 웹 | `web/` | 프레임워크 확정 전 · WebRTC 영상은 지금 테스트 가능 | [web/README.md](web/README.md) |
 | 인프라 | `infra/` | ✅ 가상 카메라 + 엔진 이미지 구성 | [infra/README.md](infra/README.md) |
 
