@@ -9,7 +9,7 @@
   "infer_ms": 18.4,
   "width": 1280,
   "height": 720,
-  "model": "yolo11n-person-v0.1",
+  "model": "yolo26s-person-v2",
   "objects": [
     {
       "track_id": 7,

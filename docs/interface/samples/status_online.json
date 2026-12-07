@@ -12,6 +12,6 @@
   "config_source": "file",
   "config_version": 1,
   "engine_version": "develop",
-  "model": "yolo11n-person-v0.1",
+  "model": "yolo26s-person-v2",
   "last_error": null
 }
