@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "camera_id": "cam1",
+  "state": "online",
+  "ts": 1795445020000,
+  "last_frame_ts": 1795445019987,
+  "fps_in": 15.0,
+  "fps_infer": 14.8,
+  "delay_ms_avg": 8.2,
+  "infer_ms_avg": 18.1,
+  "active_events": 1,
+  "config_source": "file",
+  "config_version": 1,
+  "engine_version": "develop",
+  "model": "yolo11n-person-v0.1",
+  "last_error": null
+}

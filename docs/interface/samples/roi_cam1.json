@@ -1,0 +1,130 @@
+{
+  "schema_version": "1.0",
+  "camera_id": "cam1",
+  "config_version": 1,
+  "updated_at": 1795445000000,
+  "common": {
+    "min_conf": 0.11,
+    "track_lost_ms": 1500,
+    "cooldown_ms": 10000
+  },
+  "rois": [
+    {
+      "roi_id": "roi-store",
+      "name": "매장 내부",
+      "polygon": [
+        [
+          0.3,
+          0.35
+        ],
+        [
+          0.75,
+          0.35
+        ],
+        [
+          0.75,
+          0.95
+        ],
+        [
+          0.3,
+          0.95
+        ]
+      ],
+      "enabled": true,
+      "rules": [
+        {
+          "type": "intrusion",
+          "min_ms": 1000,
+          "clear_ms": 2000,
+          "schedule": {
+            "tz": "Asia/Seoul",
+            "windows": [
+              {
+                "days": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7
+                ],
+                "start": "22:00",
+                "end": "07:00"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "roi_id": "roi-entrance",
+      "name": "출입구",
+      "polygon": [
+        [
+          0.05,
+          0.4
+        ],
+        [
+          0.25,
+          0.4
+        ],
+        [
+          0.25,
+          0.95
+        ],
+        [
+          0.05,
+          0.95
+        ]
+      ],
+      "enabled": true,
+      "rules": [
+        {
+          "type": "loitering",
+          "dwell_ms": 30000,
+          "clear_ms": 3000,
+          "schedule": null
+        },
+        {
+          "type": "leaving",
+          "requires": "intrusion",
+          "lookback_ms": 600000,
+          "schedule": null
+        }
+      ]
+    },
+    {
+      "roi_id": "roi-full",
+      "name": "화면 전체",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "enabled": true,
+      "rules": [
+        {
+          "type": "fall",
+          "aspect_ratio_min": 1.2,
+          "hold_ms": 2000,
+          "clear_ms": 3000,
+          "schedule": null
+        }
+      ]
+    }
+  ]
+}

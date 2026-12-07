@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "event_id": "8a2d4e61-3c5f-4b7a-9e12-6f0b1c3d5a77",
+  "seq": 0,
+  "camera_id": "cam1",
+  "type": "loitering",
+  "state": "start",
+  "roi_id": "roi-entrance",
+  "track_id": 9,
+  "entered_at": 1795445040000,
+  "started_at": 1795445070000,
+  "ts": 1795445070000,
+  "ts_source": "ntp",
+  "ended_at": null,
+  "duration_ms": 30000,
+  "end_reason": null,
+  "bbox": [
+    0.1105,
+    0.4012,
+    0.1702,
+    0.9033
+  ],
+  "conf": 0.874,
+  "rule": {
+    "type": "loitering",
+    "dwell_ms": 30000,
+    "clear_ms": 3000,
+    "schedule": null,
+    "min_conf": 0.11,
+    "track_lost_ms": 1500,
+    "cooldown_ms": 10000
+  },
+  "config_source": "file",
+  "config_version": 1,
+  "snapshot": {
+    "ts": 1795445070000,
+    "path": "cam1/8a2d4e61-3c5f-4b7a-9e12-6f0b1c3d5a77.jpg"
+  },
+  "frame_objects": [
+    {
+      "track_id": 9,
+      "class": "person",
+      "conf": 0.874,
+      "bbox": [
+        0.1105,
+        0.4012,
+        0.1702,
+        0.9033
+      ],
+      "roi_ids": [
+        "roi-entrance",
+        "roi-full"
+      ]
+    }
+  ]
+}
