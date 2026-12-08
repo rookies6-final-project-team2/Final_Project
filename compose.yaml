@@ -12,6 +12,11 @@ services:
       - "8189:8189/udp"    # WebRTC ICE(UDP)
       - "9997:9997"        # Control API
       - "9996:9996"        # Playback API (녹화 구간 재생)
+    volumes:
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro   # 이미지 설정 + cam2 경로
+    environment:
+      # cam2 원본 주소 (계정 포함 → .env 에만). 비어 있으면 cam2 는 대기 상태
+      MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:-publisher}
 
   gst-engine:
     build: ./engine
@@ -23,5 +28,7 @@ services:
       - mediamtx
     environment:
       RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
+      RTSP_URL_CAM2: ${RTSP_URL_CAM2:-}   # 비어 있으면 cam1 만 수신
+      STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
