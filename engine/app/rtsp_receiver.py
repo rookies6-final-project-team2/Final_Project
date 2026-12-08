@@ -29,6 +29,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import gi
 import numpy as np
@@ -49,6 +50,7 @@ STALL_SEC = max(3, int(os.getenv("STALL_SEC", "10")))
 
 NTP_UNIX_OFFSET_S = 2208988800  # 1900-01-01 ~ 1970-01-01 초 차이
 NTP_CAPS = None  # Gst.init 이후 생성
+ENGINE_RUN_ID = str(uuid4())  # 엔진 프로세스의 모든 카메라와 RTSP 재연결에서 공유
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,8 @@ class ReceivedFrame:
     """소비자가 보관할 수 있는 원본 BGR 복사본과 같은 프레임의 UTC epoch ms."""
 
     camera_id: str
+    engine_run_id: str
+    frame_seq: int
     bgr: np.ndarray
     width: int
     height: int
@@ -167,6 +171,7 @@ class CameraReceiver:
             buf.unmap(info)
 
         self.last_frame_mono = time.monotonic()
+        frame_seq = self.frame_count  # 카메라별 0부터 시작, 재연결 시에도 유지
         self.frame_count += 1
         if not self.got_first_frame:
             self.got_first_frame = True
@@ -188,7 +193,8 @@ class CameraReceiver:
             )
         if self.on_frame is not None:
             received = ReceivedFrame(
-                camera_id=self.cam_id, bgr=frame, width=w, height=h,
+                camera_id=self.cam_id, engine_run_id=ENGINE_RUN_ID, frame_seq=frame_seq,
+                bgr=frame, width=w, height=h,
                 ts=round(ntp_unix * 1000) if ntp_unix is not None else recv_ts,
                 ts_source="ntp" if ntp_unix is not None else "recv",
                 recv_ts=recv_ts,

@@ -8,6 +8,7 @@ AI 엔진: GStreamer RTSP 수신, 프레임별 타임스탬프 추출 → (예�
 - 탐지 어댑터는 `main(on_frame=소비자)` 또는 `CameraReceiver(cam_id, url, on_frame=소비자)`로 연결한다. 소비자는 디코딩한 프레임마다 `ReceivedFrame` 하나를 받는다.
 - `bgr`는 보관 가능한 원본 크기 `uint8[height,width,3]` 복사본이다. `camera_id`, `width`, `height`, `recv_ts`와 함께 전달한다. 시각은 UTC Unix 밀리초이며, RTCP SR 기준 시각이 있으면 `ts_source="ntp"`, 없으면 `ts_source="recv"`와 `ts=recv_ts`를 사용한다.
 - 소비자는 카메라별 스트리밍 스레드에서 동기 호출된다. 시간이 오래 걸리는 추론은 소비자에서 작업 큐로 넘긴다. `PRINT_EVERY`는 로그 주기에만 적용된다.
+- 프레임 키는 `(camera_id, engine_run_id, frame_seq)`다. 실행 ID(UUID)는 한 엔진 프로세스의 모든 카메라가 공유한다. 번호는 카메라별로 0부터 시작하고 RTSP 재연결 후에도 이어진다. 엔진 프로세스를 재시작하면 실행 ID가 바뀌고 번호도 0부터 다시 시작한다.
 
 ## 구조
 
