@@ -99,7 +99,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
 |---|---|
 | 기준점 | bbox 하단 중심 `((x1+x2)/2, y2)`. 이 점이 다각형 안이면 ROI 안. 경계 위는 안으로 취급. 세부 규칙(하단 두 점 등)은 TC-16 실험 후 선택(4.3) |
 | min_conf (D-6 확정) | `conf < min_conf`인 객체는 **판정에만** 쓰지 않음(`roi_ids`는 채움). 기본값 = 모델 운영 임계값, 오탐 많은 카메라만 ROI 설정에서 올림 |
-| 시간대 | `schedule`이 null이면 항상 판정. 진행 중 시간대가 끝나면 `schedule_ended`로 end. `end < start`면 다음 날까지 (22:00~07:00) |
+| 시간대 | `schedule`이 null이면 항상 판정. 진행 중 시간대가 끝나면 `schedule_ended`로 end. `end < start`면 다음 날까지 (22:00~07:00). 자정을 넘는 구간은 시작한 날 요일 기준(끝나는 쪽도 같은 기준). 예: days에 월요일만 있으면 월요일 22:00 ~ 화요일 07:00이 감시 시간이고 화요일 07:00에 schedule_ended. days에 화요일만 있으면 화요일 00:00~07:00은 감시 안 함(월요일 밤 시간대 소속). 시간대 시작 전부터 ROI 안에 있던 대상은 시간대 시작부터 min_ms를 셈. 예: 21:59:59 진입 → entered_at 22:00:00, start 22:00:01(min_ms 1000). 감시 시간 전 체류는 침입이 아니므로 entered_at·duration_ms·재생 구간에서 제외 |
 | 추적 끊김 | 진행 중 이벤트의 대상이 `track_lost_ms` 동안 안 보이면 `track_lost`로 end, `ended_at` = 마지막으로 본 프레임 ts. 마지막 관측 이후 시간은 체류 시간에 더하지 않음 |
 | 시작 전 트랙 소실 | start 전 대상이 `track_lost_ms` 이내로 안 보였다가 같은 `track_id`로 돌아오면 `entered_at`을 이어서 씀. 더 길면 후보를 버리고, 다시 나타나면 새 `entered_at`으로 시작. 추적기가 새 `track_id`를 주면 다른 사람으로 봄(알려진 한계) |
 | 쿨다운 | 같은 (track_id, roi_id, type)은 end 후 `cooldown_ms` 동안 다시 만들지 않음. 다른 사람은 독립 |
@@ -108,7 +108,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
 | 배회 (D-3 확정) | 기준점이 ROI 안에 `dwell_ms` 이상(10초~10분) → start. `clear_ms` 안에 돌아오면 체류 시간을 **이어서** 셈(밖에 있던 시간 포함). `clear_ms`가 지나면 start 전에는 체류 시간 초기화, start 후에는 `condition_cleared` end |
 | 쓰러짐 (3.30) | roi-full 안 사람의 bbox **가로/세로 비율 ≥ `aspect_ratio_min`**이 `hold_ms` 이상 → start(`started_at` = hold_ms를 채운 프레임). 비율 미만이 `clear_ms` 이상 → `condition_cleared` end. 비율은 **픽셀 기준**(정규화 bbox × width/height)으로 계산. 기준값은 임시(1.2 · 2000 · 3000), 4.3에서 확정 |
 | 이탈 | 3.19(12/21~)에서 구현. D-1은 12/9 확정 예정. 이번 모듈은 `leaving` 규칙을 읽기만 하고 판정하지 않음 |
-| 시각 필드 | `entered_at` = 기준점이 ROI에 들어온 첫 프레임 ts, `duration_ms` = end는 `ended_at − entered_at`, 그 외 `ts − entered_at`. `condition_cleared`의 `ended_at` = 벗어난 첫 프레임 ts. bbox·conf = ts 프레임에서 본 대상 값(start·update·end 공통). track_lost면 마지막으로 본 프레임 값 |
+| 시각 필드 | `entered_at` = max(기준점이 ROI에 들어온 첫 프레임 ts, 해당 시간대 구간의 시작 시각). schedule이 null이면 들어온 첫 프레임 ts, `duration_ms` = end는 `ended_at − entered_at`, 그 외 `ts − entered_at`. `condition_cleared`의 `ended_at` = 벗어난 첫 프레임 ts. bbox·conf = ts 프레임에서 본 대상 값(start·update·end 공통). track_lost면 마지막으로 본 프레임 값 |
 | ts 처리 | `ts_source`가 `recv`인 프레임도 판정에 그대로 쓰고, 이벤트의 `ts_source`는 그 프레임 값을 복사. `ts`가 직전 처리 `ts`보다 작거나 같으면 `roi_ids`만 채우고 판정 타이머는 건드리지 않음(로그만 남김). `ts`가 앞으로 크게 건너뛰면 그 사이는 안 보인 것으로 보고 시작 전 트랙 소실·추적 끊김 규칙을 그대로 적용 |
 
 ## 4. 테스트
