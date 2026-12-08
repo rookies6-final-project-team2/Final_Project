@@ -12,7 +12,7 @@ frame(numpy) ──▶ [탐지 어댑터 3.11] ──▶ FrameInput ──▶ [�
 
 | 모듈 | 담당 | 하는 일 | 하지 않는 일 |
 |---|---|---|---|
-| 탐지 어댑터 | 이주혁 | 모델 추론(모델별 imgsz · 운영 임계값), 추적(track_id), bbox 0~1 정규화 | ROI 판정 |
+| 탐지 어댑터 | 이주혁 | 모델 추론(모델별 imgsz · 운영 임계값), 추적(ByteTrack, track_id), bbox 0~1 정규화 | ROI 판정 |
 | 규칙 모듈 | 김지우(침입·배회), 윤수연(쓰러짐) | 기준점 계산, `roi_ids` 채우기, min_conf 적용, 이벤트 start · update · end 상태 관리, `event_id` · `seq` 발급 | 모델 호출, MQTT 발행, 이미지 저장 |
 | 엔진 발행부 | 이주혁(연동), 서다영(3.6 발행) | `schema_version` · `config_source` · `config_version` · `snapshot` · `frame_objects` 붙여 발행 | 판정 |
 
@@ -56,6 +56,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
 - `bbox`는 정규화 `[x1, y1, x2, y2]`, 원점 왼쪽 위
 - `objects`에는 **모델 운영 임계값 이상**만 들어옴 (v2 0.11, 통합 모델은 12/17 평가 후)
 - `track_id`가 `null`인 객체는 판정에 쓰지 않음 (추적이 아직 안 붙음)
+- 추적기는 ByteTrack(Ultralytics 기본 설정에서 시작, BoT-SORT 비교는 시연 뒤). `track_buffer`(프레임 수)는 `track_lost_ms`보다 길게 둔다. 예: 15fps에서 기본 30프레임 = 2초 > `track_lost_ms` 1500ms. 짧으면 추적기가 먼저 `track_id`를 버려서 시작 전 트랙 소실·추적 끊김 규칙이 의도대로 동작하지 않음 (탐지 명세 v0.9)
 
 ### 2.2 FrameOutput (규칙 모듈 → 엔진 발행부)
 
