@@ -35,5 +35,33 @@ docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/events 
 docker compose exec mosquitto mosquitto_sub -h localhost -t "cctv/#" -v
 ```
 
-- 순서대로 이어서 발행하는 테스트용 스크립트는 별도로 둡니다(정성재, 12/10).
 - `mosquitto` 서비스는 3.5 브로커 설정(서다영)에서 `compose.yaml`에 추가됩니다. 그 전에는 로컬에 설치한 `mosquitto_pub`으로 `-h localhost -f <파일>`을 써도 됩니다.
+
+## 순차 발행 스크립트 (`publish_samples.ps1`)
+
+샘플 JSON을 시나리오 순서대로 이어서 발행할 때는 [publish_samples.ps1](publish_samples.ps1)을 사용합니다.
+(Windows 기본 실행 정책에서 차단되면 `powershell -ExecutionPolicy Bypass -File ...`로 실행하거나 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 1회 설정하세요.)
+
+```powershell
+# 전체 시나리오 순차 발행 (status_online → roi_cam1 → 침입 start/detections/update/end → 배회 start → 쓰러짐 start)
+powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1
+
+# 시나리오 선택 (all | basic | intrusion | loitering | fall | status | offline)
+powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Scenario basic
+powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Scenario intrusion -DelayMs 1000
+
+# 로컬에 설치한 mosquitto_pub 사용
+powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Mode local -BrokerHost localhost -Port 1883
+
+# 브로커 없이 명령·JSON 유효성만 확인
+powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -DryRun
+```
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `-Scenario` | `all` | `all`(전체), `basic`(상단 5개 예시), `intrusion`, `loitering`, `fall`, `status`, `offline` |
+| `-Mode` | `docker` | `docker`(`docker compose exec -T mosquitto mosquitto_pub`) 또는 `local`(로컬 `mosquitto_pub`) |
+| `-BrokerHost` / `-Port` | `localhost` / `1883` | 브로커 접속 호스트 및 포트 |
+| `-DelayMs` | `500` | 메시지 간 대기 시간(ms) |
+| `-IncludeOffline` | 꺼짐 | `all`/`basic` 완료 후 `status_offline.json` 추가 발행 |
+| `-DryRun` | 꺼짐 | 실제 발행 없이 JSON 파싱과 실행 명령만 확인 |
