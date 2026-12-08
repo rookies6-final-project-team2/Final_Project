@@ -1,0 +1,68 @@
+"""
+규칙 모듈 진입점: RuleEngine
+
+입출력: docs/interface/rule_module.md 2장. 순수 Python, 시계를 쓰지 않고 입력 ts만 사용한다.
+"""
+import logging
+
+from .geometry import roi_ids_for
+from .intrusion import IntrusionRule
+
+logger = logging.getLogger(__name__)
+
+
+class RuleEngine:
+    """카메라 하나의 ROI 설정으로 프레임마다 roi_ids를 채우고 이벤트를 판정한다."""
+
+    def __init__(self, camera_id, roi_config):
+        """roi_config는 MQTT 규격서 3.4 형식(samples/roi_cam1.json)."""
+        self.camera_id = camera_id
+        self._common = roi_config["common"]
+        self._rois = roi_config["rois"]
+        self._last_ts = None
+        # 규칙은 ROI 순서대로 만들어 이벤트 출력 순서를 고정함. enabled false ROI에는 만들지 않음
+        self._rules = []
+        for roi in self._rois:
+            if not roi.get("enabled", True):
+                continue
+            for rule in roi.get("rules", []):
+                if rule["type"] == IntrusionRule.TYPE:
+                    self._rules.append(IntrusionRule(camera_id, roi["roi_id"], rule, self._common))
+                # loitering · fall 은 아직 없음, leaving 은 이번 모듈에서 읽기만 하고 판정하지 않음
+
+    def process(self, frame):
+        """프레임 1개를 처리해 {"objects": roi_ids가 붙은 객체, "events": 이벤트 목록}을 돌려준다."""
+        # roi_ids는 track_id가 없거나 conf가 낮은 객체와 enabled false ROI 포함해서 채움
+        objects = [
+            dict(obj, roi_ids=roi_ids_for(obj["bbox"], self._rois))
+            for obj in frame.get("objects", [])
+        ]
+
+        ts = frame["ts"]
+        if self._last_ts is not None and ts <= self._last_ts:
+            # 시간이 되돌아간 프레임은 판정 타이머를 건드리지 않음 (rule_module.md "ts 처리")
+            logger.warning(
+                "ts가 직전 처리 ts보다 작거나 같아 판정을 건너뜀: ts=%s last_ts=%s camera_id=%s",
+                ts, self._last_ts, self.camera_id,
+            )
+            return {"objects": objects, "events": []}
+        self._last_ts = ts
+
+        # 판정 대상: track_id가 있고 conf >= min_conf (rule_module.md D-6, 기본값 = 모델 운영 임계값)
+        min_conf = self._common["min_conf"]
+        eligible = [
+            obj for obj in objects if obj.get("track_id") is not None and obj["conf"] >= min_conf
+        ]
+
+        events = []
+        for rule in self._rules:
+            events.extend(rule.step(ts, frame.get("ts_source"), eligible))
+        return {"objects": objects, "events": events}
+
+    def update_config(self, roi_config, ts):
+        """설정 변경 처리 (config_changed end). 아직 구현하지 않음."""
+        raise NotImplementedError
+
+    def close_all(self, ts, reason="engine_stop"):
+        """진행 중 이벤트를 모두 end. 아직 구현하지 않음."""
+        raise NotImplementedError
