@@ -23,7 +23,7 @@
 ├─ infra/
 │  ├─ README.md                 # 이 문서
 │  ├─ mediamtx/
-│  │  └─ mediamtx.yml           # MediaMTX 설정: cam1 가상 카메라 · cam2 실습실 카메라 중계 · Playback (2-2)
+│  │  └─ mediamtx.yml           # MediaMTX 설정: cam1 가상 카메라 · cam2 실습실 카메라 직접 수신 · 공통 녹화 · Playback (2-2)
 │  ├─ mosquitto/
 │  │  └─ mosquitto.conf          # MQTT 브로커 설정 (4-5)
 │  └─ scripts/
@@ -64,8 +64,9 @@ docker run --rm --entrypoint cat dockisig/mediamtx-cam1:1.1.0 /mediamtx.yml
 
 | 항목 | 내용 | 쓰는 곳 |
 |---|---|---|
-| `cam1` | 가상 카메라 (`cam1.mp4` 반복 송출) + 녹화 (`/recordings`, fmp4, 1일 보관) | 엔진 cam1, 녹화 구간 |
-| `cam2` | 실습실 IP 카메라 중계. 원본 주소는 `.env`의 `CAM2_RTSP_SOURCE` → compose가 `MTX_PATHS_CAM2_SOURCE`로 넣음 (6장) | 엔진 cam2 |
+| `pathDefaults` | 모든 경로 공통 녹화 (`/recordings/{경로}`, fmp4, 1일 보관). 영상이 들어오는 경로만 파일이 생김 | 녹화 구간 (cam1 · cam2) |
+| `cam1` | 가상 카메라 (`cam1.mp4` 반복 송출) | 엔진 cam1 |
+| `cam2` | 실습실 IP 카메라. 수집 MediaMTX가 카메라에서 직접 수신(pull). 원본 주소는 `.env`의 `CAM2_RTSP_SOURCE` → compose가 `MTX_PATHS_CAM2_SOURCE`로 넣음 (6장) | 엔진 cam2 |
 | `playback: yes`, `playbackAddress: :9996` | 녹화 구간 조회 · 재생 API (4-6) | 5.1 시간축 검증, 구간 영상(3.17) |
 
 - 이 파일에 없는 설정은 MediaMTX **기본값**이 됩니다. 예를 들어 `playback`은 기본값이 `no`라서, 이 줄이 빠지면 9996 포트가 열려 있어도 응답하지 않습니다
@@ -194,7 +195,7 @@ gst-engine  | [cam1] [frame 4350] 1280x720 pts_s=290.063 ntp=2026-12-08T05:20:16
 **참고 사항**
 - 연결 직후 1~3초는 `ntp=N/A (RTCP SR 수신 전)`으로 나오고 `delay_ms`도 빠집니다. 송출측이 RTCP SR을 처음 보내기 전이라 정상입니다.
 - `delay_ms`는 **MediaMTX → 네트워크 → 엔진 수신·디코딩** 구간입니다. 가상 카메라는 MediaMTX가 자기 시계로 NTP를 붙이기 때문에 카메라 촬영 시점부터의 지연이 아닙니다.
-- cam2(실습실 카메라)도 MediaMTX를 거쳐 중계되므로, `ntp`가 카메라가 보낸 시각인지 MediaMTX가 받은 시각인지 **확인이 필요합니다** (MediaMTX 경로 설정 `useAbsoluteTimestamp`, 카메라 NTP 설정). 5.1 녹화본 시간축 검증 때 함께 확인하고 결과를 여기에 적습니다.
+- cam2(실습실 카메라)는 수집 MediaMTX가 카메라에서 직접 수신한 뒤 엔진에 보내므로, `ntp`가 카메라가 보낸 시각인지 MediaMTX가 받은 시각인지 **확인이 필요합니다** (MediaMTX 경로 설정 `useAbsoluteTimestamp`, 카메라 NTP 설정). 5.1 녹화본 시간축 검증 때 함께 확인하고 결과를 여기에 적습니다.
 - `delay_ms`는 송출측과 엔진의 시계를 비교하는 값이라 **같은 PC**에서 돌릴 때 정확합니다. 서버가 나뉘면(예: AWS) 양쪽 NTP 시간 동기화가 맞아야 합니다.
 - `latency=200`인데 지연이 약 8ms인 것은 정상입니다. 지터버퍼는 패킷이 빠졌을 때만 최대 200ms를 기다리고, 순서대로 온 패킷은 바로 넘깁니다.
 - 아직 YOLO 추론 시간은 포함되지 않았습니다. 성능 결과서에는 **수신 지연(`delay_ms`) + 추론 시간 + MQTT 발행 시간**으로 나눠 기록하면 비교가 깔끔합니다.
@@ -292,7 +293,7 @@ cmd /c "docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1
 
 ### 4-6. 녹화 · Playback 확인 (`mediamtx`, 9996)
 
-cam1은 `/recordings/cam1/` 아래에 녹화되고, Playback 서버(9996)로 녹화 구간을 조회 · 재생합니다. (5.1 녹화본 시간축 검증, 3.17 구간 영상에서 사용)
+cam1 · cam2는 `pathDefaults`의 공통 설정으로 `/recordings/cam1/`, `/recordings/cam2/` 아래에 녹화되고, Playback 서버(9996)로 녹화 구간을 조회 · 재생합니다. (5.1 녹화본 시간축 검증, 3.17 구간 영상에서 사용)
 
 ```powershell
 # 녹화 구간 목록 (JSON). 빈 목록이면 녹화가 아직 안 쌓였거나 Playback 설정이 꺼진 것
@@ -304,7 +305,8 @@ python infra/scripts/check_playback_lag.py --host http://localhost:9996 --path c
 
 - 11/29 측정: 녹화 반영 지연 1초 이하, 녹화 중인 segment 조회 가능, segment 경계 이어 붙이기 정상
 - 스크립트가 받은 영상은 `infra/scripts/out/`에 저장되며, `.gitignore`(`*.mp4`)로 커밋되지 않음
-- cam2는 지금 녹화하지 않음(`record: false`). 필요하면 `mediamtx.yml`의 cam2에 녹화 설정 추가
+- cam2는 카메라 영상이 들어올 때만 녹화 파일이 생김 (카메라가 꺼져 있거나 실습실 망이 아니면 파일 없음). 조회는 `path=cam2`
+- 특정 경로만 녹화를 끄려면 그 경로에 `record: false`를 추가 (예: `webcam`)
 
 ---
 
@@ -369,7 +371,7 @@ docker push "$USER_ID/rookies6-engine:$VERSION"
 
 ## 6. 실제 IP 카메라(IR) 연결 (cam2)
 
-실습실 카메라는 **MediaMTX의 cam2 경로로 중계**하고, 엔진은 MediaMTX에서 cam2를 받습니다. 코드 수정 없이 `.env`만 고칩니다.
+실습실 카메라는 **수집 MediaMTX가 cam2 경로로 직접 수신(pull)**하고, 엔진은 MediaMTX에서 cam2를 받습니다. 녹화도 cam1과 같은 설정으로 됩니다(4-6). 코드 수정 없이 `.env`만 고칩니다.
 
 ```
 # .env (계정 포함 → .env 에만)
