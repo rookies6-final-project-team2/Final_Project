@@ -65,7 +65,8 @@
         0.882
       ],
       "roi_ids": [
-        "roi-store"
+        "roi-store",
+        "roi-full"
       ]
     }
   ]

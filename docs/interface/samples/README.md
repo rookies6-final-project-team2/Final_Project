@@ -19,6 +19,7 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 | `status_online.json` | `cctv/cam1/status` | QoS 1, retain | 규격서 3.3 |
 | `status_offline.json` | `cctv/cam1/status` | QoS 1, retain | LWT 내용 (schema_version · camera_id · state 외 모두 null) |
 | `roi_cam1.json` | `cctv/cam1/config/roi` | QoS 1, retain | 규격서 3.4 (= 엔진 로컬 파일 초기값). 화면 전체 ROI(roi-full)에 쓰러짐 규칙 포함 |
+| `roi_cam1_demo.json` | - (로컬 파일) | - | 낮 시연용. `roi_cam1.json`과 같고 roi-store 침입만 `schedule` null. 엔진은 `ROI_CONFIG_PATH`로 지정 |
 | `roi_cam2.json` | `cctv/cam2/config/roi` | QoS 1, retain | 테스트 카메라 ROI 정한 뒤 추가 |
 
 ## mock 발행 (Mosquitto 실행 중일 때)

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "event_id": "3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11",
-  "seq": 3,
+  "seq": 4,
   "camera_id": "cam1",
   "type": "intrusion",
   "state": "end",
