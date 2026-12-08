@@ -1,5 +1,6 @@
 # mediamtx  : 가상 카메라 (cam1.mp4 반복 송출, 강사 제공 이미지)
 # gst-engine: GStreamer 수신 엔진
+# mosquitto : MQTT 브로커 (엔진 → 백엔드 메시지, 3.5)
 services:
   mediamtx:
     image: dockisig/mediamtx-cam1:1.1.0
@@ -32,3 +33,16 @@ services:
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
+
+  mosquitto:
+    image: eclipse-mosquitto:2.1.2-alpine
+    container_name: mosquitto
+    restart: unless-stopped
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro   # 브로커 설정 (infra/mosquitto/mosquitto.conf)
+      - mosquitto-data:/mosquitto/data   # persistence (retain · 세션 대기 메시지)
+    ports:
+      - "1883:1883"        # MQTT (엔진 발행, 백엔드 구독, 테스트 발행 스크립트)
+
+volumes:
+  mosquitto-data:

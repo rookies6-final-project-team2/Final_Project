@@ -94,7 +94,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | | 8888 | HLS | ✅ |
 | | 9997 / 9996 | Control API / Playback API (녹화 구간 재생) | ✅ (설정에 따라) |
 | `gst-engine` | - | RTSP 수신 → 프레임·타임스탬프 추출 (외부 공개 없음) | ✅ 수신부 |
-| MQTT 브로커 | 1883 | 엔진 → 백엔드 메시지 | 예정 |
+| `mosquitto` | 1883 | MQTT 브로커, 엔진 → 백엔드 메시지 (로컬). 배포는 WireGuard 터널 안 `10.8.0.1:8883` | ✅ |
 | `backend` | 추후 확정 | API · SSE | 예정 |
 | `vlm` | 추후 확정 | VLM 판정 | 예정 |
 | `web` | 추후 확정 | 대시보드 | 예정 |
@@ -135,7 +135,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | AI 엔진 | Python **3.12**, GStreamer **1.24**, numpy | `engine/Dockerfile` | `ubuntu:24.04` 기반 `rookies6-engine` |
 | 탐지 모델 | YOLO(Ultralytics) 등, PyTorch, CUDA | `model/` (추후) | |
 | VLM | 추후 확정 (모델 · 호스팅 방식) | `vlm/` (추후) | |
-| Messaging | MQTT(Mosquitto), SSE | | |
+| Messaging | MQTT(Mosquitto **2.1.2**), SSE | `compose.yaml`, `infra/mosquitto/mosquitto.conf` | `eclipse-mosquitto:2.1.2-alpine` |
 | Backend | Python **3.12**, FastAPI, aiomqtt(MQTT 구독), SSE (12/07 확정) | `backend/` (12/9 뼈대) | |
 | DB | PostgreSQL, SQLAlchemy · Alembic (12/07 확정, 버전은 12/9 DB 구현 때 기재) | `backend/` | |
 | Frontend / Mobile | 추후 확정 (웹: 전승호) | | |
