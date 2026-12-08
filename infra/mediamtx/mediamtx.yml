@@ -1,4 +1,4 @@
-# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · cam1 녹화 설정과 cam2 경로를 추가한 설정
+# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · 공통 녹화 설정(pathDefaults)과 cam2 경로를 추가한 설정
 # compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
 # → 이 파일에 없는 설정은 MediaMTX 기본값이 됨. 설정을 지우면 기능이 꺼질 수 있으니 주의 (예: playback 기본값 no)
 rtspTransports: [tcp]
@@ -6,6 +6,18 @@ rtspTransports: [tcp]
 # Playback 서버 (녹화 구간 재생 API). 기본값이 no 라서 명시적으로 켠다
 playback: yes
 playbackAddress: :9996
+
+# 모든 경로(cam1 · cam2)에 공통으로 적용하는 녹화 설정. 경로에 영상이 들어올 때만 파일이 생김
+# (카메라가 꺼져 있으면 녹화 파일 없음). 녹화하지 않을 경로는 그 경로에서 record: false 로 끔
+pathDefaults:
+  record: true
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  # 아래 3개는 기본값과 같다. 녹화 지연 측정 시 값을 바꿔 비교하기 위해 명시
+  # 측정 결과(11/29, 12/08 재확인): 녹화 반영 지연 1초 이하, 녹화 중인 segment 조회 가능, segment 경계 이어 붙이기 정상
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 1d
 
 paths:
   webcam:
@@ -18,17 +30,9 @@ paths:
       -map 0:v:0 -c:v copy
       -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
     runOnInitRestart: true
-    record: true
-    recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
-    # 아래 3개는 기본값과 같다. 녹화 지연 측정 시 값을 바꿔 비교하기 위해 명시
-    # 측정 결과(11/29): 녹화 반영 지연 1초 이하, 녹화 중인 segment 조회 가능, segment 경계(10s로 시험) 이어 붙이기 정상
-    recordFormat: fmp4
-    recordPartDuration: 1s
-    recordSegmentDuration: 1h
-    recordDeleteAfter: 1d
-  # 실습실 IP 카메라 중계. 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고
-  # compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
+  # 실습실 IP 카메라. 수집 MediaMTX가 카메라에서 직접 수신(pull)함
+  # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로
+  # 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
   cam2:
     source: publisher
     rtspTransport: tcp
-    record: false
