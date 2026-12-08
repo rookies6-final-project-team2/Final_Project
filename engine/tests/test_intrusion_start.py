@@ -51,10 +51,10 @@ def frame(ts, objects, seq=0):
     }
 
 
-def run(engine, start, end, objects_fn):
-    """start~end(포함)를 STEP 간격으로 처리하고 (ts, 결과) 목록을 돌려준다."""
+def run(engine, start, end, objects_fn, step=STEP):
+    """start~end(포함)를 step 간격으로 처리하고 (ts, 결과) 목록을 돌려준다."""
     results = []
-    for i, ts in enumerate(range(start, end + 1, STEP)):
+    for i, ts in enumerate(range(start, end + 1, step)):
         results.append((ts, engine.process(frame(ts, objects_fn(ts), i))))
     return results
 
@@ -148,26 +148,120 @@ def test_i7_outside_schedule_makes_no_event_but_fills_roi_ids():
     assert all(out["objects"][0]["roi_ids"] == EXPECTED_ROI_IDS for _ts, out in results)
 
 
-def test_schedule_start_waits_for_first_frame_inside_schedule():
-    # 21:59:59.000 진입 → 22:00:00.000 프레임이 시간대 안의 첫 프레임이고 이미 min_ms를 채움
+def test_entered_before_schedule_counts_min_ms_from_schedule_start():
+    # 21:59:59.000 진입 → 22:00:00.000 에는 start 없음, 22:00:01.000 에 start
     ts0 = kst_ms(2026, 11, 23, 21, 59, 59)
+    schedule_start = kst_ms(2026, 11, 23, 22, 0)
     engine = make_engine()
-    results = run(engine, ts0, ts0 + 1500, lambda ts: [obj()])
+    results = run(engine, ts0, schedule_start + 1500, lambda ts: [obj()])
+
+    assert all(out["events"] == [] for ts, out in results if ts <= schedule_start)  # 22:00:00.000 포함
     events = all_events(results)
     assert len(events) == 1
-    assert events[0]["entered_at"] == ts0
-    assert events[0]["started_at"] == ts0 + 1000 == kst_ms(2026, 11, 23, 22, 0)
+    assert events[0]["entered_at"] == schedule_start  # 실제 진입(21:59:59)이 아니라 구간 시작
+    assert events[0]["started_at"] == schedule_start + 1000
+    assert events[0]["ts"] == schedule_start + 1000
     assert events[0]["duration_ms"] == 1000
 
 
-def test_schedule_null_always_judges():
+def test_entered_at_uses_schedule_start_even_if_first_frame_in_window_is_later():
+    # 구간 시작 직후(22:00:00.050)에 처음 시간대 안 프레임이 와도 entered_at은 22:00:00.000
+    schedule_start = kst_ms(2026, 11, 23, 22, 0)
+    engine = make_engine()
+    engine.process(frame(schedule_start - 950, [obj()]))   # 21:59:59.050 진입
+    engine.process(frame(schedule_start + 50, [obj()]))    # 22:00:00.050 (끊김 1000ms, track_lost_ms 이내)
+    out = engine.process(frame(schedule_start + 1000, [obj()]))
+    assert out["events"][0]["entered_at"] == schedule_start
+    assert out["events"][0]["duration_ms"] == 1000
+
+
+def test_stayed_since_evening_starts_one_second_after_schedule_start():
+    # 18:00 진입 후 계속 체류 → 22:00:01 start, entered_at 22:00:00 (감시 밖 체류는 제외)
+    ts0 = kst_ms(2026, 11, 23, 18, 0)
+    schedule_start = kst_ms(2026, 11, 23, 22, 0)
+    engine = make_engine()
+    results = run(engine, ts0, schedule_start + 2000, lambda ts: [obj()], step=1000)
+    events = all_events(results)
+    assert len(events) == 1
+    assert events[0]["entered_at"] == schedule_start
+    assert events[0]["started_at"] == schedule_start + 1000
+    assert events[0]["duration_ms"] == 1000
+
+
+def test_leaving_schedule_discards_candidate_and_next_schedule_counts_again():
+    # 06:59:59 진입 → 07:00 시간대 끝(후보 폐기, start 없음) → 계속 체류 → 다음 22:00 부터 다시 셈
+    config = copy.deepcopy(ROI_CONFIG)
+    config["common"]["track_lost_ms"] = 10 ** 9  # 이 테스트는 듬성듬성한 프레임으로 장시간 체류를 흉내 냄
+    engine = make_engine(config)
+    enter = kst_ms(2026, 11, 24, 6, 59, 59)
+    next_start = kst_ms(2026, 11, 24, 22, 0)
+    timeline = [
+        enter,
+        enter + 500,                             # 06:59:59.500 (세는 중, 500ms)
+        kst_ms(2026, 11, 24, 7, 0),              # 07:00:00.000 시간대 끝: 폐기
+        kst_ms(2026, 11, 24, 12, 0),
+        kst_ms(2026, 11, 24, 21, 59, 59),
+        next_start,
+        next_start + 500,
+        next_start + 1000,
+    ]
+    results = [engine.process(frame(ts, [obj()], i)) for i, ts in enumerate(timeline)]
+    events = [e for out in results for e in out["events"]]
+    assert all(out["events"] == [] for out in results[:-1])  # 07:00 이전 구간에서는 start 없음
+    assert len(events) == 1
+    assert events[0]["entered_at"] == next_start
+    assert events[0]["started_at"] == next_start + 1000
+    assert events[0]["duration_ms"] == 1000
+
+
+def test_schedule_null_always_judges_and_entered_at_is_actual_entry():
     config = copy.deepcopy(ROI_CONFIG)
     config["rois"][0]["rules"][0]["schedule"] = None
     ts0 = kst_ms(2026, 11, 23, 14, 0)
     engine = make_engine(config)
     events = all_events(run(engine, ts0, ts0 + 1000, lambda ts: [obj()]))
     assert len(events) == 1
+    assert events[0]["entered_at"] == ts0  # schedule null이면 실제 진입 시각
+    assert events[0]["started_at"] == ts0 + 1000
     assert events[0]["rule"]["schedule"] is None
+
+
+def _config_with_days(days):
+    """roi-store 침입 규칙의 schedule.days만 바꾼 설정."""
+    config = copy.deepcopy(ROI_CONFIG)
+    config["rois"][0]["rules"][0]["schedule"]["windows"][0]["days"] = days
+    return config
+
+
+def test_tuesday_0200_is_not_monitored_when_days_is_tuesday_only():
+    # 화요일 02:00 은 월요일 22:00 에 시작한 구간 → days=[2]에는 없으므로 감시 안 함
+    ts0 = kst_ms(2026, 11, 24, 2, 0)
+    engine = make_engine(_config_with_days([2]))
+    results = run(engine, ts0, ts0 + 3000, lambda ts: [obj()])
+    assert all_events(results) == []
+    assert results[0][1]["objects"][0]["roi_ids"] == EXPECTED_ROI_IDS
+
+
+def test_tuesday_0200_is_monitored_when_days_is_monday_only():
+    # days=[1](월)이면 월요일 22:00 구간의 화요일 02:00 은 감시함. entered_at은 실제 진입(02:00)
+    ts0 = kst_ms(2026, 11, 24, 2, 0)
+    engine = make_engine(_config_with_days([1]))
+    events = all_events(run(engine, ts0, ts0 + 1000, lambda ts: [obj()]))
+    assert len(events) == 1
+    assert events[0]["entered_at"] == ts0
+    assert events[0]["started_at"] == ts0 + 1000
+
+
+def test_schedule_window_start_values():
+    schedule = Schedule(ROI_CONFIG["rois"][0]["rules"][0]["schedule"])  # 매일 22:00~07:00
+    mon_2200 = kst_ms(2026, 11, 23, 22, 0)
+    assert schedule.window_start(kst_ms(2026, 11, 23, 23, 0)) == mon_2200
+    assert schedule.window_start(kst_ms(2026, 11, 24, 2, 0)) == mon_2200     # 자정 넘어도 시작한 날의 22:00
+    assert schedule.window_start(kst_ms(2026, 11, 24, 6, 59, 59, 999)) == mon_2200
+    assert schedule.window_start(kst_ms(2026, 11, 24, 7, 0)) is None         # 시간대 밖
+    assert schedule.window_start(kst_ms(2026, 11, 23, 14, 0)) is None
+    assert Schedule(None).window_start(kst_ms(2026, 11, 23, 14, 0)) is None  # schedule null → 시작 시각 없음
+    assert Schedule(None).contains(kst_ms(2026, 11, 23, 14, 0)) is True
 
 
 def test_schedule_contains_boundaries_and_midnight():
@@ -180,7 +274,7 @@ def test_schedule_contains_boundaries_and_midnight():
 
 
 def test_schedule_days_follow_start_day_for_midnight_window():
-    # 월요일(1)만 지정한 22:00~07:00. 구간이 속한 요일은 시작한 날 기준 (확인 필요 사항)
+    # 월요일(1)만 지정한 22:00~07:00. 구간이 속한 요일은 시작한 날 기준 (윤수연 확인 12/8)
     monday_only = Schedule({"tz": "Asia/Seoul", "windows": [{"days": [1], "start": "22:00", "end": "07:00"}]})
     assert monday_only.contains(kst_ms(2026, 11, 23, 23, 0)) is True    # 월요일 23:00
     assert monday_only.contains(kst_ms(2026, 11, 24, 2, 0)) is True     # 화요일 02:00 (월요일 구간)

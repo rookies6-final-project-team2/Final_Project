@@ -8,7 +8,7 @@
 import copy
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 _DAY_MS = 24 * 3600 * 1000
@@ -36,10 +36,21 @@ class Schedule:
                 (set(window["days"]), _parse_hhmm(window["start"]), _parse_hhmm(window["end"]))
             )
 
+    @property
+    def always(self):
+        """schedule이 null이라 항상 판정하면 True."""
+        return self._tz is None
+
     def contains(self, ts):
         """ts(epoch ms)가 시간대 안이면 True. 시작은 포함, 끝은 제외."""
-        if self._tz is None:
+        if self.always:
             return True
+        return self.window_start(ts) is not None
+
+    def window_start(self, ts):
+        """ts가 속한 시간대 구간의 시작 시각(epoch ms). 시간대 밖이거나 schedule이 null이면 None."""
+        if self.always:
+            return None
         # 초 단위까지만 datetime에 맡기고 ms는 정수로 따로 더해 float 오차를 피함
         dt = datetime.fromtimestamp(ts // 1000, self._tz)
         tod = ((dt.hour * 60 + dt.minute) * 60 + dt.second) * 1000 + ts % 1000
@@ -48,22 +59,39 @@ class Schedule:
         for days, start, end in self._windows:
             if start < end:
                 if today in days and start <= tod < end:
-                    return True
+                    return self._clock_ts(dt, start)
             elif end < start:
                 # 자정을 넘는 구간(22:00~07:00). 구간이 속한 요일은 시작한 날 기준으로 봄
-                # (월요일 22:00 시작 구간의 화요일 02:00 은 days에 월요일이 있어야 함). 확인 필요
-                if (today in days and tod >= start) or (yesterday in days and tod < end):
-                    return True
+                # (월요일 22:00 시작 구간의 화요일 02:00 은 days에 월요일이 있어야 함). 윤수연 확인 12/8
+                if today in days and tod >= start:
+                    return self._clock_ts(dt, start)
+                if yesterday in days and tod < end:
+                    return self._clock_ts(dt - timedelta(days=1), start)
             # start == end 는 빈 구간으로 취급 (규칙 문서에 정의 없음)
-        return False
+        return None
+
+    @staticmethod
+    def _clock_ts(dt, clock_ms):
+        """dt와 같은 날짜의 clock_ms(자정 기준 ms) 시각을 epoch ms로 돌려준다."""
+        hour, rest = divmod(clock_ms, 3600 * 1000)
+        minute = rest // (60 * 1000)
+        return int(dt.replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()) * 1000
 
 
 @dataclass
 class _Candidate:
-    """시작 전(PENDING) 상태: 기준점이 ROI에 들어온 첫 프레임과 마지막으로 본 프레임."""
+    """시작 전(PENDING) 상태.
 
-    entered_at: int
+    first_in_roi: 기준점이 ROI에 들어온 실제 첫 프레임 ts (시간대 밖이어도 기록)
+    last_seen: 마지막으로 본 프레임 ts
+    window_start: 지금 세고 있는 시간대 구간의 시작 시각 (시간대 밖이거나 아직 안 셌으면 None)
+    entered_at: 이벤트에 기록할 진입 시각 = max(first_in_roi, window_start) (세기 전에는 None)
+    """
+
+    first_in_roi: int
     last_seen: int
+    window_start: int = None
+    entered_at: int = None
 
 
 @dataclass
@@ -116,14 +144,34 @@ class IntrusionRule:
 
             cand = self._candidates.get(track_id)
             if cand is None:
-                cand = self._candidates[track_id] = _Candidate(entered_at=ts, last_seen=ts)
+                cand = self._candidates[track_id] = _Candidate(first_in_roi=ts, last_seen=ts)
             cand.last_seen = ts
 
-            # 시간대 밖이면 후보만 유지하고 start는 미룬다 → 시간대 안의 첫 프레임에서 start
-            if ts - cand.entered_at >= self.min_ms and self.schedule.contains(ts):
+            if not self._update_entered_at(cand, ts):
+                continue
+            if ts - cand.entered_at >= self.min_ms:
                 events.append(self._start(ts, ts_source, obj, cand))
                 del self._candidates[track_id]
         return events
+
+    def _update_entered_at(self, cand, ts):
+        """시간대 규칙에 맞춰 cand.entered_at을 갱신한다. 시간대 밖이라 셀 수 없으면 False."""
+        if self.schedule.always:
+            cand.entered_at = cand.first_in_roi  # schedule이 null이면 실제 진입 시각
+            return True
+        window_start = self.schedule.window_start(ts)
+        if window_start is None:
+            # 시간대를 벗어나면 세던 후보를 버림. 실제 진입 시각(first_in_roi)은 남겨 두지만
+            # 다음 시간대에서는 max()가 구간 시작 시각을 고르므로 그 시각부터 다시 셈 (윤수연 확인 12/8)
+            cand.window_start = None
+            cand.entered_at = None
+            return False
+        if cand.window_start != window_start:
+            # 이 구간에서 처음 세는 프레임. 시간대 시작 전부터 ROI 안에 있던 대상은 구간 시작부터 셈.
+            # 감시 시간 밖 체류를 침입 기록에서 빼서 entered_at 기준 재생 구간·클립이 길어지지 않게 함
+            cand.window_start = window_start
+            cand.entered_at = max(cand.first_in_roi, window_start)
+        return True
 
     def _start(self, ts, ts_source, obj, cand):
         """후보를 ACTIVE로 올리고 start 이벤트 메시지를 만든다."""
