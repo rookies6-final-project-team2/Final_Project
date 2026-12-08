@@ -26,13 +26,16 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import gi
 import numpy as np
 
 gi.require_version("Gst", "1.0")
-from gi.repository import GLib, Gst  # noqa: E402
+gi.require_version("GstVideo", "1.0")
+from gi.repository import GLib, Gst, GstVideo  # noqa: E402
 
 # 지터버퍼 최대 대기(ms). 패킷이 빠졌을 때만 이 시간까지 기다리고 정상 패킷은 바로 넘김.
 # 200ms: 같은 PC·LAN 환경에서 패킷 재정렬에 충분하면서 지연을 크게 늘리지 않는 값 (실측 수신 지연 약 8ms)
@@ -48,13 +51,26 @@ NTP_UNIX_OFFSET_S = 2208988800  # 1900-01-01 ~ 1970-01-01 초 차이
 NTP_CAPS = None  # Gst.init 이후 생성
 
 
+@dataclass(frozen=True)
+class ReceivedFrame:
+    """소비자가 보관할 수 있는 원본 BGR 복사본과 같은 프레임의 UTC epoch ms."""
+
+    camera_id: str
+    bgr: np.ndarray
+    width: int
+    height: int
+    ts: int
+    ts_source: str
+    recv_ts: int
+
+
 def ntp_unix_from_buffer(buf):
     """RTCP SR 로 계산된 NTP 기준 절대시각(유닉스 초). 없으면 None."""
     try:
         meta = buf.get_reference_timestamp_meta(NTP_CAPS)
     except Exception:
         return None
-    if meta is None:
+    if meta is None or meta.timestamp == Gst.CLOCK_TIME_NONE:
         return None
     return meta.timestamp / Gst.SECOND - NTP_UNIX_OFFSET_S
 
@@ -66,9 +82,10 @@ def log(cam_id, msg):
 class CameraReceiver:
     """카메라 1대의 파이프라인과 수신 상태. 시작·정리·재연결을 스스로 관리한다."""
 
-    def __init__(self, cam_id, url):
+    def __init__(self, cam_id, url, on_frame: Callable[[ReceivedFrame], None] | None = None):
         self.cam_id = cam_id
         self.url = url
+        self.on_frame = on_frame
         self.pipeline = None
         self.bus_watch_id = None
         self.reconnect_id = None
@@ -129,7 +146,9 @@ class CameraReceiver:
             return Gst.FlowReturn.ERROR
 
         recv_unix = time.time()
+        recv_ts = round(recv_unix * 1000)
         buf = sample.get_buffer()
+        ntp_unix = ntp_unix_from_buffer(buf)
         caps = sample.get_caps().get_structure(0)
         w, h = caps.get_value("width"), caps.get_value("height")
 
@@ -137,8 +156,13 @@ class CameraReceiver:
         if not ok:
             return Gst.FlowReturn.ERROR
         try:
-            # 여기서 frame 을 YOLO 등 추론에 넘기면 됨 (복사본 사용, self.cam_id 로 카메라 구분)
-            frame = np.ndarray((h, w, 3), dtype=np.uint8, buffer=info.data).copy()
+            layout = GstVideo.buffer_get_video_meta(buf)
+            if layout is None:
+                layout = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
+            frame = np.ndarray(
+                (h, w, 3), dtype=np.uint8, buffer=info.data,
+                offset=layout.offset[0], strides=(layout.stride[0], 3, 1),
+            ).copy()
         finally:
             buf.unmap(info)
 
@@ -151,7 +175,6 @@ class CameraReceiver:
 
         if self.frame_count % PRINT_EVERY == 0:
             pts_s = buf.pts / Gst.SECOND if buf.pts != Gst.CLOCK_TIME_NONE else -1
-            ntp_unix = ntp_unix_from_buffer(buf)
             if ntp_unix is not None:
                 ntp_str = datetime.fromtimestamp(ntp_unix, timezone.utc).isoformat()
                 delay_ms = (recv_unix - ntp_unix) * 1000
@@ -163,6 +186,18 @@ class CameraReceiver:
                 f"[frame {self.frame_count}] {w}x{h} pts_s={pts_s:.3f} {extra} "
                 f"mean={frame.mean():.1f}",
             )
+        if self.on_frame is not None:
+            received = ReceivedFrame(
+                camera_id=self.cam_id, bgr=frame, width=w, height=h,
+                ts=round(ntp_unix * 1000) if ntp_unix is not None else recv_ts,
+                ts_source="ntp" if ntp_unix is not None else "recv",
+                recv_ts=recv_ts,
+            )
+            try:
+                self.on_frame(received)
+            except Exception as exc:
+                log(self.cam_id, f"[error] 프레임 소비자 처리 실패: {exc}")
+                return Gst.FlowReturn.ERROR
         return Gst.FlowReturn.OK
 
     # ---------- 시작·정리·재연결 (메인 루프) ----------
@@ -246,14 +281,14 @@ def camera_sources():
     return cams
 
 
-def main():
+def main(on_frame: Callable[[ReceivedFrame], None] | None = None):
     """GStreamer 초기화 후 카메라별 파이프라인을 공용 메인 루프에서 실행."""
     global NTP_CAPS
     Gst.init(None)
     NTP_CAPS = Gst.Caps.from_string("timestamp/x-ntp")
     print(f"[info] GStreamer {Gst.version_string()}", flush=True)
 
-    receivers = [CameraReceiver(cam_id, url) for cam_id, url in camera_sources()]
+    receivers = [CameraReceiver(cam_id, url, on_frame) for cam_id, url in camera_sources()]
     print(f"[info] 수신 카메라: {', '.join(r.cam_id for r in receivers)}", flush=True)
 
     loop = GLib.MainLoop()
