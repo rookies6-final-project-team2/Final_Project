@@ -15,6 +15,8 @@ SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "interface" / "samples"
 ROI_CONFIG = json.loads((SAMPLES / "roi_cam1.json").read_text(encoding="utf-8"))
 EVENT_UPDATE = json.loads((SAMPLES / "event_update.json").read_text(encoding="utf-8"))
 EVENT_END = json.loads((SAMPLES / "event_end.json").read_text(encoding="utf-8"))
+MIN_CONF = ROI_CONFIG["common"]["min_conf"]
+LOW_CONF = round(MIN_CONF - 0.01, 2)  # min_conf 미만
 
 # 엔진 발행부가 붙이는 필드와 event_id는 비교에서 뺌 (rule_module.md 2.2)
 PUBLISHER_FIELDS = ("schema_version", "config_source", "config_version", "snapshot", "frame_objects")
@@ -240,12 +242,12 @@ def test_i11_track_lost_ends_with_last_seen_values():
 
 
 def test_track_lost_when_conf_drops_below_min_conf():
-    # conf 0.10 (< min_conf 0.11)은 안 보인 것으로 셈
+    # conf가 min_conf 미만(LOW_CONF)이면 안 보인 것으로 셈
     engine = make_engine()
     events = events_of(play(
         engine,
         span(T0, T0 + 1500, [obj()]),
-        span(T0 + 1600, T0 + 4000, [obj(conf=0.10)]),
+        span(T0 + 1600, T0 + 4000, [obj(conf=LOW_CONF)]),
     ))
     end = of_state(events, "end")[0]
     assert (end["end_reason"], end["ended_at"], end["ts"]) == ("track_lost", T0 + 1500, T0 + 3000)

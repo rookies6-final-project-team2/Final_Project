@@ -15,6 +15,8 @@ from app.rules.intrusion import Schedule
 SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "interface" / "samples"
 ROI_CONFIG = json.loads((SAMPLES / "roi_cam1.json").read_text(encoding="utf-8"))
 EVENT_START = json.loads((SAMPLES / "event_start.json").read_text(encoding="utf-8"))
+MIN_CONF = ROI_CONFIG["common"]["min_conf"]
+LOW_CONF = round(MIN_CONF - 0.01, 2)  # min_conf 미만
 
 # 엔진 발행부가 붙이는 필드와 테스트에서 고정하는 event_id는 비교에서 뺌 (rule_module.md 2.2)
 PUBLISHER_FIELDS = ("schema_version", "config_source", "config_version", "snapshot", "frame_objects")
@@ -286,14 +288,14 @@ def test_schedule_days_follow_start_day_for_midnight_window():
 
 def test_i9_low_conf_makes_no_event_but_fills_roi_ids():
     engine = make_engine()
-    results = run(engine, T0, T0 + 3000, lambda ts: [obj(conf=0.10)])
+    results = run(engine, T0, T0 + 3000, lambda ts: [obj(conf=LOW_CONF)])
     assert all_events(results) == []
     assert all(out["objects"][0]["roi_ids"] == EXPECTED_ROI_IDS for _ts, out in results)
 
 
 def test_conf_equal_to_min_conf_is_judged():
     engine = make_engine()
-    events = all_events(run(engine, T0, T0 + 1000, lambda ts: [obj(conf=0.11)]))
+    events = all_events(run(engine, T0, T0 + 1000, lambda ts: [obj(conf=MIN_CONF)]))
     assert len(events) == 1
 
 
