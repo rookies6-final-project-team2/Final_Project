@@ -108,7 +108,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
 | 침입 | 시간대 안에서 기준점이 ROI 안에 `min_ms` 이상 → start(`started_at` = 조건 만족 프레임). 벗어나고 `clear_ms` 지나면 `condition_cleared` end |
 | 배회 (D-3 확정) | 기준점이 ROI 안에 `dwell_ms` 이상(10초~10분) → start. `clear_ms` 안에 돌아오면 체류 시간을 **이어서** 셈(밖에 있던 시간 포함). `clear_ms`가 지나면 start 전에는 체류 시간 초기화, start 후에는 `condition_cleared` end |
 | 쓰러짐 (3.30) | roi-full 안 사람의 bbox **가로/세로 비율 ≥ `aspect_ratio_min`**이 `hold_ms` 이상 → start(`started_at` = hold_ms를 채운 프레임). 비율 미만이 `clear_ms` 이상 → `condition_cleared` end. 비율은 **픽셀 기준**(정규화 bbox × width/height)으로 계산. 기준값은 임시(1.2 · 2000 · 3000), 4.3에서 확정 |
-| 이탈 | 3.19(12/21~)에서 구현. D-1은 12/9 확정 예정. 이번 모듈은 `leaving` 규칙을 읽기만 하고 판정하지 않음 |
+| 이탈 | 3.19(12/21~)에서 구현. D-1 확정(12/09): 침입 이력(같은 `track_id`, `lookback_ms` 안)이 있는 사람의 기준점이 출입구 ROI 안에서 마지막으로 보인 뒤 `track_lost_ms` 동안 다시 보이지 않으면 start, 바로 end(`instant`). 가상선은 쓰지 않음. 이번 모듈은 `leaving` 규칙을 읽기만 하고 판정하지 않음 |
 | 시각 필드 | `entered_at` = max(기준점이 ROI에 들어온 첫 프레임 ts, 해당 시간대 구간의 시작 시각). schedule이 null이면 들어온 첫 프레임 ts, `duration_ms` = end는 `ended_at − entered_at`, 그 외 `ts − entered_at`. `condition_cleared`의 `ended_at` = 벗어난 첫 프레임 ts, `schedule_ended`의 `ended_at` = 시간대 구간의 끝 시각(감시 시간 밖은 `duration_ms`에 넣지 않음). bbox·conf = ts 프레임에서 본 대상 값(start·update·end 공통). track_lost면 마지막으로 본 프레임 값. schedule_ended는 `ts` = 시간대 밖 첫 프레임이고 bbox·conf도 그 프레임 값(대상이 안 보이면 마지막으로 본 값) |
 | ts 처리 | `ts_source`가 `recv`인 프레임도 판정에 그대로 쓰고, 이벤트의 `ts_source`는 그 프레임 값을 복사. `ts`가 직전 처리 `ts`보다 작거나 같으면 `roi_ids`만 채우고 판정 타이머는 건드리지 않음(로그만 남김). `ts`가 앞으로 크게 건너뛰면 그 사이는 안 보인 것으로 보고 시작 전 트랙 소실·추적 끊김 규칙을 그대로 적용 |
 
