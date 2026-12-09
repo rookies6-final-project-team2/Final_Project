@@ -64,8 +64,7 @@ powershell -ExecutionPolicy Bypass -File $publisher -Scenario status
 
 | 옵션 | 동작 |
 |---|---|
-| -Mode docker / local | 기본 docker는 Compose 서비스의 mosquitto_pub을 사용한다. local은 PATH에 설치된 mosquitto_pub을 사용한다. |
-| -BrokerHost / -Port | 기본 localhost / 1883. docker 모드에서 localhost는 브로커 컨테이너 자신이다. |
+| -BrokerHost / -Port | 기본값은 localhost / 1883이며, localhost는 브로커 컨테이너를 가리킨다. |
 | -ServiceName | Docker Compose 브로커 서비스 이름. 기본 mosquitto. |
 | -DelayMs | 메시지 간 대기 시간. 기본 500ms. |
 | -DryRun | 브로커 접속 없이 JSON을 검증하고 파일·토픽·QoS·retain을 순서대로 표시한다. |
