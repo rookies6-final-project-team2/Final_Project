@@ -1,4 +1,4 @@
-# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · 공통 녹화 설정(pathDefaults)과 cam2 경로를 추가한 설정
+# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · 공통 녹화 설정(pathDefaults)과 4채널 경로를 추가한 설정
 # compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
 # → 이 파일에 없는 설정은 MediaMTX 기본값이 됨. 설정을 지우면 기능이 꺼질 수 있으니 주의 (예: playback 기본값 no)
 rtspTransports: [tcp]
@@ -7,7 +7,7 @@ rtspTransports: [tcp]
 playback: yes
 playbackAddress: :9996
 
-# 모든 경로(cam1 · cam2)에 공통으로 적용하는 녹화 설정. 경로에 영상이 들어올 때만 파일이 생김
+# 모든 경로(cam1~4)에 공통으로 적용하는 녹화 설정. 경로에 영상이 들어올 때만 파일이 생김
 # (카메라가 꺼져 있으면 녹화 파일 없음). 녹화하지 않을 경로는 그 경로에서 record: false 로 끔
 pathDefaults:
   record: true
@@ -24,15 +24,26 @@ paths:
     source: publisher
     record: false
   cam1:
+    source: publisher  # Compose가 실물 RTSP 원본 주소 주입
+    rtspTransport: tcp
+  cam2:
     runOnInit: >-
       ffmpeg -nostdin -hide_banner -loglevel warning
-      -re -stream_loop -1 -i /videos/cam1.mp4
+      -re -stream_loop -1 -i "$CAM2_VIDEO"
       -map 0:v:0 -c:v copy
-      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam2
     runOnInitRestart: true
-  # 실습실 IP 카메라. 수집 MediaMTX가 카메라에서 직접 수신(pull)함
-  # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로
-  # 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
-  cam2:
-    source: publisher
-    rtspTransport: tcp
+  cam3:
+    runOnInit: >-
+      ffmpeg -nostdin -hide_banner -loglevel warning
+      -re -stream_loop -1 -i "$CAM3_VIDEO"
+      -map 0:v:0 -c:v copy
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam3
+    runOnInitRestart: true
+  cam4:
+    runOnInit: >-
+      ffmpeg -nostdin -hide_banner -loglevel warning
+      -re -stream_loop -1 -i "$CAM4_VIDEO"
+      -map 0:v:0 -c:v copy
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam4
+    runOnInitRestart: true

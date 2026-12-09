@@ -1,4 +1,4 @@
-# mediamtx  : 가상 카메라 (cam1.mp4 반복 송출, 강사 제공 이미지)
+# mediamtx  : 실물 cam1 중계 및 가상 cam2~4 송출
 # gst-engine: GStreamer 수신 엔진
 # mosquitto : MQTT 브로커 (엔진 → 백엔드 메시지, 3.5)
 services:
@@ -14,10 +14,13 @@ services:
       - "9997:9997"        # Control API
       - "9996:9996"        # Playback API (녹화 구간 재생)
     volumes:
-      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro   # 이미지 설정 + Playback(9996) · 공통 녹화(pathDefaults) + cam2 경로
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      - ${CAMERA_FIXTURES_DIR:-./infra/mediamtx}:/fixtures:ro
     environment:
-      # cam2 원본 주소 (계정 포함 → .env 에만). 비어 있으면 cam2 는 대기 상태
-      MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:-publisher}
+      MTX_PATHS_CAM1_SOURCE: ${CAM1_RTSP_SOURCE:-publisher}
+      CAM2_VIDEO: ${CAM2_VIDEO:-/videos/cam1.mp4}
+      CAM3_VIDEO: ${CAM3_VIDEO:-/videos/cam1.mp4}
+      CAM4_VIDEO: ${CAM4_VIDEO:-/videos/cam1.mp4}
 
   gst-engine:
     build: ./engine
@@ -29,7 +32,9 @@ services:
       - mediamtx
     environment:
       RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
-      RTSP_URL_CAM2: ${RTSP_URL_CAM2:-}   # 비어 있으면 cam1 만 수신
+      RTSP_URL_CAM2: ${RTSP_URL_CAM2-rtsp://mediamtx:8554/cam2}
+      RTSP_URL_CAM3: ${RTSP_URL_CAM3-rtsp://mediamtx:8554/cam3}
+      RTSP_URL_CAM4: ${RTSP_URL_CAM4-rtsp://mediamtx:8554/cam4}
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
