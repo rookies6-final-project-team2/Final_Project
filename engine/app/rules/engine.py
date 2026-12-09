@@ -10,6 +10,12 @@ from .intrusion import IntrusionRule
 
 logger = logging.getLogger(__name__)
 
+# 진행 중 이벤트의 update 간격(ms). 엔진 상수: 설정 파일(roi_cam1.json)에는 없음.
+# 근거: rule_module.md 3장 "update 진행 중 5초마다 1번"과 samples/event_update.json(start ts + 5000).
+# 이 간격이면 이벤트 하나당 분당 12건이라 MQTT·DB 부하가 작고, 웹 카드의 진행 시간은 최대 5초 늦게 갱신됨.
+# 5초로 정한 이유 자체는 판정 정의서 v0.9(레포 밖)에 있어 확인 필요
+UPDATE_INTERVAL_MS = 5000
+
 
 class RuleEngine:
     """카메라 하나의 ROI 설정으로 프레임마다 roi_ids를 채우고 이벤트를 판정한다."""
@@ -27,7 +33,9 @@ class RuleEngine:
                 continue
             for rule in roi.get("rules", []):
                 if rule["type"] == IntrusionRule.TYPE:
-                    self._rules.append(IntrusionRule(camera_id, roi["roi_id"], rule, self._common))
+                    self._rules.append(
+                        IntrusionRule(camera_id, roi["roi_id"], rule, self._common, UPDATE_INTERVAL_MS)
+                    )
                 # loitering · fall 은 아직 없음, leaving 은 이번 모듈에서 읽기만 하고 판정하지 않음
 
     def process(self, frame):
