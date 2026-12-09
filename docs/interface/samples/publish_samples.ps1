@@ -3,7 +3,7 @@
 docs/interface/samples/ 아래 MQTT 샘플 JSON을 시나리오 순서대로 발행하는 테스트 스크립트.
 
 .DESCRIPTION
-README.md의 mock 발행 규칙에 따라 docker compose(mosquitto 컨테이너) 또는 로컬 mosquitto_pub을 사용해
+README.md의 mock 발행 규칙에 따라 Docker Compose 브로커 컨테이너의 mosquitto_pub을 사용해
 상태/ROI 설정/검출/이벤트 샘플을 순차 발행한다.
 #>
 [CmdletBinding()]
@@ -11,7 +11,7 @@ param(
     [ValidateSet('all', 'basic', 'intrusion', 'loitering', 'fall', 'status', 'offline')]
     [string]$Scenario = 'all',
 
-    [ValidateSet('docker', 'local')]
+    [ValidateSet('docker')]
     [string]$Mode = 'docker',
 
     [string]$BrokerHost = 'localhost',
@@ -50,23 +50,23 @@ function Get-PublishPlan {
         event_start = @{ File = 'event_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 시작(seq 0)' }
         detections = @{ File = 'detections.json'; Topic = 'cctv/cam1/detections'; Qos = 0; Retain = $false; Desc = '프레임 검출 결과' }
         event_update = @{ File = 'event_update.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 갱신(seq 1)' }
-        event_end = @{ File = 'event_end.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 종료(seq 3)' }
+        event_end = @{ File = 'event_end.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 종료' }
         loitering_start = @{ File = 'event_loitering_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '배회 이벤트 시작(seq 0)' }
         fall_start = @{ File = 'event_fall_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '쓰러짐 이벤트 시작(seq 0)' }
     }
 
     $orderMap = @{
-        all       = @('status_online', 'roi_cam1', 'event_start', 'detections', 'event_update', 'event_end', 'loitering_start', 'fall_start')
-        basic     = @('status_online', 'roi_cam1', 'event_start', 'detections', 'event_end')
-        intrusion = @('event_start', 'detections', 'event_update', 'event_end')
+        basic     = @('status_online', 'roi_cam1', 'detections')
+        intrusion = @('event_start', 'event_update', 'event_end')
         loitering = @('loitering_start')
         fall      = @('fall_start')
-        status    = @('status_online', 'roi_cam1')
+        status    = @('status_online')
         offline   = @('status_offline')
     }
 
+    $orderMap['all'] = $orderMap.basic + $orderMap.intrusion + $orderMap.loitering + $orderMap.fall + $orderMap.offline
     $keys = @($orderMap[$SelectedScenario])
-    if ($AppendOffline -and ($SelectedScenario -in @('all', 'basic'))) {
+    if ($AppendOffline -and $SelectedScenario -eq 'basic') {
         $keys += 'status_offline'
     }
 
@@ -99,36 +99,24 @@ function Assert-SampleFiles {
     }
 }
 
-# 실제 실행 전에 docker 또는 mosquitto_pub 명령 사용 가능 여부를 확인한다.
+# 실제 발행에 필요한 Docker CLI와 Compose 설정을 확인한다.
 function Assert-TransportReady {
-    param(
-        [string]$SelectedMode,
-        [string]$RepoRoot
-    )
+    param([string]$RepoRoot)
 
-    if ($SelectedMode -eq 'docker') {
-        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-            throw "docker 명령을 찾을 수 없습니다. Docker Desktop 설치/실행 상태를 확인하거나 -Mode local 을 사용하세요."
-        }
-        $composeFile = Join-Path $RepoRoot 'compose.yaml'
-        if (-not (Test-Path -LiteralPath $composeFile)) {
-            throw "compose.yaml 을 찾을 수 없습니다: $composeFile"
-        }
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw "docker 명령을 찾을 수 없습니다. Docker Desktop 설치 상태를 확인하세요."
     }
-    else {
-        if (-not (Get-Command mosquitto_pub -ErrorAction SilentlyContinue)) {
-            throw "mosquitto_pub 명령을 찾을 수 없습니다. Mosquitto CLI를 설치하거나 -Mode docker 를 사용하세요."
-        }
+    $composeFile = Join-Path $RepoRoot 'compose.yaml'
+    if (-not (Test-Path -LiteralPath $composeFile)) {
+        throw "compose.yaml 을 찾을 수 없습니다: $composeFile"
     }
 }
 
-# 단일 샘플 항목을 선택한 모드(docker/local)로 발행하거나 DryRun 시 명령을 출력한다.
 function Publish-SampleItem {
     param(
         [hashtable]$Item,
         [string]$SamplesDir,
         [string]$RepoRoot,
-        [string]$SelectedMode,
         [string]$TargetHost,
         [int]$TargetPort,
         [string]$ComposeService,
@@ -136,50 +124,22 @@ function Publish-SampleItem {
     )
 
     $fullPath = Join-Path $SamplesDir $Item.File
-    $retainFlag = if ($Item.Retain) { ' -r' } else { '' }
-
-    if ($SelectedMode -eq 'docker') {
-        $relPath = "docs/interface/samples/$($Item.File)"
-        $cmdPreview = "docker compose exec -T $ComposeService mosquitto_pub -h $TargetHost -p $TargetPort -t $($Item.Topic) -q $($Item.Qos)$retainFlag -s < $relPath"
-        Write-Host "[PUBLISH] $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
-        Write-Host "  $cmdPreview" -ForegroundColor DarkGray
-
-        if ($IsDryRun) {
-            return
-        }
-
-        $payload = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
-        $args = @('compose', '-f', (Join-Path $RepoRoot 'compose.yaml'), 'exec', '-T', $ComposeService,
-            'mosquitto_pub', '-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
-        if ($Item.Retain) {
-            $args += '-r'
-        }
-        $args += '-s'
-
-        $payload | & docker @args
-        if ($LASTEXITCODE -ne 0) {
-            throw "docker compose exec 발행 실패 (exit=$LASTEXITCODE): $($Item.File). mosquitto 서비스 실행 여부를 확인하세요."
-        }
+    Write-Host "[PUBLISH] $($Item.File) | $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
+    if ($IsDryRun) {
+        return
     }
-    else {
-        $cmdPreview = "mosquitto_pub -h $TargetHost -p $TargetPort -t $($Item.Topic) -q $($Item.Qos)$retainFlag -f `"$fullPath`""
-        Write-Host "[PUBLISH] $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
-        Write-Host "  $cmdPreview" -ForegroundColor DarkGray
 
-        if ($IsDryRun) {
-            return
-        }
+    $payload = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+    $args = @('compose', '-f', (Join-Path $RepoRoot 'compose.yaml'), 'exec', '-T', $ComposeService,
+        'mosquitto_pub', '-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
+    if ($Item.Retain) {
+        $args += '-r'
+    }
+    $args += '-s'
 
-        $args = @('-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
-        if ($Item.Retain) {
-            $args += '-r'
-        }
-        $args += @('-f', $fullPath)
-
-        & mosquitto_pub @args
-        if ($LASTEXITCODE -ne 0) {
-            throw "mosquitto_pub 발행 실패 (exit=$LASTEXITCODE): $($Item.File)"
-        }
+    $payload | & docker @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "docker compose exec 발행 실패 (exit=$LASTEXITCODE): $($Item.File). mosquitto 서비스 실행 여부를 확인하세요."
     }
 }
 
@@ -189,7 +149,7 @@ $repoRoot = (Resolve-Path (Join-Path $samplesDir '..\..\..')).Path
 
 Assert-SampleFiles -Plan $plan -SamplesDir $samplesDir
 if (-not $DryRun) {
-    Assert-TransportReady -SelectedMode $Mode -RepoRoot $repoRoot
+    Assert-TransportReady -RepoRoot $repoRoot
 }
 
 $modeLabel = if ($DryRun) { "$Mode (DryRun)" } else { $Mode }
@@ -200,7 +160,6 @@ for ($i = 0; $i -lt $plan.Count; $i++) {
         -Item $plan[$i] `
         -SamplesDir $samplesDir `
         -RepoRoot $repoRoot `
-        -SelectedMode $Mode `
         -TargetHost $BrokerHost `
         -TargetPort $Port `
         -ComposeService $ServiceName `
