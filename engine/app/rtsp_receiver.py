@@ -90,6 +90,8 @@ class CameraReceiver:
         self.cam_id = cam_id
         self.url = url
         self.on_frame = on_frame
+        self.next_adapter_log = 0.0
+        self.suppressed_errors = 0
         self.pipeline = None
         self.bus_watch_id = None
         self.reconnect_id = None
@@ -202,8 +204,17 @@ class CameraReceiver:
             try:
                 self.on_frame(received)
             except Exception as exc:
-                log(self.cam_id, f"[error] 프레임 소비자 처리 실패: {exc}")
-                return Gst.FlowReturn.ERROR
+                now = time.monotonic()
+                if now >= self.next_adapter_log:
+                    log(self.cam_id, f"[adapter-error] seq={frame_seq} {type(exc).__name__}: {exc} suppressed={self.suppressed_errors}")
+                    self.suppressed_errors = 0
+                    self.next_adapter_log = now + 5.0
+                else:
+                    self.suppressed_errors += 1
+            else:
+                if self.suppressed_errors and time.monotonic() >= self.next_adapter_log:
+                    log(self.cam_id, f"[adapter-summary] suppressed={self.suppressed_errors}")
+                    self.suppressed_errors = 0
         return Gst.FlowReturn.OK
 
     # ---------- 시작·정리·재연결 (메인 루프) ----------
