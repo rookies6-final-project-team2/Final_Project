@@ -13,7 +13,7 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 | `detections.json` | `cctv/cam1/detections` | QoS 0 | 규격서 3.1 |
 | `event_start.json` | `cctv/cam1/events` | QoS 1 | 규격서 3.2 (침입 start) |
 | `event_update.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 진행 중 5초마다 |
-| `event_end.json` | `cctv/cam1/events` | QoS 1 | 규격서 3.2 (침입 end, seq 3) |
+| `event_end.json` | `cctv/cam1/events` | QoS 1 | 규격서 3.2 (침입 end, seq 4) |
 | `event_loitering_start.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 배회 start |
 | `event_fall_start.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 쓰러짐 start (`aspect_ratio_min` · `hold_ms` · `clear_ms`는 **임시값**, 판정 정의서 6.4 실험 후 확정) |
 | `status_online.json` | `cctv/cam1/status` | QoS 1, retain | 규격서 3.3 |
@@ -22,47 +22,51 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 | `roi_cam1_demo.json` | - (로컬 파일) | - | 낮 시연용. `roi_cam1.json`과 같고 roi-store 침입만 `schedule` null. 엔진은 `ROI_CONFIG_PATH`로 지정 |
 | `roi_cam2.json` | `cctv/cam2/config/roi` | QoS 1, retain | 테스트 카메라 ROI 정한 뒤 추가 |
 
-## mock 발행 (Mosquitto 실행 중일 때)
+## 침입 이벤트 두 번 재현하기
+
+WBS 3.14 구독·저장 시험용 샘플 발행은 강찬식이 담당한다. 저장소 루트에서 PowerShell 터미널 두 개를 연다. 엔진과 카메라 없이 실행할 수 있다.
+
+**터미널 1**에서 브로커를 시작하고 구독자를 먼저 연결한다. 아래 구독자는 이벤트 6건을 받으면 종료한다.
 
 ```powershell
-# 브로커 컨테이너 안의 mosquitto_pub 사용 (저장소 루트에서)
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/status -q 1 -r -s < docs/interface/samples/status_online.json
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/config/roi -q 1 -r -s < docs/interface/samples/roi_cam1.json
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/events -q 1 -s < docs/interface/samples/event_start.json
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/detections -q 0 -s < docs/interface/samples/detections.json
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/events -q 1 -s < docs/interface/samples/event_end.json
-
-# 구독 확인
-docker compose exec mosquitto mosquitto_sub -h localhost -t "cctv/#" -v
+docker compose up -d mosquitto
+docker compose exec -T mosquitto mosquitto_sub -h localhost -q 1 -t cctv/cam1/events -C 6 -F '%j'
 ```
 
-- `mosquitto` 서비스는 3.5 브로커 설정(서다영)에서 `compose.yaml`에 추가됩니다. 그 전에는 로컬에 설치한 `mosquitto_pub`으로 `-h localhost -f <파일>`을 써도 됩니다.
-
-## 순차 발행 스크립트 (`publish_samples.ps1`)
-
-샘플 JSON을 시나리오 순서대로 이어서 발행할 때는 [publish_samples.ps1](publish_samples.ps1)을 사용합니다.
-(Windows 기본 실행 정책에서 차단되면 `powershell -ExecutionPolicy Bypass -File ...`로 실행하거나 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 1회 설정하세요.)
+**터미널 2**에서 발행 계획을 확인한 뒤 동일한 샘플을 두 번 발행한다.
 
 ```powershell
-# 전체 시나리오 순차 발행 (status_online → roi_cam1 → 침입 start/detections/update/end → 배회 start → 쓰러짐 start)
-powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1
-
-# 시나리오 선택 (all | basic | intrusion | loitering | fall | status | offline)
-powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Scenario basic
-powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Scenario intrusion -DelayMs 1000
-
-# 로컬에 설치한 mosquitto_pub 사용
-powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -Mode local -BrokerHost localhost -Port 1883
-
-# 브로커 없이 명령·JSON 유효성만 확인
-powershell -ExecutionPolicy Bypass -File .\docs\interface\samples\publish_samples.ps1 -DryRun
+$publisher = '.\docs\interface\samples\publish_samples.ps1'
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario intrusion -DryRun
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario intrusion
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario intrusion
 ```
 
-| 옵션 | 기본값 | 설명 |
-|---|---|---|
-| `-Scenario` | `all` | `all`(전체), `basic`(상단 5개 예시), `intrusion`, `loitering`, `fall`, `status`, `offline` |
-| `-Mode` | `docker` | `docker`(`docker compose exec -T mosquitto mosquitto_pub`) 또는 `local`(로컬 `mosquitto_pub`) |
-| `-BrokerHost` / `-Port` | `localhost` / `1883` | 브로커 접속 호스트 및 포트 |
-| `-DelayMs` | `500` | 메시지 간 대기 시간(ms) |
-| `-IncludeOffline` | 꺼짐 | `all`/`basic` 완료 후 `status_offline.json` 추가 발행 |
-| `-DryRun` | 꺼짐 | 실제 발행 없이 JSON 파싱과 실행 명령만 확인 |
+구독 출력에서 같은 event_id에 대해 `start(0) → update(1) → end(4)`가 두 번 나오는지 확인한다. 괄호는 payload의 seq이며 이벤트 토픽의 QoS는 1이다. DB 중복 제거는 백엔드에서 같은 (event_id, seq)가 한 번만 저장되는지 별도로 확인한다.
+
+## 시나리오와 옵션
+
+| 시나리오 | 발행 순서 (JSON 파일명에서 확장자 생략) |
+|---|---|
+| basic | status_online → roi_cam1 → detections |
+| intrusion | event_start → event_update → event_end |
+| loitering | event_loitering_start |
+| fall | event_fall_start |
+| status | status_online |
+| offline | status_offline |
+| all (기본값) | basic → intrusion → loitering → fall → offline |
+
+`offline`은 LWT 형식의 샘플을 직접 발행한다. `all` 또는 `offline` 뒤에는 브로커에 offline 상태가 남는다. 터미널 2에서 아래 명령으로 online 상태를 복구한다. 기존 ROI 설정은 유지된다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario status
+```
+
+| 옵션 | 동작 |
+|---|---|
+| -Mode docker / local | 기본 docker는 Compose 서비스의 mosquitto_pub을 사용한다. local은 PATH에 설치된 mosquitto_pub을 사용한다. |
+| -BrokerHost / -Port | 기본 localhost / 1883. docker 모드에서 localhost는 브로커 컨테이너 자신이다. |
+| -ServiceName | Docker Compose 브로커 서비스 이름. 기본 mosquitto. |
+| -DelayMs | 메시지 간 대기 시간. 기본 500ms. |
+| -DryRun | 브로커 접속 없이 JSON을 검증하고 파일·토픽·QoS·retain을 순서대로 표시한다. |
+| -IncludeOffline | 기존 호출 호환용. basic 끝에 offline을 추가한다. all은 기본으로 offline을 한 번 발행한다. |

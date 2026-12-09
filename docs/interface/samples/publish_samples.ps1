@@ -50,23 +50,23 @@ function Get-PublishPlan {
         event_start = @{ File = 'event_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 시작(seq 0)' }
         detections = @{ File = 'detections.json'; Topic = 'cctv/cam1/detections'; Qos = 0; Retain = $false; Desc = '프레임 검출 결과' }
         event_update = @{ File = 'event_update.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 갱신(seq 1)' }
-        event_end = @{ File = 'event_end.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 종료(seq 3)' }
+        event_end = @{ File = 'event_end.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '침입 이벤트 종료' }
         loitering_start = @{ File = 'event_loitering_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '배회 이벤트 시작(seq 0)' }
         fall_start = @{ File = 'event_fall_start.json'; Topic = 'cctv/cam1/events'; Qos = 1; Retain = $false; Desc = '쓰러짐 이벤트 시작(seq 0)' }
     }
 
     $orderMap = @{
-        all       = @('status_online', 'roi_cam1', 'event_start', 'detections', 'event_update', 'event_end', 'loitering_start', 'fall_start')
-        basic     = @('status_online', 'roi_cam1', 'event_start', 'detections', 'event_end')
-        intrusion = @('event_start', 'detections', 'event_update', 'event_end')
+        basic     = @('status_online', 'roi_cam1', 'detections')
+        intrusion = @('event_start', 'event_update', 'event_end')
         loitering = @('loitering_start')
         fall      = @('fall_start')
-        status    = @('status_online', 'roi_cam1')
+        status    = @('status_online')
         offline   = @('status_offline')
     }
 
+    $orderMap['all'] = $orderMap.basic + $orderMap.intrusion + $orderMap.loitering + $orderMap.fall + $orderMap.offline
     $keys = @($orderMap[$SelectedScenario])
-    if ($AppendOffline -and ($SelectedScenario -in @('all', 'basic'))) {
+    if ($AppendOffline -and $SelectedScenario -eq 'basic') {
         $keys += 'status_offline'
     }
 
@@ -136,18 +136,12 @@ function Publish-SampleItem {
     )
 
     $fullPath = Join-Path $SamplesDir $Item.File
-    $retainFlag = if ($Item.Retain) { ' -r' } else { '' }
+    Write-Host "[PUBLISH] $($Item.File) | $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
+    if ($IsDryRun) {
+        return
+    }
 
     if ($SelectedMode -eq 'docker') {
-        $relPath = "docs/interface/samples/$($Item.File)"
-        $cmdPreview = "docker compose exec -T $ComposeService mosquitto_pub -h $TargetHost -p $TargetPort -t $($Item.Topic) -q $($Item.Qos)$retainFlag -s < $relPath"
-        Write-Host "[PUBLISH] $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
-        Write-Host "  $cmdPreview" -ForegroundColor DarkGray
-
-        if ($IsDryRun) {
-            return
-        }
-
         $payload = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
         $args = @('compose', '-f', (Join-Path $RepoRoot 'compose.yaml'), 'exec', '-T', $ComposeService,
             'mosquitto_pub', '-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
@@ -162,14 +156,6 @@ function Publish-SampleItem {
         }
     }
     else {
-        $cmdPreview = "mosquitto_pub -h $TargetHost -p $TargetPort -t $($Item.Topic) -q $($Item.Qos)$retainFlag -f `"$fullPath`""
-        Write-Host "[PUBLISH] $($Item.Desc) | topic=$($Item.Topic) qos=$($Item.Qos) retain=$($Item.Retain)" -ForegroundColor Cyan
-        Write-Host "  $cmdPreview" -ForegroundColor DarkGray
-
-        if ($IsDryRun) {
-            return
-        }
-
         $args = @('-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
         if ($Item.Retain) {
             $args += '-r'
