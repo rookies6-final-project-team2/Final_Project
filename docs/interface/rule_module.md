@@ -54,7 +54,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
 ```
 
 - `bbox`는 정규화 `[x1, y1, x2, y2]`, 원점 왼쪽 위
-- `objects`에는 **모델 운영 임계값 이상**만 들어옴 (v2 0.11, 통합 모델은 12/17 평가 후)
+- `objects`에는 **모델 운영 임계값 이상**만 들어옴 (v3 0.10, 12/09 채택. 이전 v2는 0.11)
 - `track_id`가 `null`인 객체는 판정에 쓰지 않음 (추적이 아직 안 붙음)
 - 추적기는 ByteTrack(Ultralytics 기본 설정에서 시작, BoT-SORT 비교는 시연 뒤). `track_buffer`(프레임 수)는 `track_lost_ms`보다 길게 둔다. 예: 15fps에서 기본 30프레임 = 2초 > `track_lost_ms` 1500ms. 짧으면 추적기가 먼저 `track_id`를 버려서 시작 전 트랙 소실·추적 끊김 규칙이 의도대로 동작하지 않음 (탐지 명세 v0.9)
 
@@ -83,7 +83,7 @@ MQTT detections(3.1)에서 엔진이 채울 값만 뺀 형태입니다.
       "end_reason": null,
       "bbox": [0.4123, 0.3011, 0.4987, 0.882],
       "conf": 0.912,
-      "rule": { "type": "intrusion", "min_ms": 1000, "clear_ms": 2000, "schedule": { "tz": "Asia/Seoul", "windows": [ { "days": [1,2,3,4,5,6,7], "start": "22:00", "end": "07:00" } ] }, "min_conf": 0.11, "track_lost_ms": 1500, "cooldown_ms": 10000 }
+      "rule": { "type": "intrusion", "min_ms": 1000, "clear_ms": 2000, "schedule": { "tz": "Asia/Seoul", "windows": [ { "days": [1,2,3,4,5,6,7], "start": "22:00", "end": "07:00" } ] }, "min_conf": 0.10, "track_lost_ms": 1500, "cooldown_ms": 10000 }
     }
   ]
 }
