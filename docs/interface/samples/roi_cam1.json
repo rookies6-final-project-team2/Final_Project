@@ -4,7 +4,7 @@
   "config_version": 1,
   "updated_at": 1795445000000,
   "common": {
-    "min_conf": 0.11,
+    "min_conf": 0.10,
     "track_lost_ms": 1500,
     "cooldown_ms": 10000
   },

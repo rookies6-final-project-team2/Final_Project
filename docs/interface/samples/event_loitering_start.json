@@ -26,7 +26,7 @@
     "dwell_ms": 30000,
     "clear_ms": 3000,
     "schedule": null,
-    "min_conf": 0.11,
+    "min_conf": 0.10,
     "track_lost_ms": 1500,
     "cooldown_ms": 10000
   },
