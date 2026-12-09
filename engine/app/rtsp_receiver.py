@@ -17,7 +17,7 @@ GStreamer RTSP 수신 + 프레임별 타임스탬프 추출 (AI 엔진 1차 뼈�
 
 환경변수
   RTSP_URL        cam1 주소, 기본 rtsp://mediamtx:8554/cam1
-  RTSP_URL_CAM2   cam2 주소 (선택). 비어 있으면 cam1 만 수신
+  RTSP_URL_CAM2~4   추가 카메라 주소 (각각 선택)
   RTSP_LATENCY_MS 지터버퍼 지연(ms), 기본 200
   PRINT_EVERY     카메라별 N 프레임마다 로그 1줄, 기본 30
   STALL_SEC       이 시간(초) 동안 프레임이 없으면 해당 카메라만 재연결, 기본 10
@@ -290,11 +290,12 @@ class CameraReceiver:
 
 
 def camera_sources():
-    """환경변수에서 (카메라 ID, 주소) 목록. RTSP_URL_CAM2 가 비어 있으면 cam1 만."""
+    """설정된 입력만 카메라 번호 순서대로 반환한다."""
     cams = [("cam1", os.getenv("RTSP_URL", "rtsp://mediamtx:8554/cam1"))]
-    cam2 = os.getenv("RTSP_URL_CAM2", "").strip()
-    if cam2:
-        cams.append(("cam2", cam2))
+    for number in range(2, 5):
+        url = os.getenv(f"RTSP_URL_CAM{number}", "").strip()
+        if url:
+            cams.append((f"cam{number}", url))
     return cams
 
 
