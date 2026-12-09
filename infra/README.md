@@ -18,15 +18,21 @@
 
 ```
 (저장소 루트)/
-├─ compose.yaml                 # mediamtx + gst-engine 함께 실행
+├─ compose.yaml                 # mediamtx + gst-engine + mosquitto 함께 실행
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
-│  └─ README.md                 # 이 문서
+│  ├─ README.md                 # 이 문서
+│  ├─ mediamtx/
+│  │  └─ mediamtx.yml           # MediaMTX 설정: cam1 가상 카메라 · cam2 실습실 카메라 직접 수신 · 공통 녹화 · Playback (2-2)
+│  ├─ mosquitto/
+│  │  └─ mosquitto.conf          # MQTT 브로커 설정 (4-5)
+│  └─ scripts/
+│     └─ check_playback_lag.py  # 녹화 반영 지연 측정 (4-6)
 └─ engine/                      # AI 엔진 (현재: GStreamer 수신부, 자세한 내용은 engine/README.md)
    ├─ Dockerfile                # GStreamer 1.24 + Python 이미지
    ├─ .dockerignore
    └─ app/
-      └─ rtsp_receiver.py       # RTSP 수신 + 타임스탬프 추출 + 자동 재연결
+      └─ rtsp_receiver.py       # 카메라 2대 동시 RTSP 수신 + 타임스탬프 추출 + 카메라별 재연결
 ```
 
 ---
@@ -52,12 +58,24 @@ docker run --rm --entrypoint cat dockisig/mediamtx-cam1:1.1.0 /mediamtx.yml
 `paths:` 아래 이름이 스트림 경로. 이 문서는 `cam1`로 가정함
 다른 이름이면 `.env`의 `RTSP_URL` 끝부분만 수정하면 됨
 
-> 설정을 바꿔야 할 때(순환 녹화, Playback API 등)는 위 명령 결과를 `infra/mediamtx/mediamtx.yml`로 저장해 수정하고,
-> `compose.yaml`의 mediamtx 서비스에 `volumes: ["./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro"]`를 추가합니다.
+**저장소의 MediaMTX 설정 (`infra/mediamtx/mediamtx.yml`)**
+
+위 원본을 기반으로 만든 파일이고, `compose.yaml`이 컨테이너의 `/mediamtx.yml`로 마운트해 **이미지 기본 설정을 통째로 대체**합니다.
+
+| 항목 | 내용 | 쓰는 곳 |
+|---|---|---|
+| `pathDefaults` | 모든 경로 공통 녹화 (`/recordings/{경로}`, fmp4, 1일 보관). 영상이 들어오는 경로만 파일이 생김 | 녹화 구간 (cam1 · cam2) |
+| `cam1` | 가상 카메라 (`cam1.mp4` 반복 송출) | 엔진 cam1 |
+| `cam2` | 실습실 IP 카메라. 수집 MediaMTX가 카메라에서 직접 수신(pull). 원본 주소는 `.env`의 `CAM2_RTSP_SOURCE` → compose가 `MTX_PATHS_CAM2_SOURCE`로 넣음 (6장) | 엔진 cam2 |
+| `playback: yes`, `playbackAddress: :9996` | 녹화 구간 조회 · 재생 API (4-6) | 5.1 시간축 검증, 구간 영상(3.17) |
+
+- 이 파일에 없는 설정은 MediaMTX **기본값**이 됩니다. 예를 들어 `playback`은 기본값이 `no`라서, 이 줄이 빠지면 9996 포트가 열려 있어도 응답하지 않습니다
+- 설정을 고친 뒤에는 `docker compose up -d --force-recreate mediamtx`로 다시 띄웁니다
 
 ### 2-3. 단독 실행
 
 > `docker compose`로 이미 띄워 둔 상태면 이름·포트가 겹쳐 실패합니다. 먼저 `docker compose down` 하세요.
+> 아래 `docker run`은 저장소 설정(`infra/mediamtx/mediamtx.yml`)을 마운트하지 않으므로 이미지 기본 설정(cam1만, Playback 꺼짐)으로 뜹니다. 이미지 자체 확인용입니다.
 
 ```powershell
 docker run -d --name mediamtx -p 8554:8554 -p 8888:8888 -p 8889:8889 -p 8189:8189/udp -p 9997:9997 -p 9996:9996 dockisig/mediamtx-cam1:1.1.0
@@ -119,38 +137,55 @@ docker rm -f mediamtx
 "프레임별 타임스탬프로 녹화 구간과 검출 결과 매칭", "송출·수신 시각 차이 측정"에 바로 쓰임
 
 ### 수신 파이프라인 (`engine/app/rtsp_receiver.py`)
+
+한 Python 프로세스에서 카메라 2대(cam1 · cam2)를 동시에 받습니다. 카메라마다 아래 파이프라인과 프레임 카운터 · 재연결 상태를 따로 두고, GLib 메인 루프 하나에서 관리합니다.
 ```
-rtspsrc location=rtsp://mediamtx:8554/cam1 latency=200 protocols=tcp
+rtspsrc location=<카메라 주소> latency=200 protocols=tcp   (영상 H.264 트랙만 선택)
   ! rtph264depay ! h264parse ! avdec_h264 ! videoconvert
   ! video/x-raw,format=BGR
   ! appsink emit-signals=true max-buffers=1 drop=true sync=false
 ```
 - `protocols=tcp` : Docker/Windows 환경에서 UDP 패킷 손실·방화벽 문제 회피
+- 영상 트랙만 선택 : 실제 카메라가 함께 보내는 오디오 · 메타데이터 트랙은 요청하지 않음
 - `max-buffers=1 drop=true sync=false` : 추론이 느려도 **항상 최신 프레임만** 처리 (지연 누적 방지)
 - `format=BGR` : OpenCV/YOLO가 바로 쓰는 형식
-- 에러/EOS 시 3초 후 **자동 재연결** (스트림 장애 복구 요구사항)
+- **카메라별 재연결** (스트림 장애 복구 요구사항): 에러 · EOS를 받거나, `STALL_SEC`(기본 10초) 동안 프레임이 없으면 **그 카메라만** 정리하고 3초 뒤 다시 접속. 다른 카메라 수신은 계속됨
 
-로그 예시 (실제 `docker compose up` 실행 출력):
+| 환경변수 | 기본값 | 설명 |
+|---|---|---|
+| `RTSP_URL` | `rtsp://mediamtx:8554/cam1` | cam1 주소 |
+| `RTSP_URL_CAM2` | (비어 있음) | cam2 주소. **비어 있으면 cam1만 수신** |
+| `STALL_SEC` | `10` | 이 시간(초) 동안 프레임이 없으면 해당 카메라만 재연결 |
+| `RTSP_LATENCY_MS`, `PRINT_EVERY` | `200`, `30` | 지터버퍼 지연, 카메라별 로그 간격(프레임) |
+
+로그 예시 (12/8 실습실 카메라 연결 후 `docker compose up` 실행 출력):
 ```
 gst-engine  | [info] GStreamer GStreamer 1.24.2
-gst-engine  | [info] 연결 시도: rtsp://mediamtx:8554/cam1
-gst-engine  | [frame 30] 1280x720 pts_s=2.008 ntp=2026-11-23T06:04:17.294748+00:00 delay_ms=8.8 mean=81.5
-gst-engine  | [frame 60] 1280x720 pts_s=4.008 ntp=2026-11-23T06:04:19.294748+00:00 delay_ms=7.9 mean=81.7
+gst-engine  | [info] 수신 카메라: cam1, cam2
+gst-engine  | [cam1] [info] 연결 시도: rtsp://mediamtx:8554/cam1
+gst-engine  | [cam2] [info] 연결 시도: rtsp://mediamtx:8554/cam2
+gst-engine  | [cam1] [info] 첫 프레임 수신 1280x720 (누적 1)
+gst-engine  | [cam2] [frame 240] 1280x720 pts_s=15.952 ntp=2026-12-08T05:20:15.245657+00:00 delay_ms=8.4 mean=114.2
+gst-engine  | [cam1] [frame 4350] 1280x720 pts_s=290.063 ntp=2026-12-08T05:20:16.251787+00:00 delay_ms=6.4 mean=81.6
 ```
 
-**[info] 줄**
+**[info] · [warn] 줄**
 
 | 로그 | 의미 |
 |---|---|
 | `gst-engine  \|` | compose가 붙여주는 접두어. 어느 컨테이너의 로그인지 표시 |
+| `[cam1]`, `[cam2]` | 어느 카메라의 로그인지 표시 |
 | `GStreamer 1.24.2` | 컨테이너 안 GStreamer 버전. 1.22 이상이어야 `ntp` 값을 받을 수 있음 |
-| `연결 시도: rtsp://...` | 접속하는 RTSP 주소 (`.env`의 `RTSP_URL`). 연결 실패 시 3초마다 이 줄이 반복됨 |
+| `수신 카메라: cam1, cam2` | 이번 실행에서 받는 카메라 목록. `RTSP_URL_CAM2`가 비어 있으면 `cam1`만 |
+| `연결 시도: rtsp://...` | 접속하는 RTSP 주소 (`.env`의 `RTSP_URL` · `RTSP_URL_CAM2`) |
+| `첫 프레임 수신` | 접속 후 첫 프레임. 이때 연속 재연결 횟수가 0으로 돌아감 |
+| `수신 중단: 에러` / `EOS 수신` / `프레임 수신 정체 N초` / `첫 프레임 미수신 N초` | 그 카메라만 정리. 바로 다음 줄에 `3초 후 재연결 (연속 N회째)` |
 
-**[frame] 줄의 각 변수** (`[frame 60]` 줄 기준)
+**[frame] 줄의 각 변수** (`[cam1] [frame 4350]` 줄 기준. 아래 표의 예시 값은 11/23 단일 카메라 실행 기준)
 
 | 변수 | 예시 값 | 의미 | 활용 |
 |---|---|---|---|
-| `frame` | `60` | 엔진 시작 후 받은 **프레임 누적 순번** (재연결해도 이어서 셈). `PRINT_EVERY=30`이라 30프레임마다 1줄만 출력하며, 나머지 프레임도 모두 처리 중 | 수신이 끊기지 않고 진행되는지 확인 |
+| `frame` | `60` | 엔진 시작 후 그 카메라에서 받은 **프레임 누적 순번** (카메라별로 따로 세고, 재연결해도 이어서 셈). `PRINT_EVERY=30`이라 30프레임마다 1줄만 출력하며, 나머지 프레임도 모두 처리 중 | 수신이 끊기지 않고 진행되는지 확인 |
 | 해상도 | `1280x720` | 디코딩된 영상 크기 (가로x세로). 이 크기의 BGR numpy 배열 `frame`이 만들어짐 | YOLO 입력 크기, 바운딩 박스 좌표 기준 |
 | `pts_s` | `4.008` | **PTS(Presentation Time Stamp)**, 연결 시점부터 센 스트림 내부 **상대 시각(초)**. 재연결하면 0부터 다시 시작 | 프레임 간격 계산. 30프레임에 2초 → **15fps**. `ntp`가 없을 때 대체값 |
 | `ntp` | `2026-11-23T06:04:19.294748+00:00` | 이 프레임이 송출측(MediaMTX)에서 나간 **절대 시각**. RTCP SR(Sender Report)로 계산되며 **UTC 기준**(`+00:00`) → 한국 시간 **15:04:19.29** | 녹화 구간·검출 결과 매칭, MQTT 메시지의 타임스탬프 |
@@ -159,7 +194,8 @@ gst-engine  | [frame 60] 1280x720 pts_s=4.008 ntp=2026-11-23T06:04:19.294748+00:
 
 **참고 사항**
 - 연결 직후 1~3초는 `ntp=N/A (RTCP SR 수신 전)`으로 나오고 `delay_ms`도 빠집니다. 송출측이 RTCP SR을 처음 보내기 전이라 정상입니다.
-- `delay_ms`는 **MediaMTX → 네트워크 → 엔진 수신·디코딩** 구간입니다. 가상 카메라는 MediaMTX가 자기 시계로 NTP를 붙이기 때문에 카메라 촬영 시점부터의 지연이 아닙니다. 실제 IP 카메라는 카메라가 NTP를 보내므로 (카메라 NTP 설정이 맞다면) 촬영 시점부터의 지연에 가까워집니다.
+- `delay_ms`는 **MediaMTX → 네트워크 → 엔진 수신·디코딩** 구간입니다. 가상 카메라는 MediaMTX가 자기 시계로 NTP를 붙이기 때문에 카메라 촬영 시점부터의 지연이 아닙니다.
+- cam2(실습실 카메라)는 수집 MediaMTX가 카메라에서 직접 수신한 뒤 엔진에 보내므로, `ntp`가 카메라가 보낸 시각인지 MediaMTX가 받은 시각인지 **확인이 필요합니다** (MediaMTX 경로 설정 `useAbsoluteTimestamp`, 카메라 NTP 설정). 5.1 녹화본 시간축 검증 때 함께 확인하고 결과를 여기에 적습니다.
 - `delay_ms`는 송출측과 엔진의 시계를 비교하는 값이라 **같은 PC**에서 돌릴 때 정확합니다. 서버가 나뉘면(예: AWS) 양쪽 NTP 시간 동기화가 맞아야 합니다.
 - `latency=200`인데 지연이 약 8ms인 것은 정상입니다. 지터버퍼는 패킷이 빠졌을 때만 최대 200ms를 기다리고, 순서대로 온 패킷은 바로 넘깁니다.
 - 아직 YOLO 추론 시간은 포함되지 않았습니다. 성능 결과서에는 **수신 지연(`delay_ms`) + 추론 시간 + MQTT 발행 시간**으로 나눠 기록하면 비교가 깔끔합니다.
@@ -188,7 +224,7 @@ docker compose up
 docker compose up --build
 ```
 - 첫 빌드는 apt 설치 때문에 3~5분 걸림
-- `gst-engine` 로그에 `[frame N] ... ntp=... delay_ms=...` 가 찍히면 성공
+- `gst-engine` 로그에 `[cam1] [frame N] ... ntp=... delay_ms=...` 가 찍히면 성공 (cam2를 켰으면 `[cam2]` 줄도)
 - 종료: `Ctrl+C` → `docker compose down`
 
 ### 4-3. 백그라운드 실행 & 로그
@@ -210,6 +246,67 @@ gst-inspect-1.0 rtspsrc | grep reference
 gst-launch-1.0 -v rtspsrc location=rtsp://mediamtx:8554/cam1 protocols=tcp latency=200 \
   ! rtph264depay ! h264parse ! avdec_h264 ! fakesink
 ```
+
+---
+
+### 4-5. MQTT 브로커 (`mosquitto`, 3.5)
+
+엔진이 발행한 detections · events · status를 백엔드가 구독하는 브로커입니다. 설정 파일은 `infra/mosquitto/mosquitto.conf`이고, compose가 컨테이너의 `/mosquitto/config/mosquitto.conf`로 마운트합니다.
+
+```powershell
+docker compose up -d mosquitto
+docker compose logs -f mosquitto      # "mosquitto version 2.1.2 running" 이 보이면 정상
+```
+
+**설정 요약**
+
+| 항목 | 값 | 이유 |
+|---|---|---|
+| 리스너 | `1883`, 인증 없음 | 로컬 개발용. AWS 배포는 WireGuard 터널 안 `10.8.0.1:8883`(8883은 외부에 열지 않음, 12/8 결정)이고 인증·TLS는 배포 설정에서 따로 둠 |
+| persistence | `true`, `/mosquitto/data/` (named volume `mosquitto-data`), 30초마다 저장 | 브로커가 재시작돼도 retain 메시지와 세션의 대기 메시지를 유지 |
+| 세션 | `max_queued_messages 5000`, `persistent_client_expiration 7d` | backend가 `clean_session=false`(MQTT 5는 session expiry)로 붙으면 끊긴 동안 QoS 1 events를 쌓아 둠. QoS 0 detections는 쌓지 않음 |
+| retain | `retain_available true` (기본값) | `status`(LWT 포함) · `config/roi`는 retain으로 발행 → 새로 구독한 쪽이 마지막 상태를 바로 받음 |
+
+**접속 주소**
+
+| 어디서 | 주소 |
+|---|---|
+| compose 안의 다른 컨테이너 (엔진, 백엔드) | `mosquitto:1883` |
+| 내 PC (테스트 스크립트, MQTT Explorer 등) | `localhost:1883` |
+
+**동작 확인** (samples 발행 · 구독, 자세한 토픽은 `docs/interface/samples/README.md`)
+
+```powershell
+# 터미널 1: 구독
+docker compose exec mosquitto mosquitto_sub -h localhost -t "cctv/#" -v
+
+# 터미널 2: retain 발행 → 터미널 1에 출력되는지 확인
+# PowerShell 은 '<' 리다이렉션을 지원하지 않아 cmd /c 로 감쌈 (Git Bash 에서는 cmd /c "..." 없이 그대로)
+cmd /c "docker compose exec -T mosquitto mosquitto_pub -h localhost -t cctv/cam1/status -q 1 -r -s < docs\interface\samples\status_online.json"
+```
+
+- PowerShell 파이프(`Get-Content ... |`)는 쓰지 않음: Windows PowerShell 5.1은 외부 프로그램에 넘길 때 한글을 깨뜨림 (`roi_cam1.json`에 한글 포함)
+
+- `docker compose restart mosquitto` 후 구독을 다시 붙였을 때 `cctv/cam1/status`가 바로 오면 persistence · retain 정상
+- 쌓인 retain 메시지를 지우려면 빈 메시지를 retain으로 발행: `docker compose exec mosquitto mosquitto_pub -h localhost -t cctv/cam1/status -r -n`
+- 브로커 데이터를 통째로 지우려면 `docker compose down -v` (named volume까지 삭제되므로 주의)
+
+### 4-6. 녹화 · Playback 확인 (`mediamtx`, 9996)
+
+cam1 · cam2는 `pathDefaults`의 공통 설정으로 `/recordings/cam1/`, `/recordings/cam2/` 아래에 녹화되고, Playback 서버(9996)로 녹화 구간을 조회 · 재생합니다. (5.1 녹화본 시간축 검증, 3.17 구간 영상에서 사용)
+
+```powershell
+# 녹화 구간 목록 (JSON). 빈 목록이면 녹화가 아직 안 쌓였거나 Playback 설정이 꺼진 것
+curl.exe "http://localhost:9996/list?path=cam1"
+
+# 녹화 반영 지연 측정 (내 PC에 Python 필요, 추가 패키지 없음)
+python infra/scripts/check_playback_lag.py --host http://localhost:9996 --path cam1
+```
+
+- 11/29 측정: 녹화 반영 지연 1초 이하, 녹화 중인 segment 조회 가능, segment 경계 이어 붙이기 정상
+- 스크립트가 받은 영상은 `infra/scripts/out/`에 저장되며, `.gitignore`(`*.mp4`)로 커밋되지 않음
+- cam2는 카메라 영상이 들어올 때만 녹화 파일이 생김 (카메라가 꺼져 있거나 실습실 망이 아니면 파일 없음). 조회는 `path=cam2`
+- 특정 경로만 녹화를 끄려면 그 경로에 `record: false`를 추가 (예: `webcam`)
 
 ---
 
@@ -272,14 +369,27 @@ docker push "$USER_ID/rookies6-engine:$VERSION"
 
 ---
 
-## 6. 실제 IP 카메라(IR)로 바꿀 때
+## 6. 실제 IP 카메라(IR) 연결 (cam2)
 
-코드 수정 없이 `.env`의 주소만 교체:
+실습실 카메라는 **수집 MediaMTX가 cam2 경로로 직접 수신(pull)**하고, 엔진은 MediaMTX에서 cam2를 받습니다. 녹화도 cam1과 같은 설정으로 됩니다(4-6). 코드 수정 없이 `.env`만 고칩니다.
+
 ```
-RTSP_URL=rtsp://계정:비밀번호@192.168.0.50:554/stream1
+# .env (계정 포함 → .env 에만)
+CAM2_RTSP_SOURCE=rtsp://계정:비밀번호@192.168.0.251:554/h264   # MediaMTX 가 가져올 원본 (실습실 카메라, 경로 /h264)
+RTSP_URL_CAM2=rtsp://mediamtx:8554/cam2                         # 엔진이 받을 주소
 ```
-- 카메라 비밀번호는 **`.env`에만**, Git·이미지에 넣지 않기 (`.dockerignore`에 `.env` 포함됨)
-- 카메라가 H.265면 파이프라인을 `rtph265depay ! h265parse ! avdec_h265` 로 변경
+
+```powershell
+docker compose up -d --force-recreate mediamtx gst-engine   # .env 를 바꿨으면 다시 만들어야 반영됨
+docker compose logs -f gst-engine                           # [cam2] [info] 첫 프레임 수신 확인
+```
+
+- 계정 · 비밀번호는 **카메라 자체의 로그인 계정**. 특수문자는 URL 인코딩 (`@` → `%40`, `:` → `%3A`, `/` → `%2F`, `#` → `%23`)
+- 원본 확인: 실습실 망에서 VLC로 `rtsp://계정:비밀번호@192.168.0.251:554/h264` → 나오면 계정 · 경로 정상. MediaMTX 경유는 `rtsp://localhost:8554/cam2`
+- 카메라가 꺼져 있거나 실습실 망이 아니면 cam2는 `Not Found (404)` → 3초마다 재연결을 반복하고, cam1은 영향 없음. 카메라가 켜지면 재시작 없이 자동으로 붙음
+- 실습실 밖에서 cam1만 볼 때는 `RTSP_URL_CAM2`를 비워 둠 (재연결 로그가 쌓이지 않음)
+- 카메라 비밀번호는 **`.env`에만**, Git·이미지·캡처에 넣지 않기 (`.dockerignore`에 `.env` 포함됨)
+- 카메라가 H.265면 엔진의 영상 트랙 선택 조건(`H264`)과 파이프라인(`rtph265depay ! h265parse ! avdec_h265`)을 함께 바꿔야 함
 
 ---
 
@@ -294,12 +404,17 @@ RTSP_URL=rtsp://계정:비밀번호@192.168.0.50:554/stream1
 | `denied: requested access to the resource is denied` (push) | `docker login` 안 됨, 또는 이미지 이름 앞 ID가 로그인 ID와 다름 |
 | 브라우저 WebRTC 화면 안 나옴 | `8189/udp` 포트 매핑 확인, 영상에 B-frame 있으면 안 됨(ffmpeg `-bf 0`으로 재인코딩) |
 | Windows에서 `.sh` 실행 시 `\r` 오류 | 줄바꿈 CRLF 문제 → VS Code 우측 하단 CRLF→LF |
+| `[cam2] [error] Not found ... Not Found (404)` 반복 | MediaMTX cam2에 원본 영상이 없음. 카메라 꺼짐 · 실습실 망 아님 · 계정/경로 오류 → `docker compose logs mediamtx \| Select-String cam2`로 원인 확인 (`i/o timeout` = 연결 안 됨, `401` = 계정 오류) |
+| `.env`의 `CAM2_RTSP_SOURCE`를 바꿨는데 반영 안 됨 | `docker compose up -d --force-recreate mediamtx` |
+| mediamtx 로그 `closed: received unexpected interleaved frame` | VLC가 TCP로 붙을 때 나오는 메시지. 엔진 수신과 무관, 무시 가능 |
+| `curl http://localhost:9996/...` 응답 없음 | `mediamtx.yml`에 `playback: yes`가 빠졌거나 수정 후 컨테이너를 다시 만들지 않음 (2-2) |
+| PowerShell `'<' 연산자는 나중에 사용하도록 예약되어 있습니다` | PowerShell은 `<` 입력 리다이렉션 미지원 → `cmd /c "..."`로 감싸거나 Git Bash 사용 (4-5) |
 
 ---
 
 ## 8. 다음 단계 (AI 엔진 연결)
 
-`rtsp_receiver.py`의 `on_new_sample()` 안에서 `frame`(numpy BGR)을 YOLO에 넘기고,
+`rtsp_receiver.py`의 `CameraReceiver._on_new_sample()` 안에서 `frame`(numpy BGR)을 `self.cam_id`와 함께 YOLO(탐지 어댑터 3.11)에 넘기고,
 `ntp_unix`(없으면 `pts_s`)를 MQTT 메시지에 넣어 발행하면 수행계획서 2단계 구조가 완성됨
 GPU 추론을 붙일 때는 베이스 이미지를 `nvidia/cuda:*-runtime-ubuntu24.04` 로 바꾸고
 compose에 `gpus: all` (또는 `deploy.resources.reservations.devices`)을 추가하면 됨
