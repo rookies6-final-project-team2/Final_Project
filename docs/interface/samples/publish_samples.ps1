@@ -3,7 +3,7 @@
 docs/interface/samples/ 아래 MQTT 샘플 JSON을 시나리오 순서대로 발행하는 테스트 스크립트.
 
 .DESCRIPTION
-README.md의 mock 발행 규칙에 따라 docker compose(mosquitto 컨테이너) 또는 로컬 mosquitto_pub을 사용해
+README.md의 mock 발행 규칙에 따라 Docker Compose 브로커 컨테이너의 mosquitto_pub을 사용해
 상태/ROI 설정/검출/이벤트 샘플을 순차 발행한다.
 #>
 [CmdletBinding()]
@@ -11,7 +11,7 @@ param(
     [ValidateSet('all', 'basic', 'intrusion', 'loitering', 'fall', 'status', 'offline')]
     [string]$Scenario = 'all',
 
-    [ValidateSet('docker', 'local')]
+    [ValidateSet('docker')]
     [string]$Mode = 'docker',
 
     [string]$BrokerHost = 'localhost',
@@ -99,36 +99,24 @@ function Assert-SampleFiles {
     }
 }
 
-# 실제 실행 전에 docker 또는 mosquitto_pub 명령 사용 가능 여부를 확인한다.
+# 실제 발행에 필요한 Docker CLI와 Compose 설정을 확인한다.
 function Assert-TransportReady {
-    param(
-        [string]$SelectedMode,
-        [string]$RepoRoot
-    )
+    param([string]$RepoRoot)
 
-    if ($SelectedMode -eq 'docker') {
-        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-            throw "docker 명령을 찾을 수 없습니다. Docker Desktop 설치/실행 상태를 확인하거나 -Mode local 을 사용하세요."
-        }
-        $composeFile = Join-Path $RepoRoot 'compose.yaml'
-        if (-not (Test-Path -LiteralPath $composeFile)) {
-            throw "compose.yaml 을 찾을 수 없습니다: $composeFile"
-        }
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw "docker 명령을 찾을 수 없습니다. Docker Desktop 설치 상태를 확인하세요."
     }
-    else {
-        if (-not (Get-Command mosquitto_pub -ErrorAction SilentlyContinue)) {
-            throw "mosquitto_pub 명령을 찾을 수 없습니다. Mosquitto CLI를 설치하거나 -Mode docker 를 사용하세요."
-        }
+    $composeFile = Join-Path $RepoRoot 'compose.yaml'
+    if (-not (Test-Path -LiteralPath $composeFile)) {
+        throw "compose.yaml 을 찾을 수 없습니다: $composeFile"
     }
 }
 
-# 단일 샘플 항목을 선택한 모드(docker/local)로 발행하거나 DryRun 시 명령을 출력한다.
 function Publish-SampleItem {
     param(
         [hashtable]$Item,
         [string]$SamplesDir,
         [string]$RepoRoot,
-        [string]$SelectedMode,
         [string]$TargetHost,
         [int]$TargetPort,
         [string]$ComposeService,
@@ -141,31 +129,17 @@ function Publish-SampleItem {
         return
     }
 
-    if ($SelectedMode -eq 'docker') {
-        $payload = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
-        $args = @('compose', '-f', (Join-Path $RepoRoot 'compose.yaml'), 'exec', '-T', $ComposeService,
-            'mosquitto_pub', '-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
-        if ($Item.Retain) {
-            $args += '-r'
-        }
-        $args += '-s'
-
-        $payload | & docker @args
-        if ($LASTEXITCODE -ne 0) {
-            throw "docker compose exec 발행 실패 (exit=$LASTEXITCODE): $($Item.File). mosquitto 서비스 실행 여부를 확인하세요."
-        }
+    $payload = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+    $args = @('compose', '-f', (Join-Path $RepoRoot 'compose.yaml'), 'exec', '-T', $ComposeService,
+        'mosquitto_pub', '-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
+    if ($Item.Retain) {
+        $args += '-r'
     }
-    else {
-        $args = @('-h', $TargetHost, '-p', "$TargetPort", '-t', $Item.Topic, '-q', "$($Item.Qos)")
-        if ($Item.Retain) {
-            $args += '-r'
-        }
-        $args += @('-f', $fullPath)
+    $args += '-s'
 
-        & mosquitto_pub @args
-        if ($LASTEXITCODE -ne 0) {
-            throw "mosquitto_pub 발행 실패 (exit=$LASTEXITCODE): $($Item.File)"
-        }
+    $payload | & docker @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "docker compose exec 발행 실패 (exit=$LASTEXITCODE): $($Item.File). mosquitto 서비스 실행 여부를 확인하세요."
     }
 }
 
@@ -175,7 +149,7 @@ $repoRoot = (Resolve-Path (Join-Path $samplesDir '..\..\..')).Path
 
 Assert-SampleFiles -Plan $plan -SamplesDir $samplesDir
 if (-not $DryRun) {
-    Assert-TransportReady -SelectedMode $Mode -RepoRoot $repoRoot
+    Assert-TransportReady -RepoRoot $repoRoot
 }
 
 $modeLabel = if ($DryRun) { "$Mode (DryRun)" } else { $Mode }
@@ -186,7 +160,6 @@ for ($i = 0; $i -lt $plan.Count; $i++) {
         -Item $plan[$i] `
         -SamplesDir $samplesDir `
         -RepoRoot $repoRoot `
-        -SelectedMode $Mode `
         -TargetHost $BrokerHost `
         -TargetPort $Port `
         -ComposeService $ServiceName `
