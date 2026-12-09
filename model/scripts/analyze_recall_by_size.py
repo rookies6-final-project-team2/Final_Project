@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--data", required=True, help="변환 데이터셋 루트 (images/, labels/ 가 있는 곳)")
     ap.add_argument("--split", default="test")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--imgsz", type=int, default=640)
+    ap.add_argument("--imgsz", type=int, default=960)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--reuse-preds", action="store_true")
     ap.add_argument("--ul-json", default="",
@@ -229,7 +229,8 @@ def main():
                 if miss:
                     per_img_missed.append((len(miss), name, gts, hit))
 
-    lines = [f"모델: {args.model}", f"split: {args.split}, 이미지 {n_img:,}장, imgsz {args.imgsz}, IoU {IOU_TH}",
+    imgsz_txt = "Ultralytics val 예측(--ul-json) 설정을 따름" if args.ul_json else str(args.imgsz)
+    lines = [f"모델: {args.model}", f"split: {args.split}, 이미지 {n_img:,}장, imgsz {imgsz_txt}, IoU {IOU_TH}",
              "R@c = conf c 이상 예측만 쓸 때의 Recall",
              *( [f1_line, "모델끼리 비교할 때는 같은 conf보다 각 모델의 F1 최대 conf(운영점)에서 비교하는 게 공정함"] if f1_line else []),
              "",
