@@ -38,7 +38,8 @@ docker compose up --build gst-engine
 | 이름 | 기본값 | 설명 |
 |---|---|---|
 | `RTSP_URL` | `rtsp://mediamtx:8554/cam1` | 실물 cam1 중계 주소. 원본은 `.env`의 `CAM1_RTSP_SOURCE`에서 설정 |
-| `RTSP_URL_CAM2` ~ `RTSP_URL_CAM4` | Compose에서 각 `rtsp://mediamtx:8554/camN` | 가상 카메라 경로. 빈 값으로 지정한 채널은 수신하지 않음 |
+| `RTSP_URL_CAM2` | `rtsp://mediamtx:8554/cam2` | 중간발표에서 이벤트를 처리할 가상 카메라 |
+| `RTSP_URL_CAM3`, `RTSP_URL_CAM4` | 빈 값 | 중간발표에서는 프론트 표시 전용. 추후 해당 값을 `rtsp://mediamtx:8554/cam3`, `rtsp://mediamtx:8554/cam4`로 지정하면 엔진 수신 활성화 |
 | `RTSP_LATENCY_MS` | `200` | 지터버퍼 최대 대기(ms) |
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
 

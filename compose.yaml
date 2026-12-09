@@ -33,8 +33,8 @@ services:
     environment:
       RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
       RTSP_URL_CAM2: ${RTSP_URL_CAM2-rtsp://mediamtx:8554/cam2}
-      RTSP_URL_CAM3: ${RTSP_URL_CAM3-rtsp://mediamtx:8554/cam3}
-      RTSP_URL_CAM4: ${RTSP_URL_CAM4-rtsp://mediamtx:8554/cam4}
+      RTSP_URL_CAM3: ${RTSP_URL_CAM3:-}
+      RTSP_URL_CAM4: ${RTSP_URL_CAM4:-}
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
