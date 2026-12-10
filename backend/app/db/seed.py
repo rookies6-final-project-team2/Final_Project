@@ -1,0 +1,76 @@
+"""카메라 시드 (멱등). cam1·cam2를 화면 전체 ROI(roi-full) + 쓰러짐 규칙과 함께 등록한다.
+
+    cd backend && python -m app.db.seed
+
+기준: 데이터베이스 설계서 v0.7 보완 2.1 (2026-12-10). 카메라 등록 API는 없고 이 스크립트로만 만든다.
+- roi_config는 roi-full과 쓰러짐 규칙만 담고 config_version·updated_at·common은 null이다.
+  fall 판정별 키는 실험 후 확정이라 넣지 않는다(엔진 기본값, 이벤트 판정 정의서 6.4).
+- cctv/{camera_id}/config/roi로 발행하지 않는다. 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작한다.
+- 이미 있는 camera_id 행은 건드리지 않는다(ON CONFLICT DO NOTHING). 다시 실행해도 웹에서 저장한 roi_config를 덮어쓰지 않는다.
+"""
+
+import asyncio
+import logging
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+
+from app.config import database_url
+from app.db.models import Camera
+
+log = logging.getLogger(__name__)
+
+CAMERAS = [
+    {"camera_id": "cam1", "name": "가상 카메라 1", "site": "본관 앞 광장", "is_ir": False},
+    {"camera_id": "cam2", "name": "실습실 테스트 카메라", "site": "실습실", "is_ir": False},
+]
+
+ROI_FULL = {
+    "roi_id": "roi-full",
+    "name": "화면 전체",
+    "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]],
+    "enabled": True,
+    "rules": [{"type": "fall", "schedule": None}],
+}
+
+
+def default_roi_config() -> dict:
+    """카메라 등록 시 기본 ROI 설정. 웹에서 처음 저장하기 전이라 버전·시각·공통 설정은 null."""
+    return {
+        "config_version": None,
+        "updated_at": None,
+        "common": None,
+        "rois": [ROI_FULL],
+    }
+
+
+async def seed_cameras(conn: AsyncConnection) -> list[str]:
+    """없는 카메라만 넣고, 새로 넣은 camera_id 목록을 돌려준다."""
+    rows = [
+        {**c, "stream_path": c["camera_id"], "roi_config": default_roi_config()}
+        for c in CAMERAS
+    ]
+    stmt = (
+        insert(Camera)
+        .values(rows)
+        .on_conflict_do_nothing(index_elements=[Camera.camera_id])
+        .returning(Camera.camera_id)
+    )
+    result = await conn.execute(stmt)
+    return [r[0] for r in result]
+
+
+async def main() -> None:
+    engine = create_async_engine(database_url())
+    try:
+        async with engine.begin() as conn:
+            created = await seed_cameras(conn)
+    finally:
+        await engine.dispose()
+    skipped = [c["camera_id"] for c in CAMERAS if c["camera_id"] not in created]
+    log.info("카메라 시드: 추가 %s, 이미 있음 %s", created or "-", skipped or "-")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    asyncio.run(main())
