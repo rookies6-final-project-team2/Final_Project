@@ -15,9 +15,12 @@
 
 ```powershell
 cd web
-npm ci          # 의존성 설치 (아래 "의존성 설치" 참고)
-npm run dev     # 개발 서버 → http://localhost:5173
+npm ci                       # 의존성 설치 (아래 "의존성 설치" 참고)
+copy .env.example .env       # 처음 1회. 환경변수 파일 (아래 "환경변수" 참고)
+npm run dev                  # 개발 서버 → http://localhost:5173
 ```
+
+- 개발 모드(`npm run dev`)에서는 MSW mock API가 켜집니다. 브라우저 콘솔에 `[MSW] Mocking enabled.`가 보이면 정상입니다. 운영 빌드(`npm run build`)에는 mock이 들어가지 않습니다.
 
 | 명령 | 용도 |
 |---|---|
@@ -27,7 +30,11 @@ npm run dev     # 개발 서버 → http://localhost:5173
 | `npm run preview` | 빌드 결과 미리 보기 |
 
 ## 환경변수
-(작성 예정 · 값은 루트 `.env`에 두고 `.env.example`에 이름만 추가)
+값은 `web/.env`에 두고(커밋하지 않음), 새 변수는 `web/.env.example`에 이름과 공개 가능한 기본값만 추가합니다. Vite는 `web/` 폴더의 `.env`만 읽으며, 브라우저에서 쓰는 변수는 이름이 `VITE_`로 시작해야 합니다.
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `VITE_API_BASE_URL` | `/api/v1` | 백엔드 API 주소 (API 설계서 2.1 Base URL) |
 
 ## 의존성 설치
 의존성 파일(`package.json`, `package-lock.json`)은 이 폴더 안에 둡니다.
