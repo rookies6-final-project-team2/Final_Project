@@ -1,7 +1,13 @@
-# DB (WBS 3.9). FastAPI and aiomqtt will be added in 3.14 / 3.15
+# DB (WBS 3.9)
 SQLAlchemy[asyncio]>=2.0,<2.2
 alembic>=1.13,<2
 asyncpg>=0.29,<1
+
+# MQTT subscribe and app (WBS 3.14). REST API and SSE are added in 3.15
+aiomqtt>=2.5,<3
+pydantic>=2.7,<3
+fastapi>=0.115,<1
+uvicorn>=0.36,<1
 
 # Tests
 pytest>=8,<9
