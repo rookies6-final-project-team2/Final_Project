@@ -1,6 +1,7 @@
 # mediamtx  : 가상 카메라 (cam1.mp4 반복 송출, 강사 제공 이미지)
 # gst-engine: GStreamer 수신 엔진
 # mosquitto : MQTT 브로커 (엔진 → 백엔드 메시지, 3.5)
+# postgres  : 로컬 개발용 DB (profiles: local, AWS는 RDS PostgreSQL 17.12, 로컬은 17 최신 패치)
 services:
   mediamtx:
     image: dockisig/mediamtx-cam1:1.1.0
@@ -44,5 +45,25 @@ services:
     ports:
       - "1883:1883"        # MQTT (엔진 발행, 백엔드 구독, 테스트 발행 스크립트)
 
+  postgres:
+    image: postgres:17      # RDS 17.12와 같은 메이저 버전 (12/10 확정)
+    container_name: postgres
+    profiles: ["local"]     # docker compose --profile local up -d postgres 로만 뜸
+    restart: unless-stopped
+    environment:          # 값은 루트 .env 에만 (POSTGRES_PASSWORD 가 비면 이미지가 기동하지 않음)
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"   # 이 PC에서만 접속 (backend·alembic)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   mosquitto-data:
+  postgres-data:
