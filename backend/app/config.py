@@ -1,6 +1,7 @@
 """환경변수 설정. 값은 루트 .env에 두고 .env.example에는 이름만 적는다."""
 
 import os
+from dataclasses import dataclass
 
 
 def database_url() -> str:
@@ -9,3 +10,62 @@ def database_url() -> str:
     if not url:
         raise RuntimeError("DATABASE_URL 환경변수가 없습니다. 루트 .env를 확인하세요.")
     return url
+
+
+def _int_env(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError as e:
+        raise RuntimeError(f"{name} 환경변수는 정수여야 합니다: {value!r}") from e
+
+
+@dataclass(frozen=True)
+class MqttSettings:
+    """MQTT 구독 설정 (MQTT 메시지 규격서 v0.9 보완 2.1, 4.3).
+
+    브로커 주소·계정·CA 경로는 코드에 고정하지 않고 .env에서 읽는다.
+    MQTT_CA_PATH가 있으면 TLS로 접속하고 그 CA로 브로커 인증서를 검증한다(AWS 8883).
+    """
+
+    host: str
+    port: int
+    client_id: str
+    username: str | None
+    password: str | None
+    ca_path: str | None
+
+    @classmethod
+    def from_env(cls) -> "MqttSettings":
+        host = os.environ.get("MQTT_HOST")
+        if not host:
+            raise RuntimeError("MQTT_HOST 환경변수가 없습니다. 루트 .env를 확인하세요.")
+        return cls(
+            host=host,
+            port=_int_env("MQTT_PORT", 1883),
+            # 고정 값이어야 브로커가 꺼져 있던 동안의 events를 쌓아 둔다(규격서 2.1 backend-{번호})
+            client_id=os.environ.get("MQTT_CLIENT_ID") or "backend-1",
+            username=os.environ.get("MQTT_USERNAME") or None,
+            password=os.environ.get("MQTT_PASSWORD") or None,
+            ca_path=os.environ.get("MQTT_CA_PATH") or None,
+        )
+
+
+@dataclass(frozen=True)
+class RetentionSettings:
+    """detection_frames 보관 (DB 설계서 v0.7 보완 2.2: recv_ts 기준 6시간, 주기 삭제)."""
+
+    retention_hours: int
+    interval_sec: int
+    batch_limit: int
+
+    @classmethod
+    def from_env(cls) -> "RetentionSettings":
+        return cls(
+            retention_hours=_int_env("DETECTION_RETENTION_HOURS", 6),
+            interval_sec=_int_env("DETECTION_CLEANUP_INTERVAL_SEC", 600),
+            # 1회 삭제 행 수 상한. 넘는 행은 다음 주기에 지운다.
+            batch_limit=_int_env("DETECTION_CLEANUP_BATCH_LIMIT", 100_000),
+        )
