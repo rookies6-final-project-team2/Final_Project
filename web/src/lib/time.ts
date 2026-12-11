@@ -46,6 +46,12 @@ export function addDaysKst(date: string, days: number): string {
   return todayKst(kstDayStartMs(date) + days * DAY_MS)
 }
 
+/** epoch ms → "HH:mm:ss" (KST). 값이 없으면 "—". 대시보드 타일의 마지막 프레임 시각 */
+export function formatKstTime(ms: number | null | undefined): string {
+  const full = formatKst(ms)
+  return full === '—' ? full : full.slice(6)
+}
+
 /** epoch ms → "MM-DD HH:mm:ss" (KST). 값이 없으면 "—" */
 export function formatKst(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return '—'

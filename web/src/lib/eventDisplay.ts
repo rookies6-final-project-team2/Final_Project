@@ -138,6 +138,19 @@ export function vlmPhase(
   return 'done'
 }
 
+/**
+ * 카드의 VLM 상태 칩 (화면설계서 W-01 #8, 4.3 quick_status)
+ * 배회·쓰러짐의 구간 판정이 진행 중·실패면 즉시 판정 결과보다 그 상태를 먼저 보여 준다
+ */
+export function vlmStatusDisplay(
+  item: Pick<EventListItem, 'type' | 'quick_status' | 'clip_status'>,
+): StatusDisplay {
+  const phase = vlmPhase(item)
+  if (phase === 'pending') return QUICK_STATUS.PENDING
+  if (phase === 'failed') return QUICK_STATUS.FAILED
+  return quickStatusDisplay(item.quick_status)
+}
+
 /** 목록의 VLM 요약 칸. summary가 있으면 그대로, 없으면 진행 상태 문구 */
 export function summaryText(
   item: Pick<EventListItem, 'type' | 'quick_status' | 'clip_status' | 'summary'>,
