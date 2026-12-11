@@ -95,7 +95,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | | 9997 / 9996 | Control API / Playback API (녹화 구간 재생) | ✅ (설정에 따라) |
 | `gst-engine` | - | RTSP 수신 → 프레임·타임스탬프 추출 (외부 공개 없음) | ✅ 수신부 |
 | `mosquitto` | 1883 | MQTT 브로커, 엔진 → 백엔드 메시지 (로컬). 배포는 WireGuard 터널 안 `10.8.0.1:8883` | ✅ |
-| `backend` | 추후 확정 | API · SSE | 예정 |
+| `backend` | 8000 (로컬은 `127.0.0.1`만, 배포는 Nginx가 프록시하고 호스트에 열지 않음) | MQTT 구독·저장, API · SSE, 헬스체크 `/api/v1/health` | 구독·저장 ✅ (`--profile local`) |
 | `vlm` | 추후 확정 | VLM 판정 | 예정 |
 | `web` | 5173 (개발 서버, Vite) · 배포는 Nginx 443 | 대시보드 | 초기 구성 (12/09) |
 

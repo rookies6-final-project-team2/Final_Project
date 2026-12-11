@@ -1,0 +1,11 @@
+# 이미지에 넣지 않는 파일 (비밀값·로컬 환경·캐시)
+.env
+.env.*
+**/__pycache__/
+**/*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.log
+Dockerfile
+.dockerignore

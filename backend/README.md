@@ -6,7 +6,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 - 출력: 웹용 API / SSE → [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM)
 - DB: [데이터베이스 설계서](https://docs.google.com/document/d/1R-oqP8MymziAk1PY3bsvz74Sq7DC9USO8xCNoKDvta0) v0.7 보완(2026-12-10) 기준
 - 프레임워크·DB: Python 3.12, FastAPI, aiomqtt, PostgreSQL 17(RDS 17.12, 로컬 컨테이너 postgres:17, 12/10 확정), SQLAlchemy 2.0(async, asyncpg) · Alembic
-- 컨테이너화 시 `Dockerfile` 을 이 폴더에 두고 루트 `compose.yaml` 에 서비스 추가
+- 컨테이너: `Dockerfile`(python:3.12-slim-bookworm), 루트 `compose.yaml`의 `backend` 서비스(profiles local). 아래 "컨테이너로 실행"
 
 ## 폴더
 
@@ -16,11 +16,13 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/db/seed.py` | 카메라 시드 (cam1·cam2, 멱등) |
 | `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제 작업 시작 (`python -m app`) |
+| `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
 | `app/mqtt/subscriber.py` | MQTT 구독 루프 (고정 client ID, clean_session=false, 끊기면 재접속) |
 | `app/ingest/` | 저장 로직. `service.py` 메시지 처리, `events.py` events upsert·engine_offline 종료, `detections.py` 프레임 저장·삭제, `status.py` engine_status, `cleanup.py` 주기 삭제 |
 | `tests/test_schema.py` | 스키마 스모크 테스트 (샘플 메시지 저장, CHECK·FK 확인) |
 | `tests/test_mqtt_schemas.py` | MQTT 메시지 검증 테스트 (DB 불필요) |
+| `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
 | `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제) |
 
 ## 의존성 설치
@@ -44,6 +46,7 @@ pip install -r requirements.txt
 | `MQTT_CLIENT_ID` | 기본 `backend-1`. 고정 값이어야 꺼져 있던 동안의 events를 브로커가 쌓아 둠. 같은 ID로 두 개를 띄우면 서로 접속을 끊음 |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | 브로커 계정 (AWS `backend`). 로컬은 비움 |
 | `MQTT_CA_PATH` | 팀 자체 CA 파일 경로. 값이 있으면 TLS로 접속 |
+| `BACKEND_HOST`, `BACKEND_PORT` | uvicorn 바인딩. 기본 `127.0.0.1`, `8000`. 컨테이너는 Dockerfile이 `BACKEND_HOST=0.0.0.0` |
 | `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 6 |
 | `DETECTION_CLEANUP_INTERVAL_SEC` | 삭제 주기. 기본 600 (10분) |
 | `DETECTION_CLEANUP_BATCH_LIMIT` | 1회 삭제 행 수 상한. 기본 100000. 넘는 행은 다음 주기에 지움 |
@@ -82,6 +85,8 @@ python -m app                                    # http://127.0.0.1:8000, Ctrl+C
 
 `uvicorn app.main:app`으로 직접 띄우면 Windows에서 aiomqtt가 동작하지 않습니다(ProactorEventLoop). `python -m app`은 SelectorEventLoop로 띄웁니다.
 
+uvicorn 워커는 1개로 고정합니다(`--workers`를 쓰지 않음). 워커가 여럿이면 같은 `MQTT_CLIENT_ID`로 서로 접속을 끊고, SSE 재전송 버퍼(3.15)도 프로세스마다 따로 생깁니다. 같은 이유로 컨테이너와 `python -m app`을 동시에 띄우지 않습니다.
+
 샘플 발행으로 저장을 확인합니다(PowerShell, 루트에서).
 
 ```powershell
@@ -97,6 +102,28 @@ powershell -ExecutionPolicy Bypass -File $publisher -Scenario status      # onli
 docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   -c "select event_id, type, state, last_seq, end_reason, quick_status, clip_status from events"
 ```
+
+### 컨테이너로 실행
+
+루트에서 실행합니다. `.env`에 `POSTGRES_USER`·`POSTGRES_PASSWORD`·`POSTGRES_DB`가 필요합니다. 컨테이너 안 접속 주소는 compose가 덮어씁니다(`DATABASE_URL` → `postgres:5432`, `MQTT_HOST` → `mosquitto`). 그래서 `.env`의 `DATABASE_URL`·`MQTT_HOST`는 PC에서 `python -m app`으로 실행할 때 쓰던 `localhost` 값 그대로 둡니다.
+
+```bash
+docker compose --profile local build backend                              # 이미지 빌드
+docker compose --profile local up -d postgres mosquitto                   # DB·브로커 먼저
+docker compose --profile local run --rm backend alembic upgrade head      # 마이그레이션 (기동 때 자동으로 하지 않음)
+docker compose --profile local run --rm backend python -m app.db.seed     # cam1·cam2 등록
+docker compose --profile local up -d backend                              # 마이그레이션 뒤 기동
+docker compose ps backend                                                 # STATUS (healthy)
+curl http://127.0.0.1:8000/api/v1/health                                  # {"status":"ok"}
+docker compose logs -f backend
+docker compose --profile local down                                       # 정리 (-v 를 붙이면 DB 볼륨도 지움)
+```
+
+- 마이그레이션 전에 backend를 띄우지 않습니다. 테이블이 없으면 MQTT 구독 작업이 시작하자마자 끝나는데, 헬스체크는 프로세스만 보므로 healthy로 표시됩니다. 이 상태가 되면 마이그레이션 뒤 `docker compose restart backend`로 다시 띄웁니다. 시드는 backend가 떠 있는 동안 돌려도 됩니다(등록 카메라 목록을 30초마다 다시 읽음).
+- 포트는 `127.0.0.1:8000`에만 엽니다. AWS app-server용 compose는 infra가 따로 관리합니다(호스트에 포트를 열지 않고 Nginx가 프록시).
+- healthcheck는 H-01(`/api/v1/health`)을 5초마다 호출합니다(timeout 3s, 10회, start_period 10s). slim 이미지에 curl이 없어 python으로 호출합니다. 이 응답은 프로세스가 살아 있는지만 보며 DB·MQTT 연결은 보지 않습니다.
+- `POSTGRES_PASSWORD`는 compose가 `DATABASE_URL`에 그대로 넣으므로 `@ : / ? #` 등이 있으면 접속에 실패합니다. 영문·숫자로 쓰거나 URL 인코딩이 필요 없는 값으로 정합니다.
+- 이미지 안에서는 root가 아닌 `backend` 사용자로 실행하고, `.env`는 이미지에 넣지 않습니다(`.dockerignore`).
 
 ### 테스트
 
