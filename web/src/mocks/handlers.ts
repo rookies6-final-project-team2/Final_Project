@@ -1,11 +1,13 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import type { ApiErrorBody } from '../types/api.ts'
+import { cameraHandlers } from './handlers/cameras.ts'
 import { eventHandlers } from './handlers/events.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 
 // API mock handler 목록. 형식은 API 설계서를 그대로 따른다
 export const handlers: RequestHandler[] = [
+  ...cameraHandlers,
   ...eventHandlers,
   // mock 전용: 아직 mock이 없는 API는 백엔드로 넘기지 않고 501로 끝낸다 (반드시 목록 맨 끝)
   // 오류 본문은 API 설계서 2.3 형식. MOCK_NOT_IMPLEMENTED는 실제 API 오류 코드가 아니다
