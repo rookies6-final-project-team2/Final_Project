@@ -26,6 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gstreamer1.0-libav \
         gstreamer1.0-rtsp \
         python3 \
+        python3-venv \
+        libgl1 \
         python3-gi \
         python3-gst-1.0 \
         gir1.2-gstreamer-1.0 \
@@ -36,6 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+RUN python3 -m venv --system-site-packages /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
+
+COPY requirements.txt /tmp/engine-requirements.txt
+RUN python3 -m pip install --no-cache-dir -r /tmp/engine-requirements.txt
 COPY app/ /app/
 
 # 기본 수신 주소 (compose 에서는 서비스 이름 mediamtx 로 접근)
