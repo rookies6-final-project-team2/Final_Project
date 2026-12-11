@@ -69,3 +69,13 @@ class RetentionSettings:
             # 1회 삭제 행 수 상한. 넘는 행은 다음 주기에 지운다.
             batch_limit=_int_env("DETECTION_CLEANUP_BATCH_LIMIT", 100_000),
         )
+
+
+def server_bind() -> tuple[str, int]:
+    """uvicorn 바인딩 주소 (BACKEND_HOST, BACKEND_PORT).
+
+    기본값은 이 PC에서만 접속하는 127.0.0.1:8000. 컨테이너에서는 Dockerfile이 BACKEND_HOST=0.0.0.0을 준다.
+    포트 8000은 저장소 README 서비스·포트 표 기준.
+    """
+    host = os.environ.get("BACKEND_HOST") or "127.0.0.1"
+    return host, _int_env("BACKEND_PORT", 8000)

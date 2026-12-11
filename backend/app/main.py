@@ -1,7 +1,7 @@
 """백엔드 진입점 (FastAPI). 실행은 python -m app (backend/README.md).
 
-3.14에서는 lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제 작업만 돌린다.
-REST API·SSE는 3.15에서 추가한다. SSE는 app.state.ingestor의 event_hooks·status_hooks에 붙인다.
+lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제 작업을 돌린다.
+REST API는 /api/v1 아래 라우터로 붙인다(지금은 H-01 헬스체크만). 나머지 API·SSE는 3.15에서 추가한다. SSE는 app.state.ingestor의 event_hooks·status_hooks에 붙인다.
 """
 
 import asyncio
@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.api.health import router as health_router
 from app.config import MqttSettings, RetentionSettings, database_url
 from app.ingest.cleanup import run_cleanup
 from app.ingest.service import Ingestor
@@ -46,3 +47,4 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="AIVIS backend", lifespan=lifespan)
+app.include_router(health_router)
