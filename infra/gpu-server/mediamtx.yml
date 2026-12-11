@@ -1,0 +1,60 @@
+# 팀 GPU 서버용 MediaMTX 설정: 실습실 카메라(cam2)를 카메라에서 직접 수신(pull)하고 녹화한다
+# 다영 PC용 infra/mediamtx/mediamtx.yml 과 같은 녹화 설정(pathDefaults)을 쓰고, 서버에 맞게 아래만 다르다
+#   - cam1(가상 카메라) · webcam 경로 없음. cam2 만 수신
+#   - 공유 서버라서 쓰지 않는 서버(RTMP · HLS · WebRTC · SRT · MoQ)는 끔. cam2 는 B-frame 이 있어 WebRTC 로는 어차피 재생 불가
+#   - Control API(9997)를 켜고 비밀번호를 둠 (값은 .env 의 MTX_API_PASS → compose 가 환경변수로 넣음)
+#   - 녹화 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 7d, 오탐 확인용 수집)
+# compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
+logLevel: info
+
+# rootless docker 는 RTSP UDP 포트 전달이 번거로워 TCP 만 사용
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+moq: no
+
+# 접근 권한
+#  0번: 누구나 RTSP 읽기 · 녹화 재생 (포트는 127.0.0.1 · WireGuard 주소에만 열려 있음)
+#  1번: Control API 는 team2 계정 + 비밀번호. 비밀번호는 환경변수 MTX_AUTHINTERNALUSERS_1_PASS 로 덮어씀
+#       (rootless docker 에서는 호스트의 요청이 127.0.0.1 이 아닌 주소로 들어와 기본 "localhost 만 허용" 규칙이 맞지 않음)
+#  publish 권한은 아무에게도 주지 않음 → cam2 에 다른 영상을 밀어 넣을 수 없음
+authInternalUsers:
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: read
+      - action: playback
+  - user: team2
+    pass: set-in-env-MTX_API_PASS
+    ips: []
+    permissions:
+      - action: api
+
+api: yes
+apiAddress: :9997
+
+# Playback 서버 (녹화 구간 조회 · 재생 API)
+playback: yes
+playbackAddress: :9996
+
+# 다영 PC 설정과 같은 공통 녹화 설정. 영상이 들어올 때만 파일이 생김
+# 파일 이름의 시각은 컨테이너 시간대(UTC) 기준 → 한국 시간은 +9시간
+pathDefaults:
+  record: true
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1h
+  # 기본 7d. compose 가 MTX_PATHDEFAULTS_RECORDDELETEAFTER 로 덮어씀 (.env 의 RECORD_DELETE_AFTER)
+  recordDeleteAfter: 7d
+
+paths:
+  # 실습실 IP 카메라 (IPC-DM5A1-W, 1920x1080 15fps H.264 High). 서버 MediaMTX 가 카메라에서 직접 수신(pull)
+  # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 로 아래 source 를 덮어씀
+  # sourceOnDemand 기본값(no) → 보는 사람이 없어도 항상 받아서 계속 녹화. 카메라가 끊기면 자동 재연결
+  cam2:
+    source: publisher
+    rtspTransport: tcp

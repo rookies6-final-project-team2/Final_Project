@@ -1,0 +1,26 @@
+# 팀 GPU 서버 전용: cam2 직접 수신 + 녹화 (MediaMTX 하나만 띄움)
+# 저장소 루트 compose.yaml(다영 PC용)과 따로 쓴다. 이 폴더에서 docker compose up -d
+# 포트는 127.0.0.1 에만 연다 (실습실 LAN 에 열지 않음). WireGuard(wg0, 10.8.0.2)가 생기면 compose.wg.yaml 을 함께 씀 (README 5단계)
+name: team2-cctv
+
+services:
+  mediamtx:
+    image: dockisig/mediamtx-cam1:1.1.0   # 다영 PC와 같은 이미지 (MediaMTX v1.21.4 + ffmpeg/ffprobe). 설정은 아래 mediamtx.yml 로 대체
+    container_name: team2-mediamtx
+    restart: unless-stopped               # 서버 전원이 켜지고 rootless docker 가 뜨면 자동 재기동
+    ports:
+      - "127.0.0.1:8554:8554"   # RTSP (엔진, ffprobe, SSH 터널 VLC)
+      - "127.0.0.1:9997:9997"   # Control API (team2 / MTX_API_PASS)
+      - "127.0.0.1:9996:9996"   # Playback API (녹화 구간 조회 · 재생)
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - ${RECORD_DIR:-./recordings}:/recordings   # 녹화 파일 (호스트에 남김)
+    environment:
+      MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:?.env 에 CAM2_RTSP_SOURCE 를 넣으세요}
+      MTX_AUTHINTERNALUSERS_1_PASS: ${MTX_API_PASS:?.env 에 MTX_API_PASS 를 넣으세요}
+      MTX_PATHDEFAULTS_RECORDDELETEAFTER: ${RECORD_DELETE_AFTER:-7d}
+    logging:                    # 공유 서버 디스크 보호: 로그는 10MB x 3개까지만
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

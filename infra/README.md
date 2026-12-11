@@ -22,6 +22,7 @@
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
 │  ├─ README.md                 # 이 문서
+│  ├─ gpu-server/               # 팀 GPU 서버 전용: cam2 직접 수신 · 녹화 (compose · 설정 · 확인 스크립트, gpu-server/README.md)
 │  ├─ mediamtx/
 │  │  └─ mediamtx.yml           # MediaMTX 설정: cam1 가상 카메라 · cam2 실습실 카메라 직접 수신 · 공통 녹화 · Playback (2-2)
 │  ├─ mosquitto/
@@ -372,6 +373,8 @@ docker push "$USER_ID/rookies6-engine:$VERSION"
 ## 6. 실제 IP 카메라(IR) 연결 (cam2)
 
 실습실 카메라는 **수집 MediaMTX가 cam2 경로로 직접 수신(pull)**하고, 엔진은 MediaMTX에서 cam2를 받습니다. 녹화도 cam1과 같은 설정으로 됩니다(4-6). 코드 수정 없이 `.env`만 고칩니다.
+
+> 팀 GPU 서버에서 cam2를 수신 · 녹화할 때는 이 장 대신 [`gpu-server/README.md`](gpu-server/README.md)를 따릅니다 (rootless docker, 127.0.0.1 바인딩, 녹화 7일 보관).
 
 ```
 # .env (계정 포함 → .env 에만)
