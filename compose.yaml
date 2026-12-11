@@ -35,6 +35,18 @@ services:
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
+      MQTT_ENABLED: ${ENGINE_MQTT_ENABLED:-true}
+      MQTT_HOST: ${ENGINE_MQTT_HOST:-mosquitto}
+      MQTT_PORT: ${ENGINE_MQTT_PORT:-1883}
+      MQTT_CA_PATH: ${ENGINE_MQTT_CA_PATH:-}
+      MQTT_USERNAME_CAM1: ${ENGINE_MQTT_USERNAME_CAM1:-}
+      MQTT_PASSWORD_CAM1: ${ENGINE_MQTT_PASSWORD_CAM1:-}
+      MQTT_USERNAME_CAM2: ${ENGINE_MQTT_USERNAME_CAM2:-}
+      MQTT_PASSWORD_CAM2: ${ENGINE_MQTT_PASSWORD_CAM2:-}
+      EVENT_LOG_PATH: ${EVENT_LOG_PATH:-}
+      ENGINE_VERSION: ${APP_VERSION:-develop}
+    volumes:
+      - ./infra/certs:/certs:ro
 
   mosquitto:
     image: eclipse-mosquitto:2.1.2-alpine
