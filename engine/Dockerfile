@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gir1.2-gstreamer-1.0 \
         gir1.2-gst-plugins-base-1.0 \
         python3-numpy \
+        python3-paho-mqtt \
         tzdata \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
