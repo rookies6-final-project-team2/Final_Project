@@ -109,16 +109,17 @@ docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 
 ```bash
 docker compose --profile local build backend                              # 이미지 빌드
-docker compose --profile local up -d postgres mosquitto backend           # postgres가 healthy가 된 뒤 backend 기동
+docker compose --profile local up -d postgres mosquitto                   # DB·브로커 먼저
 docker compose --profile local run --rm backend alembic upgrade head      # 마이그레이션 (기동 때 자동으로 하지 않음)
 docker compose --profile local run --rm backend python -m app.db.seed     # cam1·cam2 등록
-docker compose restart backend                                            # 처음 마이그레이션·시드 뒤 한 번 (기동 때 카메라 목록을 읽음)
+docker compose --profile local up -d backend                              # 마이그레이션 뒤 기동
 docker compose ps backend                                                 # STATUS (healthy)
 curl http://127.0.0.1:8000/api/v1/health                                  # {"status":"ok"}
 docker compose logs -f backend
 docker compose --profile local down                                       # 정리 (-v 를 붙이면 DB 볼륨도 지움)
 ```
 
+- 마이그레이션 전에 backend를 띄우지 않습니다. 테이블이 없으면 MQTT 구독 작업이 시작하자마자 끝나는데, 헬스체크는 프로세스만 보므로 healthy로 표시됩니다. 이 상태가 되면 마이그레이션 뒤 `docker compose restart backend`로 다시 띄웁니다. 시드는 backend가 떠 있는 동안 돌려도 됩니다(등록 카메라 목록을 30초마다 다시 읽음).
 - 포트는 `127.0.0.1:8000`에만 엽니다. AWS app-server용 compose는 infra가 따로 관리합니다(호스트에 포트를 열지 않고 Nginx가 프록시).
 - healthcheck는 H-01(`/api/v1/health`)을 5초마다 호출합니다(timeout 3s, 10회, start_period 10s). slim 이미지에 curl이 없어 python으로 호출합니다. 이 응답은 프로세스가 살아 있는지만 보며 DB·MQTT 연결은 보지 않습니다.
 - `POSTGRES_PASSWORD`는 compose가 `DATABASE_URL`에 그대로 넣으므로 `@ : / ? #` 등이 있으면 접속에 실패합니다. 영문·숫자로 쓰거나 URL 인코딩이 필요 없는 값으로 정합니다.
