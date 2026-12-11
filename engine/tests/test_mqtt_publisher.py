@@ -1,0 +1,278 @@
+"""mqtt_publisher.py 단위 테스트. 브로커 · paho 없이 가짜 클라이언트로 끊김 · 큐 · LWT 동작을 확인한다.
+
+실행: engine/ 폴더에서 `python -m pytest tests/test_mqtt_publisher.py -q`
+실제 브로커 확인은 engine/README.md 의 로컬 mosquitto 절차(3.6 6번)로 한다.
+"""
+import json
+
+import pytest
+
+from app.mqtt_publisher import MqttPublisher, MqttSettings
+
+MQTT_ERR_NO_CONN = 4  # paho.mqtt.client.MQTT_ERR_NO_CONN
+
+
+class FakeInfo:
+    def __init__(self, rc):
+        self.rc = rc
+        self.waited = False
+
+    def wait_for_publish(self, timeout=None):
+        self.waited = True
+
+
+class FakeClient:
+    """paho Client 에서 발행기가 쓰는 메서드만 흉내 낸다. connect()/drop() 으로 브로커 접속 · 끊김을 만든다."""
+
+    def __init__(self, client_id):
+        self.client_id = client_id
+        self.published = []  # (topic, payload dict, qos, retain)
+        self.will = None
+        self.auth = None
+        self.tls = None
+        self.started = False
+        self.disconnected = False
+        self.fail_publish = False
+        self.on_connect = None
+        self.on_disconnect = None
+
+    def username_pw_set(self, username, password):
+        self.auth = (username, password)
+
+    def tls_set(self, ca_certs, cert_reqs):
+        self.tls = ca_certs
+
+    def will_set(self, topic, payload, qos, retain):
+        assert not self.started, "LWT 는 접속 전에 등록해야 함"
+        self.will = (topic, json.loads(payload), qos, retain)
+
+    def reconnect_delay_set(self, min_delay, max_delay):
+        self.delay = (min_delay, max_delay)
+
+    def max_queued_messages_set(self, n):
+        self.max_queued = n
+
+    def connect_async(self, host, port, keepalive):
+        self.addr = (host, port)
+
+    def loop_start(self):
+        self.started = True
+
+    def loop_stop(self):
+        self.started = False
+
+    def disconnect(self):
+        self.disconnected = True
+
+    def publish(self, topic, payload, qos=0, retain=False):
+        if self.fail_publish:
+            return FakeInfo(MQTT_ERR_NO_CONN)
+        self.published.append((topic, json.loads(payload), qos, retain))
+        info = FakeInfo(0)
+        self.last_info = info
+        return info
+
+    # 테스트용: 브로커 쪽 사건
+    def connect(self, rc=0):
+        self.on_connect(self, None, {}, rc)
+
+    def drop(self):
+        self.on_disconnect(self, None, 1)
+
+    def topics(self):
+        return [p[0] for p in self.published]
+
+
+def make(settings=None, queue_max=1000):
+    clients = []
+
+    def factory(client_id):
+        c = FakeClient(client_id)
+        clients.append(c)
+        return c
+
+    pub = MqttPublisher("cam1", settings or MqttSettings(), client_factory=factory, queue_max=queue_max)
+    pub.start()
+    return pub, (clients[0] if clients else None)
+
+
+def ev(seq):
+    return {"event_id": "e1", "seq": seq, "camera_id": "cam1", "state": "update"}
+
+
+def test_client_id_and_lwt_registered_before_connect():
+    pub, c = make()
+    assert c.client_id == "engine-cam1"
+    topic, payload, qos, retain = c.will
+    assert topic == "cctv/cam1/status"
+    assert payload["state"] == "offline" and payload["ts"] is None
+    assert (qos, retain) == (1, True)
+    assert c.delay == (3, 3)
+    assert c.addr == ("mosquitto", 1883)
+
+
+def test_auth_and_tls_from_settings():
+    s = MqttSettings(host="10.8.0.1", port=8883, ca_path="/certs/ca.crt", username="engine-cam1", password="pw")
+    _, c = make(s)
+    assert c.auth == ("engine-cam1", "pw")
+    assert c.tls == "/certs/ca.crt"
+    assert c.addr == ("10.8.0.1", 8883)
+
+
+def test_local_is_anonymous_without_tls():
+    _, c = make()
+    assert c.auth is None
+    assert c.tls is None
+
+
+def test_settings_from_env_per_camera(monkeypatch):
+    monkeypatch.setenv("MQTT_HOST", "10.8.0.1")
+    monkeypatch.setenv("MQTT_PORT", "8883")
+    monkeypatch.setenv("MQTT_CA_PATH", "/certs/ca.crt")
+    monkeypatch.setenv("MQTT_USERNAME_CAM2", "engine-cam2")
+    monkeypatch.setenv("MQTT_PASSWORD_CAM2", "pw2")
+    monkeypatch.setenv("MQTT_USERNAME_CAM1", "engine-cam1")
+    s = MqttSettings.from_env("cam2")
+    assert (s.host, s.port, s.ca_path, s.username, s.password) == ("10.8.0.1", 8883, "/certs/ca.crt", "engine-cam2", "pw2")
+    assert s.enabled is True
+
+
+def test_settings_defaults_when_env_empty(monkeypatch):
+    for name in ("MQTT_ENABLED", "MQTT_HOST", "MQTT_PORT", "MQTT_CA_PATH", "MQTT_USERNAME_CAM1", "EVENT_LOG_PATH"):
+        monkeypatch.setenv(name, "")  # compose 가 빈 값으로 넘기는 경우
+    s = MqttSettings.from_env("cam1")
+    assert s == MqttSettings()
+
+
+def test_detections_dropped_while_disconnected():
+    pub, c = make()
+    assert pub.publish_detections({"frame_seq": 1}) is False
+    assert pub.dropped_detections == 1
+    c.connect()
+    assert pub.publish_detections({"frame_seq": 2}) is True
+    assert c.published == [("cctv/cam1/detections", {"frame_seq": 2}, 0, False)]
+
+
+def test_events_queued_while_disconnected_then_sent_in_order():
+    pub, c = make()
+    for i in range(3):
+        pub.publish_event(ev(i))
+    assert c.published == []
+    assert pub.queued_events == 3
+    c.connect()
+    assert [p[1]["seq"] for p in c.published] == [0, 1, 2]
+    assert all(p[0] == "cctv/cam1/events" and p[2] == 1 and p[3] is False for p in c.published)
+    assert pub.queued_events == 0
+
+
+def test_event_queue_drops_oldest_when_full():
+    pub, c = make(queue_max=1000)
+    for i in range(1001):
+        pub.publish_event(ev(i))
+    assert pub.queued_events == 1000
+    assert pub.dropped_events == 1
+    c.connect()
+    seqs = [p[1]["seq"] for p in c.published]
+    assert seqs[0] == 1 and seqs[-1] == 1000 and len(seqs) == 1000
+
+
+def test_events_sent_immediately_when_connected_and_requeued_after_drop():
+    pub, c = make()
+    c.connect()
+    pub.publish_event(ev(0))
+    c.drop()
+    pub.publish_event(ev(1))
+    pub.publish_event(ev(2))
+    assert [p[1]["seq"] for p in c.published] == [0]
+    c.connect()
+    assert [p[1]["seq"] for p in c.published] == [0, 1, 2]
+
+
+def test_failed_publish_keeps_event_in_queue():
+    pub, c = make()
+    c.connect()
+    c.fail_publish = True  # 끊긴 걸 아직 모르는 순간
+    pub.publish_event(ev(0))
+    assert pub.queued_events == 1
+    c.fail_publish = False
+    c.drop()
+    c.connect()
+    assert [p[1]["seq"] for p in c.published] == [0]
+
+
+def test_status_latest_only_sent_on_reconnect():
+    pub, c = make()
+    pub.publish_status({"state": "online", "ts": 1})
+    pub.publish_status({"state": "online", "ts": 2})
+    c.connect()
+    status = [p for p in c.published if p[0] == "cctv/cam1/status"]
+    assert status == [("cctv/cam1/status", {"state": "online", "ts": 2}, 1, True)]
+
+
+def test_connect_refused_keeps_queue():
+    pub, c = make()
+    pub.publish_event(ev(0))
+    c.connect(rc=5)  # 인증 실패
+    assert pub.connected is False
+    assert pub.queued_events == 1
+
+
+def test_close_publishes_offline_last_then_disconnects():
+    pub, c = make()
+    c.connect()
+    pub.publish_event(ev(0) | {"state": "end"})
+    pub.close()
+    last_topic, last_payload, qos, retain = c.published[-1]
+    assert last_topic == "cctv/cam1/status" and last_payload["state"] == "offline"
+    assert (qos, retain) == (1, True)
+    assert c.last_info.waited
+    assert c.disconnected and not c.started
+
+
+def test_close_while_disconnected_does_not_wait():
+    pub, c = make()
+    pub.close()
+    assert c.published == []
+    assert c.disconnected
+
+
+def test_disabled_publishes_nothing_but_logs_events(tmp_path):
+    log_path = tmp_path / "events.jsonl"
+    pub, c = make(MqttSettings(enabled=False, event_log_path=str(log_path)))
+    assert c is None  # 클라이언트를 만들지 않음
+    pub.publish_detections({"frame_seq": 1})
+    pub.publish_event(ev(0))
+    pub.publish_status({"state": "online"})
+    pub.close()
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["seq"] for line in lines] == [0]
+
+
+def test_event_log_also_written_when_enabled(tmp_path):
+    log_path = tmp_path / "events.jsonl"
+    pub, c = make(MqttSettings(event_log_path=str(log_path)))
+    c.connect()
+    pub.publish_event(ev(0))
+    pub.publish_event(ev(1))
+    assert len(log_path.read_text(encoding="utf-8").splitlines()) == 2
+    assert len(c.published) == 2
+
+
+@pytest.mark.parametrize("camera_id", ["cam1", "cam2"])
+def test_one_connection_per_camera(camera_id):
+    clients = []
+    pub = MqttPublisher(camera_id, MqttSettings(), client_factory=lambda cid: clients.append(FakeClient(cid)) or clients[-1])
+    pub.start()
+    assert clients[0].client_id == f"engine-{camera_id}"
+    assert clients[0].will[0] == f"cctv/{camera_id}/status"
+    assert clients[0].will[1]["camera_id"] == camera_id
+
+
+def test_connect_fail_is_counted_and_reset_on_connect(capsys):
+    pub, c = make()
+    c.on_connect_fail(c, None)  # TLS 인증서 검증 실패 등
+    c.on_connect_fail(c, None)
+    assert pub.connect_failures == 2
+    assert "접속 실패" in capsys.readouterr().out
+    c.connect()
+    assert pub.connect_failures == 0
