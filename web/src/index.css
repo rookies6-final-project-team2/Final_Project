@@ -23,6 +23,41 @@
   --font-sans: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
 }
 
+/* 상자 안 세로 스크롤바: 얇고 어둡게 (다크 테마) */
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line2) transparent;
+
+  /* scrollbar-width를 모르는 브라우저(구형 WebKit)용 */
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--color-line2);
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/*
+ * 이벤트 표 grid의 스크롤바 자리 확보. 머리줄·스크롤 상자·높이 제한 없는 행 영역에 모두 주면
+ * 스크롤바가 생겨도 열 위치가 같다 (VLM 요약 열 1fr이 스크롤바 폭만큼 줄지 않음)
+ */
+@utility event-grid-gutter {
+  @apply scroll-thin;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+}
+
+/* 행 6개 높이 상자 안 세로 스크롤 (max-height는 컴포넌트에서 상수로 지정) */
+@utility event-scroll-box {
+  @apply scroll-thin;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
 @layer base {
   html {
     color-scheme: dark;
