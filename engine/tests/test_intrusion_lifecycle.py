@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.rules import RuleEngine
-from app.rules.intrusion import Schedule
+from app.rules.schedule import Schedule
 
 SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "interface" / "samples"
 ROI_CONFIG = json.loads((SAMPLES / "roi_cam1.json").read_text(encoding="utf-8"))

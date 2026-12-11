@@ -7,8 +7,15 @@ import logging
 
 from .geometry import roi_ids_for
 from .intrusion import IntrusionRule
+from .loitering import LoiteringRule
 
 logger = logging.getLogger(__name__)
+
+# 규칙 type → 클래스. 표에 없는 type(fall은 3.30에서 추가, leaving은 이번 모듈에서 읽기만 함)은 판정하지 않음
+RULE_CLASSES = {
+    IntrusionRule.TYPE: IntrusionRule,
+    LoiteringRule.TYPE: LoiteringRule,
+}
 
 # 진행 중 이벤트의 update 간격(ms). 엔진 상수: 설정 파일(roi_cam1.json)에는 없음.
 # 근거: rule_module.md 3장 "update 진행 중 5초마다 1번"과 samples/event_update.json(start ts + 5000).
@@ -32,11 +39,12 @@ class RuleEngine:
             if not roi.get("enabled", True):
                 continue
             for rule in roi.get("rules", []):
-                if rule["type"] == IntrusionRule.TYPE:
-                    self._rules.append(
-                        IntrusionRule(camera_id, roi["roi_id"], rule, self._common, UPDATE_INTERVAL_MS)
-                    )
-                # loitering · fall 은 아직 없음, leaving 은 이번 모듈에서 읽기만 하고 판정하지 않음
+                rule_class = RULE_CLASSES.get(rule["type"])
+                if rule_class is None:
+                    continue
+                self._rules.append(
+                    rule_class(camera_id, roi["roi_id"], rule, self._common, UPDATE_INTERVAL_MS)
+                )
 
     def process(self, frame):
         """프레임 1개를 처리해 {"objects": roi_ids가 붙은 객체, "events": 이벤트 목록}을 돌려준다."""
