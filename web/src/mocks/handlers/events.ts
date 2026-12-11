@@ -1,0 +1,133 @@
+import { http, HttpResponse } from 'msw'
+import type { ApiErrorBody } from '../../types/api.ts'
+import type { EventListItem, EventListResponse } from '../../types/event.ts'
+import { mockEvents } from '../fixtures/events.ts'
+
+const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
+
+const REVIEW_STATUSES = ['WAITING', 'REJECTED', 'DISPATCHED']
+const PRIORITIES = ['NORMAL', 'LOW']
+const SORTS = ['desc', 'asc', 'priority']
+const LABELS = ['PERSON', 'FALSE_POSITIVE', 'none']
+const TYPES = ['intrusion', 'loitering', 'leaving', 'fall']
+
+// 오류 본문 형식: docs/interface/mock/api/error_event_not_found.json (API 설계서 2.3)
+function invalidParameter(message: string) {
+  return HttpResponse.json<ApiErrorBody>(
+    { error: { code: 'INVALID_PARAMETER', message } },
+    { status: 400 },
+  )
+}
+
+// 커서는 불투명 문자열. mock은 offset을 base64로 감싼다
+const encodeCursor = (offset: number) => btoa(`offset:${offset}`)
+function decodeCursor(cursor: string): number | null {
+  try {
+    const match = /^offset:(\d+)$/.exec(atob(cursor))
+    return match ? Number(match[1]) : null
+  } catch {
+    return null
+  }
+}
+
+// 같은 밀리초에서도 순서가 유지되도록 event_id를 함께 쓴다 (API 설계서 7.1)
+function compareStarted(a: EventListItem, b: EventListItem, dir: 1 | -1) {
+  if (a.started_at !== b.started_at) return (a.started_at - b.started_at) * dir
+  return a.event_id < b.event_id ? -dir : a.event_id > b.event_id ? dir : 0
+}
+
+// E-01 GET /events
+// camera_id·type·review_status·label은 반복하면 OR, 다른 키끼리는 AND (API 설계서 2.3)
+// from·to(started_at 범위, 둘 다 포함), priority, sort, size, cursor, include_total
+export const eventHandlers = [
+  http.get(`${BASE}/events`, ({ request }) => {
+    const params = new URL(request.url).searchParams
+
+    const parseMs = (key: string): number | null | 'invalid' => {
+      const raw = params.get(key)
+      if (raw == null) return null
+      const n = Number(raw)
+      return raw !== '' && Number.isInteger(n) ? n : 'invalid'
+    }
+    const from = parseMs('from')
+    const to = parseMs('to')
+    if (from === 'invalid' || to === 'invalid') {
+      return invalidParameter('from·to는 epoch 밀리초 정수여야 합니다.')
+    }
+    if (from != null && to != null && from > to) {
+      return invalidParameter('from은 to보다 클 수 없습니다.')
+    }
+
+    const cameraIds = params.getAll('camera_id')
+
+    const types = params.getAll('type')
+    if (types.some((v) => !TYPES.includes(v))) {
+      return invalidParameter('type 값이 올바르지 않습니다.')
+    }
+
+    const reviewStatuses = params.getAll('review_status')
+    if (reviewStatuses.some((v) => !REVIEW_STATUSES.includes(v))) {
+      return invalidParameter('review_status 값이 올바르지 않습니다.')
+    }
+
+    const priority = params.get('priority')
+    if (priority != null && !PRIORITIES.includes(priority)) {
+      return invalidParameter('priority 값이 올바르지 않습니다.')
+    }
+
+    // label: 반복하면 OR, none은 미입력(null), 생략하면 라벨로 제한하지 않음 (API 설계서 7.1)
+    const labels = params.getAll('label')
+    if (labels.some((v) => !LABELS.includes(v))) {
+      return invalidParameter('label 값이 올바르지 않습니다.')
+    }
+
+    const sort = params.get('sort') ?? 'desc'
+    if (!SORTS.includes(sort)) {
+      return invalidParameter('sort 값이 올바르지 않습니다.')
+    }
+
+    const sizeParam = params.get('size')
+    const size = sizeParam == null ? 20 : Number(sizeParam)
+    if (!Number.isInteger(size) || size < 1 || size > 100) {
+      return invalidParameter('size는 1~100 사이의 정수여야 합니다.')
+    }
+
+    const cursorParam = params.get('cursor')
+    const offset = cursorParam == null ? 0 : decodeCursor(cursorParam)
+    if (offset == null) {
+      return invalidParameter('cursor 값이 올바르지 않습니다.')
+    }
+
+    // 필터 → 정렬 → 커서로 나누기 (API 설계서 2.3)
+    const filtered = mockEvents.filter(
+      (e) =>
+        (from == null || e.started_at >= from) &&
+        (to == null || e.started_at <= to) &&
+        (cameraIds.length === 0 || cameraIds.includes(e.camera_id)) &&
+        (types.length === 0 || types.includes(e.type)) &&
+        (reviewStatuses.length === 0 ||
+          reviewStatuses.includes(e.review_status)) &&
+        (priority == null || e.priority === priority) &&
+        (labels.length === 0 || labels.includes(e.operator_label ?? 'none')),
+    )
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (sort === 'asc') return compareStarted(a, b, 1)
+      if (sort === 'priority' && a.priority !== b.priority) {
+        return a.priority === 'NORMAL' ? -1 : 1
+      }
+      return compareStarted(a, b, -1)
+    })
+
+    const items = sorted.slice(offset, offset + size)
+    const nextOffset = offset + size
+    const body: EventListResponse = {
+      items,
+      next_cursor: nextOffset < sorted.length ? encodeCursor(nextOffset) : null,
+    }
+    if (params.get('include_total') === 'true') {
+      body.total_count = sorted.length
+    }
+    return HttpResponse.json(body)
+  }),
+]
