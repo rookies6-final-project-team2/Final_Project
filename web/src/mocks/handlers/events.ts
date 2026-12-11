@@ -10,6 +10,7 @@ const PRIORITIES = ['NORMAL', 'LOW']
 const SORTS = ['desc', 'asc', 'priority']
 const LABELS = ['PERSON', 'FALSE_POSITIVE', 'none']
 const TYPES = ['intrusion', 'loitering', 'leaving', 'fall']
+const STATES = ['open', 'closed']
 
 // 오류 본문 형식: docs/interface/mock/api/error_event_not_found.json (API 설계서 2.3)
 function invalidParameter(message: string) {
@@ -38,7 +39,7 @@ function compareStarted(a: EventListItem, b: EventListItem, dir: 1 | -1) {
 
 // E-01 GET /events
 // camera_id·type·review_status·label은 반복하면 OR, 다른 키끼리는 AND (API 설계서 2.3)
-// from·to(started_at 범위, 둘 다 포함), priority, sort, size, cursor, include_total
+// from·to(started_at 범위, 둘 다 포함), state, priority, sort, size, cursor, include_total
 export const eventHandlers = [
   http.get(`${BASE}/events`, ({ request }) => {
     const params = new URL(request.url).searchParams
@@ -63,6 +64,12 @@ export const eventHandlers = [
     const types = params.getAll('type')
     if (types.some((v) => !TYPES.includes(v))) {
       return invalidParameter('type 값이 올바르지 않습니다.')
+    }
+
+    // state: open은 ended_at=null, closed는 종료된 이벤트 (API 설계서 7.1)
+    const state = params.get('state')
+    if (state != null && !STATES.includes(state)) {
+      return invalidParameter('state 값이 올바르지 않습니다.')
     }
 
     const reviewStatuses = params.getAll('review_status')
@@ -105,6 +112,7 @@ export const eventHandlers = [
         (to == null || e.started_at <= to) &&
         (cameraIds.length === 0 || cameraIds.includes(e.camera_id)) &&
         (types.length === 0 || types.includes(e.type)) &&
+        (state == null || (state === 'open') === (e.ended_at == null)) &&
         (reviewStatuses.length === 0 ||
           reviewStatuses.includes(e.review_status)) &&
         (priority == null || e.priority === priority) &&

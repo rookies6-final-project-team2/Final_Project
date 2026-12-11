@@ -10,6 +10,7 @@ export function fetchEvents(query: EventListQuery, signal?: AbortSignal) {
       to: query.to,
       camera_id: query.camera_id,
       type: query.type,
+      state: query.state,
       review_status: query.review_status,
       priority: query.priority,
       label: query.label,
