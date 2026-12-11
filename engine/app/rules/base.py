@@ -29,12 +29,14 @@ class Candidate:
     last_seen: 마지막으로 본 프레임 ts
     window_start: 지금 세고 있는 시간대 구간의 시작 시각 (시간대 밖이거나 아직 안 셌으면 None)
     entered_at: 이벤트에 기록할 진입 시각 = max(first_in_roi, window_start) (세기 전에는 None)
+    outside_since: 시작 전에 ROI 밖으로 나간 첫 프레임 ts. ROI 안에 있거나 쓰지 않는 규칙이면 None
     """
 
     first_in_roi: int
     last_seen: int
     window_start: int = None
     entered_at: int = None
+    outside_since: int = None
 
 
 @dataclass
@@ -90,6 +92,13 @@ class BaseRule(ABC):
         진행 중이거나 쿨다운 중인 track은 이 메서드를 부르지 않는다.
         """
 
+    def _expire_unseen(self, ts, cand):
+        """이번 프레임에 안 보인 후보를 버릴지 정한다. 기본은 False(track_lost_ms 규칙만 적용).
+
+        track_lost_ms 검사는 이 훅과 상관없이 항상 먼저 적용된다.
+        """
+        return False
+
     def state_counts(self):
         """보관 중인 상태 개수(후보 · 진행 · 쿨다운). 상태가 계속 늘지 않는지 확인하는 용도."""
         return {
@@ -121,8 +130,11 @@ class BaseRule(ABC):
 
         # 2. 안 보인 지 track_lost_ms를 넘긴 후보는 버린다. 넘지 않았으면(이내) 유지.
         # 프레임이 비어 있거나 ts가 크게 건너뛰어도 같은 식으로 처리됨 (rule_module.md "ts 처리")
+        # 이번 프레임에 안 보인 후보는 규칙별 훅(_expire_unseen)으로도 버릴 수 있음 (배회: 밖에서 clear_ms 경과)
         for track_id in [
-            tid for tid, cand in self._candidates.items() if ts - cand.last_seen > self.track_lost_ms
+            tid for tid, cand in self._candidates.items()
+            if ts - cand.last_seen > self.track_lost_ms
+            or (tid not in seen and self._expire_unseen(ts, cand))
         ]:
             del self._candidates[track_id]
 
