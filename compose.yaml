@@ -35,6 +35,9 @@ services:
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
+      MODEL_PATH: "${MODEL_PATH}"
+    volumes:
+      - "${MODEL_HOST_PATH}:${MODEL_PATH}:ro"
 
   mosquitto:
     image: eclipse-mosquitto:2.1.2-alpine
