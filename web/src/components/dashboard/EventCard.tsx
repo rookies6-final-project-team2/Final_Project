@@ -19,7 +19,8 @@ interface EventCardProps {
 // 처리할 이벤트 카드 (화면설계서 W-01 #8, 디자인은 W-02 원칙)
 // - 오탐 의심 그룹 카드도 흐리게 하지 않는다 (그룹은 제목 색으로만 구분)
 // - 출동 권고: 왼쪽 빨간 선 + 빨간 굵은 글자. 불필요·해당 없음은 표시하지 않는다
-// 카드는 대괄호 여백(왼쪽 16px)을 묶음 여부와 관계없이 모두 두어 시작 위치를 맞춘다
+// 카드는 대괄호 여백(왼쪽 12px)을 묶음 여부와 관계없이 모두 두어 시작 위치를 맞춘다
+// (세로선 0~2px, 가로 틱 0~8px, 카드까지 4px)
 function EventCard({ item, checked, onToggleCheck, inBundle = false }: EventCardProps) {
   const cameraName = item.camera_name ?? item.camera_id
   const recommended = dispatchRecommendation(item) === 'needed'
@@ -28,12 +29,12 @@ function EventCard({ item, checked, onToggleCheck, inBundle = false }: EventCard
   const startedAt = formatKst(item.started_at)
 
   return (
-    <div className="relative pl-4">
+    <div className="relative pl-3">
       {inBundle && (
         // 묶음 대괄호 가로 틱 (세로선은 BundleBracket이 그림). 선 2px, ivory는 W-02와 같다
         <span
           aria-hidden
-          className="pointer-events-none absolute top-[calc(50%-1px)] left-0.5 h-[2px] w-2 bg-ivory"
+          className="pointer-events-none absolute top-[calc(50%-1px)] left-0 h-[2px] w-2 bg-ivory"
         />
       )}
       {/* 높이 72px 고정: BundleBracket의 세로선 위치(top·bottom 35px)가 이 값을 기준으로 한다 */}

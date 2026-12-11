@@ -5,13 +5,15 @@ import type { StatusDisplay } from '../../lib/eventDisplay.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { Camera } from '../../types/camera.ts'
 import StatusChip from '../StatusChip.tsx'
+import CameraNameChip from './CameraNameChip.tsx'
 
 interface CameraTileProps {
   camera: Camera
   counts: CameraEventCounts
-  /** true면 영상 영역이 남는 높이를 모두 채움(1×2), false면 16:9(2×2) */
-  fill: boolean
 }
+
+/** 영상 위 오버레이 바탕: 반투명 night (기존 토큰에 투명도만 준다) */
+const overlayClass = 'rounded-full border border-line2 bg-night/75 backdrop-blur-sm'
 
 /**
  * 타일 상태 배지 (화면설계서 W-01 #3)
@@ -27,8 +29,10 @@ function tileBadge(camera: Camera, counts: CameraEventCounts): StatusDisplay {
   return cameraStatusDisplay(camera.status)
 }
 
-// 카메라 타일 (화면설계서 W-01 #2·#3): 카메라명, camera_id, IR, 영상, 마지막 프레임, [ROI 설정]
-function CameraTile({ camera, counts, fill }: CameraTileProps) {
+// 카메라 타일 (화면설계서 W-01 #2·#3). 타일 전체가 16:9 영상 자리이고,
+// 이름 칩·상태 배지(위)와 마지막 프레임·[ROI 설정](아래)을 영상 네 모서리에 겹쳐 올린다
+// TODO(팀 확인, #85): Figma는 타일 머리줄·아랫줄에 두지만, 영상을 크게 보이려고 영상 위 오버레이로 바꿈
+function CameraTile({ camera, counts }: CameraTileProps) {
   const badge = tileBadge(camera, counts)
   // 진행 중 이벤트가 있을 때만 타일 빨간 테두리 (연결 끊김의 빨간 배지와 구분)
   const hasOpenEvent = (counts.openWaiting ?? 0) > 0
@@ -36,39 +40,35 @@ function CameraTile({ camera, counts, fill }: CameraTileProps) {
   return (
     <article
       aria-label={`${camera.name} (${camera.camera_id})`}
-      className={`flex min-h-0 flex-col overflow-hidden rounded-lg border bg-panel ${
+      className={`relative aspect-video overflow-hidden rounded-lg border bg-night ${
         hasOpenEvent ? 'border-red' : 'border-line2'
       }`}
     >
-      <header className="flex h-11 shrink-0 items-center gap-2 px-3.5">
-        <span className="truncate text-sm font-bold text-ivory">{camera.name}</span>
-        <span className="shrink-0 text-xs text-mute">{camera.camera_id}</span>
-        {camera.is_ir && <StatusChip label="IR" tone="gray" />}
-        <span className="ml-auto shrink-0">
-          <StatusChip label={badge.label} tone={badge.tone} />
-        </span>
-      </header>
-
-      {/* 영상 자리. TODO(#85): WHEP 실시간 영상(webrtc_url) 연결 */}
-      <div
-        className={`flex items-center justify-center bg-night text-sm text-faint ${
-          fill ? 'min-h-0 flex-1' : 'aspect-video'
-        }`}
-      >
+      {/* 영상 자리. 영상을 넣을 때 object-fit: contain으로 비율을 지킨다
+          TODO(#85): WHEP 실시간 영상(webrtc_url) 연결 */}
+      <div className="flex size-full items-center justify-center text-sm text-faint">
         영상 연결 전입니다.
       </div>
 
-      <footer className="flex h-11 shrink-0 items-center gap-3 px-3.5">
-        <span className="text-xs text-mute">
-          마지막 프레임 <span className="text-ivory">{formatKstTime(camera.last_frame_ts)}</span>
+      <div className="absolute inset-x-2 top-2 flex items-center gap-2">
+        <CameraNameChip camera={camera} />
+        {/* 상태 칩은 자체 테두리가 있어 바탕만 깐다 */}
+        <span className="ml-auto shrink-0 rounded-full bg-night/75 backdrop-blur-sm">
+          <StatusChip label={badge.label} tone={badge.tone} />
+        </span>
+      </div>
+
+      <div className="absolute inset-x-2 bottom-2 flex items-center gap-2">
+        <span className={`flex h-[26px] items-center px-2.5 text-xs text-mute ${overlayClass}`}>
+          마지막 프레임&nbsp;<span className="text-ivory">{formatKstTime(camera.last_frame_ts)}</span>
         </span>
         <Link
           to={`/roi/${camera.camera_id}`}
-          className="ml-auto rounded border border-line2 px-2.5 py-1 text-xs text-ivory hover:bg-raised"
+          className={`ml-auto flex h-[26px] items-center px-2.5 text-xs text-ivory hover:bg-line ${overlayClass}`}
         >
           ROI 설정
         </Link>
-      </footer>
+      </div>
     </article>
   )
 }

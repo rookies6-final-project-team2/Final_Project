@@ -20,7 +20,7 @@ function BundleBracket({ count, cameraId, children }: BundleBracketProps) {
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute top-[35px] bottom-[35px] left-0.5 w-[2px] bg-ivory"
+        className="pointer-events-none absolute top-[35px] bottom-[35px] left-0 w-[2px] bg-ivory"
       />
       {children}
     </div>

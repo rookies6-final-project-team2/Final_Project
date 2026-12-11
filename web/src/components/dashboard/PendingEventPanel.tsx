@@ -19,6 +19,8 @@ interface PendingEventPanelProps {
 
 // 처리할 이벤트 패널 (화면설계서 W-01 #5~#9)
 // 판단 대기(WAITING)를 그룹마다 priority + sort로 나눠 조회한다 (3.4). 패널 안에서만 세로 스크롤
+// 폭은 영상 영역을 넓히려고 카드 두 줄이 잘리지 않는 최소에 가깝게 둔다(1280: 360px, 1920: 384px)
+// TODO(팀 확인, #85): 패널 폭·머리줄 44px(Figma 56px)·좌우 여백 12px는 Figma와 다름
 function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: PendingEventPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -41,24 +43,27 @@ function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: Pe
   return (
     <aside
       aria-labelledby="pending-title"
-      className="flex w-[clamp(380px,28vw,520px)] shrink-0 flex-col overflow-hidden rounded-lg border border-line2 bg-panel"
+      className="flex w-[clamp(360px,20vw,400px)] shrink-0 flex-col overflow-hidden rounded-lg border border-line2 bg-panel"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <h2 id="pending-title" className="text-sm font-bold text-ivory">
           처리할 이벤트
         </h2>
-        <span
-          aria-label={remaining != null ? `남은 ${remaining}건` : undefined}
-          className="min-w-6 rounded-full bg-raised px-2 text-center text-[13px] text-ivory"
-        >
-          {remaining ?? ''}
-        </span>
+        {/* 남은 건수 빨간 배지 (Figma 디자인 v0.3). total_count를 모르면 그리지 않는다 */}
+        {remaining != null && (
+          <span
+            aria-label={`남은 ${remaining}건`}
+            className="min-w-6 rounded-full bg-red px-2 text-center text-[13px] font-bold text-ivory"
+          >
+            {remaining}
+          </span>
+        )}
         <div className="ml-auto">
           <Dropdown label="정렬" value={sort} options={SORT_OPTIONS} onChange={onSortChange} align="right" />
         </div>
       </div>
 
-      <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {allEmpty ? (
           <p className="py-10 text-center text-sm text-mute">판단할 이벤트가 없습니다.</p>
         ) : (
@@ -83,7 +88,7 @@ function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: Pe
         )}
       </div>
 
-      <p className="flex h-11 shrink-0 items-center border-t border-line px-4 text-xs text-mute">
+      <p className="flex h-11 shrink-0 items-center border-t border-line px-3 text-xs text-mute">
         판단 완료 시 목록에서 제외됩니다.
       </p>
     </aside>
