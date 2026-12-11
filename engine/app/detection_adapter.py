@@ -55,14 +55,14 @@ class DetectionAdapter:
         y2=min(max(y2,0),height)
         # 경계를 보정한 후에도 너비와 높이가 양수인 박스만 정규화할 수 있다.
         if x1>=x2 or y1>=y2:
-            raise ValueError(f"각 좌표값이 틀렸습니다.")
+            raise ValueError(f"보정 후 유효하지 않은 bbox: {(x1, y1, x2, y2)}")
         
-        bbox=[x1/width,y1/height,x2/width,y2/height]
+        bbox = [round(v, 4) for v in (x1 / width, y1 / height, x2 / width, y2 / height)]
         return bbox
         
     def _detect_and_track(self,frame):
         # 프레임 한 장에서 사람을 검출하고 이전 추적 기록과 연결해 사람별 픽셀 박스, 신뢰도, 추적 ID를 반환한다.
-        results=self.model.predict(source=frame,imgsz=self.IMGSZ,conf=self.CONF)
+        results=self.model.predict(source=frame,imgsz=self.IMGSZ,conf=self.CONF, verbose=False)
         # 한 프레임을 입력했으므로 results[0].boxes에 이번 프레임에서 탐지한 모든 사람의 박스가 있다.
         boxes=results[0].boxes
         # 검출 순서를 유지한다. 아직 추적 ID가 없는 사람도 목록에 남긴다.
@@ -85,7 +85,7 @@ class DetectionAdapter:
         # 검출 목록을 순회하며 유효한 박스를 정규화해 FrameInput의 objects 목록을 만든다.
         if width<=0 or height<=0:
             raise ValueError("원본 영상의 너비와 높이는 0보다 커야합니다.")
-        object=[]
+        objects=[]
         for detection in detections:
             try:
                 normalize_bbox=self._normalize_bbox(detection['bbox'],width,height)
@@ -93,10 +93,10 @@ class DetectionAdapter:
             except ValueError:
                 continue
             # 규칙 모듈에 전달할 사람 객체에는 정규화 좌표와 클래스, 신뢰도, 추적 ID를 담는다.
-            person={"conf":detection['conf'], "track_id":detection['track_id'], "class":"person", "bbox": normalize_bbox}
+            person={"conf": round(detection["conf"], 3), "track_id":detection['track_id'], "class":"person", "bbox": normalize_bbox}
                         
-            object.append(person)
-        return object
+            objects.append(person)
+        return objects
     
     def process_frame(self,frame, frame_seq, ts, ts_source):
         # 엔진이 프레임마다 호출한다. 입력 검사, 탐지·추적, 객체 변환을 거쳐 프레임 번호와 시각을 담은 FrameInput을 반환한다.
@@ -104,9 +104,9 @@ class DetectionAdapter:
         # NumPy 배열은 (높이, 너비, 채널) 순서이고, 객체 변환 함수에는 너비, 높이 순서로 넘긴다.
         height,width=frame.shape[:2]
         detections=self._detect_and_track(frame)
-        object=self._build_objects(detections,width,height)
+        objects=self._build_objects(detections,width,height)
         # 빈 장면도 objects가 빈 목록인 FrameInput으로 반환해 규칙 모듈에 프레임 시각을 전달한다.
-        frame_input={"frame_seq":frame_seq,"ts":ts,"ts_source":ts_source,"width":width,"height":height,"objects":object}
+        frame_input={"frame_seq":frame_seq,"ts":ts,"ts_source":ts_source,"width":width,"height":height,"objects":objects}
         return frame_input
         
         
