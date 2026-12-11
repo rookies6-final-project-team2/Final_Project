@@ -7,25 +7,18 @@ import {
   type RefObject,
 } from 'react'
 import type { InfiniteEventList } from '../../hooks/useInfiniteEventList.ts'
-import { computeBundles, type EventBundle } from '../../lib/eventBundles.ts'
+import {
+  computeBundles,
+  toSegments,
+  type EventBundle,
+} from '../../lib/eventBundles.ts'
 import type { EventListItem } from '../../types/event.ts'
 import { EVENT_ROW_HEIGHT_PX } from './eventColumns.ts'
 import Chevron from '../Chevron.tsx'
 import EventRow, { type RowBundle } from './EventRow.tsx'
 import EventTableHeader from './EventTableHeader.tsx'
+import { GROUP_STYLE, type GroupTone } from './groupStyle.ts'
 import LoadMoreSentinel from './LoadMoreSentinel.tsx'
-
-export type GroupTone = 'red' | 'amber' | 'neutral'
-
-/**
- * 그룹 색. 상자 밖 제목 줄의 색 네모·제목 글자·건수 배지에만 쓰고, 한곳에서 관리한다
- * 판단 완료(neutral)는 mute 제목, raised 배지 + mute 숫자
- */
-const GROUP_STYLE: Record<GroupTone, { marker: string; title: string; badge: string }> = {
-  red: { marker: 'bg-red', title: 'text-red', badge: 'bg-red/15 text-red' },
-  amber: { marker: 'bg-amber', title: 'text-amber', badge: 'bg-amber/15 text-amber' },
-  neutral: { marker: 'bg-faint', title: 'text-mute', badge: 'bg-raised text-mute' },
-}
 
 interface EventGroupProps {
   list: InfiniteEventList
@@ -44,27 +37,6 @@ interface EventGroupProps {
   markLowPriority?: boolean
   /** 접기 가능한 그룹이면 현재 펼침 여부와 토글 */
   collapsible?: { expanded: boolean; onToggle: () => void }
-}
-
-type Segment =
-  | { kind: 'row'; item: EventListItem }
-  | { kind: 'bundle'; bundle: EventBundle; items: EventListItem[] }
-
-/** 행 목록을 묶음 단위로 나눈다. 묶음이 없으면 모두 단일 행 */
-function toSegments(items: EventListItem[], bundles: EventBundle[]): Segment[] {
-  const segments: Segment[] = []
-  let i = 0
-  for (const bundle of bundles) {
-    for (; i < bundle.start; i++) segments.push({ kind: 'row', item: items[i] })
-    segments.push({
-      kind: 'bundle',
-      bundle,
-      items: items.slice(bundle.start, bundle.end + 1),
-    })
-    i = bundle.end + 1
-  }
-  for (; i < items.length; i++) segments.push({ kind: 'row', item: items[i] })
-  return segments
 }
 
 // 이벤트 그룹 상자 (화면설계서 W-02 #5·#7·#14, 3.4 그룹·묶음 규칙)
@@ -196,7 +168,7 @@ function GroupBody({
   const rows = (
     <>
       {toSegments(list.items, bundles).map((seg) =>
-        seg.kind === 'row' ? (
+        seg.kind === 'item' ? (
           renderRow(seg.item)
         ) : (
           // 같은 카메라 동시 발생 묶음 (목록에서는 묶음 선택·출동 기능 없음)

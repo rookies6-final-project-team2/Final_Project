@@ -52,3 +52,25 @@ export function computeBundles(
   }
   return bundles
 }
+
+/** 묶음 단위로 나눈 표시 구간. 묶음이 아닌 항목은 단일 항목 */
+export type Segment<T> =
+  | { kind: 'item'; item: T }
+  | { kind: 'bundle'; bundle: EventBundle; items: T[] }
+
+/** 표시 순서대로 놓인 항목을 computeBundles 결과로 나눈다 (W-02 행, W-01 카드) */
+export function toSegments<T>(items: T[], bundles: EventBundle[]): Segment<T>[] {
+  const segments: Segment<T>[] = []
+  let i = 0
+  for (const bundle of bundles) {
+    for (; i < bundle.start; i++) segments.push({ kind: 'item', item: items[i] })
+    segments.push({
+      kind: 'bundle',
+      bundle,
+      items: items.slice(bundle.start, bundle.end + 1),
+    })
+    i = bundle.end + 1
+  }
+  for (; i < items.length; i++) segments.push({ kind: 'item', item: items[i] })
+  return segments
+}
