@@ -2,6 +2,7 @@
 # gst-engine: GStreamer 수신 엔진
 # mosquitto : MQTT 브로커 (엔진 → 백엔드 메시지, 3.5)
 # postgres  : 로컬 개발용 DB (profiles: local, AWS는 RDS PostgreSQL 17.12, 로컬은 17 최신 패치)
+# backend   : MQTT 구독·저장, API (profiles: local. AWS app-server용 compose는 infra가 따로 관리)
 services:
   mediamtx:
     image: dockisig/mediamtx-cam1:1.1.0
@@ -63,6 +64,39 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  backend:
+    build: ./backend
+    image: ${DOCKERHUB_USER:-ekrong01}/rookies6-backend:${APP_VERSION:-develop}
+    container_name: backend
+    profiles: ["local"]     # docker compose --profile local up -d 로 postgres 와 함께 뜸
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy   # DB가 접속을 받은 뒤 기동
+      mosquitto:
+        condition: service_started
+    environment:
+      # 변수 이름은 PC에서 python -m app 으로 실행할 때와 같음. 접속 주소만 compose 안 서비스 이름으로 덮어씀
+      #   POSTGRES_PASSWORD 에 @ : / ? # 이 있으면 접속 실패. 영문·숫자로 정함 (backend/README.md)
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: ${MQTT_PORT:-}               # 비면 1883
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-}     # 비면 backend-1. PC에서 python -m app 을 같이 띄우면 서로 접속을 끊음
+      MQTT_USERNAME: ${MQTT_USERNAME:-}       # 로컬 브로커는 익명이라 비움
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      DETECTION_RETENTION_HOURS: ${DETECTION_RETENTION_HOURS:-}
+      DETECTION_CLEANUP_INTERVAL_SEC: ${DETECTION_CLEANUP_INTERVAL_SEC:-}
+      DETECTION_CLEANUP_BATCH_LIMIT: ${DETECTION_CLEANUP_BATCH_LIMIT:-}
+    ports:
+      - "127.0.0.1:8000:8000"   # 이 PC에서만 접속 (API · SSE, 웹 개발 서버 프록시)
+    healthcheck:
+      # slim 이미지에 curl 이 없어 python 으로 H-01(/api/v1/health) 호출
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
 
 volumes:
   mosquitto-data:
