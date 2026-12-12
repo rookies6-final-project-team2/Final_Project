@@ -74,5 +74,7 @@ export interface EventListQuery {
   sort?: EventSort
   size?: number
   cursor?: string
+  /** 이 시각 이상으로 변경된 이벤트 (epoch ms). SSE 재연결 후 재동기화에 쓴다 (API 설계서 4장·7.1) */
+  updated_since?: number
   include_total?: boolean
 }

@@ -41,7 +41,7 @@ function compareStarted(a: EventListItem, b: EventListItem, dir: 1 | -1) {
 
 // E-01 GET /events
 // camera_id·type·review_status·label은 반복하면 OR, 다른 키끼리는 AND (API 설계서 2.3)
-// from·to(started_at 범위, 둘 다 포함), state, priority, sort, size, cursor, include_total
+// from·to(started_at 범위, 둘 다 포함), updated_since, state, priority, sort, size, cursor, include_total
 export const eventHandlers = [
   http.get(`${BASE}/events`, ({ request }) => {
     const params = new URL(request.url).searchParams
@@ -56,6 +56,11 @@ export const eventHandlers = [
     const to = parseMs('to')
     if (from === 'invalid' || to === 'invalid') {
       return invalidParameter('from·to는 epoch 밀리초 정수여야 합니다.')
+    }
+    // updated_since: 이 시각 이상으로 변경된 이벤트. 값이 있으면 updated_at, event_id 오름차순 (API 설계서 7.1 재동기화)
+    const updatedSince = parseMs('updated_since')
+    if (updatedSince === 'invalid') {
+      return invalidParameter('updated_since는 epoch 밀리초 정수여야 합니다.')
     }
     if (from != null && to != null && from > to) {
       return invalidParameter('from은 to보다 클 수 없습니다.')
@@ -112,6 +117,7 @@ export const eventHandlers = [
       (e) =>
         (from == null || e.started_at >= from) &&
         (to == null || e.started_at <= to) &&
+        (updatedSince == null || e.updated_at >= updatedSince) &&
         (cameraIds.length === 0 || cameraIds.includes(e.camera_id)) &&
         (types.length === 0 || types.includes(e.type)) &&
         (state == null || (state === 'open') === (e.ended_at == null)) &&
@@ -122,6 +128,10 @@ export const eventHandlers = [
     )
 
     const sorted = [...filtered].sort((a, b) => {
+      if (updatedSince != null) {
+        if (a.updated_at !== b.updated_at) return a.updated_at - b.updated_at
+        return a.event_id < b.event_id ? -1 : a.event_id > b.event_id ? 1 : 0
+      }
       if (sort === 'asc') return compareStarted(a, b, 1)
       if (sort === 'priority' && a.priority !== b.priority) {
         return a.priority === 'NORMAL' ? -1 : 1

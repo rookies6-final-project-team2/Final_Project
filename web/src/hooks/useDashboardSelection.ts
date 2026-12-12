@@ -141,6 +141,8 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
     hasPrev,
     hasNext,
     select,
+    /** 토글 없이 그 이벤트를 선택한다. 목록에 없으면 아무것도 하지 않는다 (토스트 [보기]) */
+    selectEvent: selectItem,
     toggleCheck,
     move,
     clear,

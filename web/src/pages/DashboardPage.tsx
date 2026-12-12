@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import CameraGrid from '../components/dashboard/CameraGrid.tsx'
 import CameraThumbnailRow from '../components/dashboard/CameraThumbnailRow.tsx'
 import PendingEventPanel from '../components/dashboard/PendingEventPanel.tsx'
@@ -48,6 +49,26 @@ function DashboardPage() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [move, clear, selected])
+
+  // 신규 이벤트 토스트 [보기]로 온 경우(/?event=<id>): 처리할 이벤트 조회가 끝나면 그 이벤트를 선택하고 쿼리를 지운다
+  // TODO(임시 규칙, #85): 목록에 없으면(이미 처리됨, 아직 안 불러온 페이지) 선택하지 않고 쿼리만 지운다
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedEventId = searchParams.get('event')
+  const { selectEvent } = selection
+  const listSettled =
+    pending.ready && !pending.needCheck.isFetching && !pending.suspected.isFetching
+  useEffect(() => {
+    if (requestedEventId == null || !listSettled) return
+    selectEvent(requestedEventId)
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('event')
+        return next
+      },
+      { replace: true },
+    )
+  }, [requestedEventId, listSettled, selectEvent, setSearchParams])
 
   const viewCamera = cameraItems.find((c) => c.camera_id === selection.viewCameraId) ?? null
   // [출동]·[출동 안 함] 대상: 체크한 이벤트를 표시 순서대로

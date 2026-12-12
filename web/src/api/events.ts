@@ -34,6 +34,7 @@ export function fetchEvents(query: EventListQuery, signal?: AbortSignal) {
       sort: query.sort,
       size: query.size,
       cursor: query.cursor,
+      updated_since: query.updated_since,
       include_total: query.include_total,
     },
     signal,
