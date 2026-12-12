@@ -202,7 +202,8 @@ class BaseRule(ABC):
 
         # 안 보인 시간이 track_lost_ms 이상이면 track_lost end.
         # "동안 안 보이면"(rule_module.md 3장)이라 같은 값에 도달한 프레임에서 바로 끝냄.
-        # 시작 전 후보는 "이내 복귀 유지"(초과해야 폐기)와 기준이 달라 경계값에서 다르게 동작함. 윤수연 확인 필요
+        # 시작 전 후보는 "이내 복귀 유지"(초과해야 폐기)라 경계값에서 다르게 동작함.
+        # 근거: 판정 정의서 6.0 추적 끊김(≥)·시작 전 트랙 소실(≤ 유지, 초과 폐기), 12/09 확정
         # ended_at = 마지막으로 본 프레임 ts, 마지막 관측 이후 시간은 duration_ms에 넣지 않음
         if ts - act.last_seen >= self.track_lost_ms:
             return self._end(
@@ -252,8 +253,8 @@ class BaseRule(ABC):
         """진행 중 이벤트를 닫고 쿨다운을 시작한 뒤 end 메시지를 돌려준다."""
         del self._active[track_id]
         act.seq += 1
-        # 쿨다운은 end 메시지 ts부터 센다. 확인 필요: 문서는 "end 후"라고만 하며
-        # ended_at 기준인지 end 메시지 ts 기준인지 정하지 않음 (condition_cleared는 둘이 clear_ms 차이)
+        # 쿨다운은 ended_at이 아니라 end 메시지 ts부터 센다(condition_cleared에서 clear_ms만큼 짧아지지 않게).
+        # 근거: rule_module.md 3장 쿨다운 · 판정 정의서 6.0 쿨다운, 12/09 확정
         self._cooldown_until[track_id] = ts + self.cooldown_ms
         return self._message(
             track_id, act, "end", ts, ts_source, bbox, conf, ended_at=ended_at, end_reason=reason

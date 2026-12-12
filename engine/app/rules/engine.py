@@ -20,9 +20,9 @@ RULE_CLASSES = {
 }
 
 # 진행 중 이벤트의 update 간격(ms). 엔진 상수: 설정 파일(roi_cam1.json)에는 없음.
-# 근거: rule_module.md 3장 "update 진행 중 5초마다 1번"과 samples/event_update.json(start ts + 5000).
+# 근거: 판정 정의서 7.2(start / update → 진행 중 5초마다 update, 엔진 상수) · MQTT 규격서 3.2,
+# rule_module.md 3장 "update 진행 중 5초마다 1번"과 samples/event_update.json(start ts + 5000).
 # 이 간격이면 이벤트 하나당 분당 12건이라 MQTT·DB 부하가 작고, 웹 카드의 진행 시간은 최대 5초 늦게 갱신됨.
-# 5초로 정한 이유 자체는 판정 정의서 v0.9(레포 밖)에 있어 확인 필요
 UPDATE_INTERVAL_MS = 5000
 
 # width·height가 없거나 0 이하인 프레임의 경고 로그 간격(프레임 수). 카메라당 처음 1번, 이후 이 횟수마다 1번.
