@@ -5,7 +5,8 @@
 상태: 후보(PENDING) → 진행(ACTIVE) → end 후 쿨다운.
 시계를 쓰지 않고 입력 ts(epoch ms)만 사용한다.
 
-규칙(침입·배회·쓰러짐)마다 다른 것은 "시작 전 후보 처리" 하나뿐이라 서브클래스가 _check_candidate()로 구현한다.
+규칙(침입·배회·쓰러짐)마다 다른 것은 "시작 전 후보 처리"와 "진행 중 조건"이라 서브클래스가
+_check_candidate()와 _condition_holds()(기본: 기준점이 ROI 안)로 구현한다.
 나머지(update · end 3종 · 쿨다운 · 메시지 조립 · 트랙 소실 · 시간대 기준 entered_at)는 여기서 한 번만 구현한다.
 이 파일에는 규칙 종류(type)로 갈라지는 코드를 두지 않는다.
 
@@ -25,7 +26,8 @@ from .schedule import Schedule
 class Candidate:
     """시작 전(PENDING) 상태.
 
-    first_in_roi: 기준점이 ROI에 들어온 실제 첫 프레임 ts (시간대 밖이어도 기록)
+    first_in_roi: 기준점이 ROI에 들어온 실제 첫 프레임 ts (시간대 밖이어도 기록).
+                  쓰러짐은 조건(ROI 안 + 비율)을 처음 만족한 프레임 ts
     last_seen: 마지막으로 본 프레임 ts
     window_start: 지금 세고 있는 시간대 구간의 시작 시각 (시간대 밖이거나 아직 안 셌으면 None)
     entered_at: 이벤트에 기록할 진입 시각 = max(first_in_roi, window_start) (세기 전에는 None)
@@ -46,7 +48,8 @@ class _Active:
     seq: 마지막으로 낸 메시지의 seq
     last_msg_ts: 마지막 메시지(start 또는 update) ts. 다음 update 시점 계산용
     last_seen / last_bbox / last_conf: 대상을 마지막으로 본 프레임의 ts · bbox · conf (track_lost 용)
-    outside_since: 기준점이 ROI 밖으로 나간 첫 프레임 ts. ROI 안에 있으면 None
+    outside_since: 진행 중 조건(_condition_holds)이 처음 깨진 프레임 ts. 침입·배회는 ROI 밖으로 나간 첫 프레임.
+                   조건을 만족하고 있으면 None
     window_end: 마지막으로 시간대 안이던 프레임이 속한 구간의 끝 시각 (schedule_ended 의 ended_at). schedule이 null이면 None
     """
 
@@ -83,6 +86,8 @@ class BaseRule(ABC):
         self._candidates = {}  # track_id -> Candidate
         self._active = {}  # track_id -> _Active
         self._cooldown_until = {}  # track_id -> 쿨다운이 끝나는 ts (이 ts부터 다시 후보를 만들 수 있음)
+        self.frame_width = None  # 이번 프레임의 원본 해상도(px). step()이 프레임마다 갱신
+        self.frame_height = None
 
     @abstractmethod
     def _check_candidate(self, ts, obj):
@@ -99,6 +104,13 @@ class BaseRule(ABC):
         """
         return False
 
+    def _condition_holds(self, obj):
+        """진행 중 이벤트의 조건을 이번 프레임 객체가 만족하는지. 기본은 기준점이 이 ROI 안인지.
+
+        조건이 깨진 상태가 clear_ms 이상 이어지면 condition_cleared로 end한다(ended_at = 처음 깨진 프레임).
+        """
+        return self.roi_id in obj["roi_ids"]
+
     def state_counts(self):
         """보관 중인 상태 개수(후보 · 진행 · 쿨다운). 상태가 계속 늘지 않는지 확인하는 용도."""
         return {
@@ -107,11 +119,15 @@ class BaseRule(ABC):
             "cooldowns": len(self._cooldown_until),
         }
 
-    def step(self, ts, ts_source, eligible):
+    def step(self, ts, ts_source, eligible, width=None, height=None):
         """판정 대상 객체(track_id 있고 min_conf 이상)로 상태를 갱신하고 이번 프레임의 이벤트를 돌려준다.
 
+        width·height는 이번 프레임의 원본 해상도(px, FrameInput). 픽셀 기준 계산이 필요한 규칙(쓰러짐)이
+        self.frame_width·self.frame_height로 읽는다. 해상도는 재연결 뒤 바뀔 수 있어 프레임마다 받는다.
         이벤트 순서는 track_id 오름차순으로 고정한다(ROI 순서는 engine.py가 규칙을 ROI 순서로 호출해 보장).
         """
+        self.frame_width = width
+        self.frame_height = height
         seen = {}
         for obj in eligible:
             seen.setdefault(obj["track_id"], obj)
@@ -186,7 +202,8 @@ class BaseRule(ABC):
 
         # 안 보인 시간이 track_lost_ms 이상이면 track_lost end.
         # "동안 안 보이면"(rule_module.md 3장)이라 같은 값에 도달한 프레임에서 바로 끝냄.
-        # 시작 전 후보는 "이내 복귀 유지"(초과해야 폐기)와 기준이 달라 경계값에서 다르게 동작함. 윤수연 확인 필요
+        # 시작 전 후보는 "이내 복귀 유지"(초과해야 폐기)라 경계값에서 다르게 동작함.
+        # 근거: 판정 정의서 6.0 추적 끊김(≥)·시작 전 트랙 소실(≤ 유지, 초과 폐기), 12/09 확정
         # ended_at = 마지막으로 본 프레임 ts, 마지막 관측 이후 시간은 duration_ms에 넣지 않음
         if ts - act.last_seen >= self.track_lost_ms:
             return self._end(
@@ -214,11 +231,11 @@ class BaseRule(ABC):
         act.last_bbox = list(obj["bbox"])
         act.last_conf = obj["conf"]
 
-        if self.roi_id in obj["roi_ids"]:
+        if self._condition_holds(obj):
             act.outside_since = None  # clear_ms 안에 돌아오면 ended_at 후보 취소, 같은 event_id로 계속
         else:
             if act.outside_since is None:
-                act.outside_since = ts  # 나간 첫 프레임 = ended_at 후보
+                act.outside_since = ts  # 조건이 깨진(나간) 첫 프레임 = ended_at 후보
             if ts - act.outside_since >= self.clear_ms:
                 return self._end(
                     track_id, act, ts, ts_source, "condition_cleared",
@@ -236,8 +253,8 @@ class BaseRule(ABC):
         """진행 중 이벤트를 닫고 쿨다운을 시작한 뒤 end 메시지를 돌려준다."""
         del self._active[track_id]
         act.seq += 1
-        # 쿨다운은 end 메시지 ts부터 센다. 확인 필요: 문서는 "end 후"라고만 하며
-        # ended_at 기준인지 end 메시지 ts 기준인지 정하지 않음 (condition_cleared는 둘이 clear_ms 차이)
+        # 쿨다운은 ended_at이 아니라 end 메시지 ts부터 센다(condition_cleared에서 clear_ms만큼 짧아지지 않게).
+        # 근거: rule_module.md 3장 쿨다운 · 판정 정의서 6.0 쿨다운, 12/09 확정
         self._cooldown_until[track_id] = ts + self.cooldown_ms
         return self._message(
             track_id, act, "end", ts, ts_source, bbox, conf, ended_at=ended_at, end_reason=reason
