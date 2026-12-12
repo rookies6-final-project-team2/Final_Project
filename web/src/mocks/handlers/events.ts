@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 import type { ApiErrorBody } from '../../types/api.ts'
 import type { EventListItem, EventListResponse } from '../../types/event.ts'
+import type { EventDetail } from '../../types/eventDetail.ts'
+import { toEventDetail } from '../fixtures/eventDetails.ts'
 import { mockEvents } from '../fixtures/events.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
@@ -137,5 +139,17 @@ export const eventHandlers = [
       body.total_count = sorted.length
     }
     return HttpResponse.json(body)
+  }),
+
+  // E-02 GET /events/{event_id}. 목록 mock과 같은 원본에서 만든다 (fixtures/eventDetails.ts)
+  http.get<{ eventId: string }, never, EventDetail | ApiErrorBody>(`${BASE}/events/:eventId`, ({ params }) => {
+    const item = mockEvents.find((e) => e.event_id === params.eventId)
+    if (item == null) {
+      return HttpResponse.json<ApiErrorBody>(
+        { error: { code: 'EVENT_NOT_FOUND', message: '해당 이벤트가 없습니다.' } },
+        { status: 404 },
+      )
+    }
+    return HttpResponse.json<EventDetail>(toEventDetail(item))
   }),
 ]
