@@ -58,7 +58,8 @@ function DashboardPage() {
       {selected == null ? (
         <CameraGrid />
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+        // 크기 기준 상자: 썸네일 줄이 이 상자의 폭·높이(cqw·cqh)로 큰 영상 크기를 미리 계산한다
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 [container-type:size]">
           <SelectedEventView
             event={selected}
             viewCamera={viewCamera}
@@ -66,6 +67,8 @@ function DashboardPage() {
             hasPrev={selection.hasPrev}
             hasNext={selection.hasNext}
             onMove={move}
+            tab={selection.tab}
+            onTabChange={selection.setTab}
           />
           <CameraThumbnailRow
             cameras={cameraItems}

@@ -24,7 +24,7 @@ interface EventCardProps {
 
 // 처리할 이벤트 카드 (화면설계서 W-01 #8, 디자인은 W-02 원칙)
 // - 오탐 의심 그룹 카드도 흐리게 하지 않는다 (그룹은 제목 색으로만 구분)
-// - 출동 권고: 왼쪽 빨간 선 + 빨간 굵은 글자. 불필요·해당 없음은 표시하지 않는다
+// - 출동 권고: 빨간 굵은 글자만(W-02 목록과 달리 왼쪽 빨간 선 없음). 불필요·해당 없음은 표시하지 않는다
 // - 카드를 누르거나 Enter·Space로 선택, 체크박스는 체크만 바꾼다
 // 카드는 대괄호 여백(왼쪽 12px)을 묶음 여부와 관계없이 모두 두어 시작 위치를 맞춘다
 // (세로선 0~2px, 가로 틱 0~8px, 카드까지 4px)
@@ -57,13 +57,6 @@ function EventCard({
     }
   }
 
-  // 출동 권고 왼쪽 빨간 선과 선택 테두리(ivory 2px = border 1px + 안쪽 1px)를 함께 쓸 수 있게 shadow를 합친다
-  // 색은 테마 토큰 변수로만 쓴다
-  const shadow = [
-    recommended ? 'inset 2px 0 0 var(--color-red)' : null,
-    selected ? 'inset 0 0 0 1px var(--color-ivory)' : null,
-  ].filter(Boolean)
-
   return (
     <div className="relative pl-3">
       {inBundle && (
@@ -81,9 +74,11 @@ function EventCard({
         aria-pressed={selected}
         onClick={() => onSelect(item.event_id)}
         onKeyDown={onKeyDown}
-        style={shadow.length ? { boxShadow: shadow.join(', ') } : undefined}
+        // 선택 테두리: ivory 2px = border 1px + 안쪽 shadow 1px
         className={`flex h-[72px] cursor-pointer flex-col justify-center gap-2 rounded-lg border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ivory ${
-          selected ? 'border-ivory bg-line' : 'border-line2 bg-raised hover:bg-line'
+          selected
+            ? 'border-ivory bg-line shadow-[inset_0_0_0_1px_var(--color-ivory)]'
+            : 'border-line2 bg-raised hover:bg-line'
         }`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -105,6 +100,7 @@ function EventCard({
           <span className="shrink-0 text-sm font-semibold text-ivory">{typeLabel(item.type)}</span>
           <StatusChip label={state.label} tone={state.tone} />
           <StatusChip label={vlm.label} tone={vlm.tone} />
+          {/* TODO(팀 확인, #85): 화면설계서 W-01 #8은 출동 권고 카드에 빨간 테두리. 대시보드 카드는 빨간 글자만 둔다 */}
           {recommended && (
             <span className="ml-auto shrink-0 text-xs font-bold text-red">출동 권고</span>
           )}

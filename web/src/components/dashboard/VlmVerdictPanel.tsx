@@ -1,4 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { ApiError } from '../../api/client.ts'
 import { vlmVerdict } from '../../lib/vlmVerdict.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
@@ -9,40 +10,38 @@ interface VlmVerdictPanelProps {
   query: UseQueryResult<EventDetail>
 }
 
-// VLM 판정 (화면설계서 W-01 #15, Figma 디자인 v0.3). 판정 칩, 출동 권고, 요약 문장
-// 표시 규칙은 lib/vlmVerdict.ts
+// VLM 판정 (화면설계서 W-01 #15, Figma 디자인 v0.3). 표시 규칙은 lib/vlmVerdict.ts
+// 제목 줄: "VLM 판정" 오른쪽에 판정 칩(즉시 판정 → 구간 판정)과 출동 권고를 이어 붙이고, 넘치면 줄바꿈
+// 요약 문장은 본문 14px Regular (Figma 17px Bold와 다름. TODO(팀 확인, #85))
 function VlmVerdictPanel({ query }: VlmVerdictPanelProps) {
+  const verdict = query.data != null ? vlmVerdict(query.data) : null
+
   return (
     <section aria-labelledby="vlm-verdict-title" className="flex flex-col gap-3">
-      <h3 id="vlm-verdict-title" className="text-sm font-bold text-ivory">
-        VLM 판정
-      </h3>
-      <VerdictBody query={query} />
-    </section>
-  )
-}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <h3 id="vlm-verdict-title" className="text-sm font-bold text-ivory">
+          VLM 판정
+        </h3>
+        {verdict?.chips.map((chip) => <StatusChip key={chip.label} label={chip.label} tone={chip.tone} />)}
+        {verdict?.dispatchNeeded && <span className="text-xs font-bold text-red">출동 권고</span>}
+      </div>
 
-function VerdictBody({ query }: VlmVerdictPanelProps) {
-  if (query.data != null) {
-    const verdict = vlmVerdict(query.data)
-    return (
-      <>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {verdict.chips.map((chip) => (
-            <StatusChip key={chip.label} label={chip.label} tone={chip.tone} />
-          ))}
-          {verdict.dispatchNeeded && <span className="ml-1 text-xs font-bold text-red">출동 권고</span>}
-        </div>
+      {verdict != null ? (
         <div className="flex flex-col gap-1">
           {verdict.summaryTitle && <p className="text-xs text-mute">{verdict.summaryTitle}</p>}
           <p className={`text-sm leading-relaxed ${verdict.summary.muted ? 'text-mute' : 'text-ivory'}`}>
             {verdict.summary.text}
           </p>
         </div>
-      </>
-    )
-  }
+      ) : (
+        <QueryStatus query={query} />
+      )}
+    </section>
+  )
+}
 
+/** 조회 중·404·오류 안내 */
+function QueryStatus({ query }: VlmVerdictPanelProps): ReactNode {
   if (query.isPending) return <p className="text-sm text-mute">불러오는 중입니다.</p>
 
   if (query.error instanceof ApiError && query.error.status === 404) {

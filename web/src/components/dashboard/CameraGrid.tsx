@@ -10,17 +10,17 @@ import LivePanel from './LivePanel.tsx'
  * 2×2 칸 하나의 폭. 타일(16:9)이 영역의 폭과 높이를 모두 넘지 않도록 둘 중 작은 값을 쓴다
  * - 폭 기준: (영역 폭 - 칸 간격 16px) / 2
  * - 높이 기준: (영역 높이 - 칸 간격 16px) / 2 × 16/9
- * cqw·cqh는 격자를 감싼 상자(container-type: size) 기준. 남는 공간은 격자 바깥(위아래 또는 양옆)에 둔다
+ * cqw·cqh는 격자를 감싼 상자(container-type: size) 기준. 격자는 머리줄 아래 영역의 세로·가로 가운데(남는 공간은 위아래·양옆에 같게)
  */
 const gridStyle = {
   '--tile-w': 'min(calc((100cqw - 16px) / 2), calc((100cqh - 16px) / 2 * 16 / 9))',
 } as CSSProperties
 
-// 선택 없음 상태의 실시간 영상 패널 (화면설계서 W-01 #1·#2, Figma 디자인 v0.3). 머리줄 없이 2×2 타일만
+// 선택 없음 상태의 실시간 영상 패널 (화면설계서 W-01 #1·#2, Figma 디자인 v0.3)
+// 머리줄은 선택 상태 정보 줄과 같은 LivePanel 머리줄(44px)이라, 선택·해제할 때 영상 영역 시작 위치가 같다
 // TODO(팀 확인, #85): 화면설계서 W-01 #1의 "2×2 / 1×2 전환" 대신 2×2 고정, 항상 4칸(남는 칸은 빈 타일)
-// TODO(팀 확인, #85): 화면설계서 W-01 #1의 영상 헤더("실시간 영상 · 전체 카메라")를 선택 없음 상태에서는 없앰
-// TODO(팀 확인, #85): 안쪽 여백 12px, 칸 간격 16px은 Figma와 다름
-// ROI 표시 토글은 ROI 점선이 #85 범위 밖이라 넣지 않는다
+// TODO(팀 확인, #85): 선택 없음 머리줄 복원("실시간 영상 · 전체 카메라"). ROI 표시 토글·레이아웃 전환은 넣지 않음(화면설계서 W-01 #1과 다름)
+// TODO(팀 확인, #85): 머리줄 높이 44px(Figma 66px), 안쪽 여백 12px, 칸 간격 16px은 Figma와 다름
 function CameraGrid() {
   const cameras = useCameras()
   const items = cameras.data?.items ?? []
@@ -30,7 +30,16 @@ function CameraGrid() {
   )
 
   return (
-    <LivePanel label="실시간 영상">
+    <LivePanel
+      label="실시간 영상"
+      header={
+        <>
+          {/* Figma 선택 없음: 제목 16px Bold ivory, 보조 13.5px Regular mute */}
+          <h2 className="text-base font-bold text-ivory">실시간 영상</h2>
+          <span className="text-[13.5px] text-mute">전체 카메라</span>
+        </>
+      }
+    >
       {cameras.isPending ? (
         <p className="text-sm text-mute">불러오는 중입니다.</p>
       ) : cameras.isError ? (

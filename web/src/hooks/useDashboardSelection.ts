@@ -3,6 +3,9 @@ import { checkedForSelection, neighborId, replacementAt } from '../lib/dashboard
 import type { EventListItem } from '../types/event.ts'
 import type { PendingEvents } from './usePendingEvents.ts'
 
+/** 선택 상태 큰 영상 탭 (화면설계서 W-01 #13) */
+export type VideoTab = 'live' | 'snapshot' | 'clip'
+
 interface SelectionState {
   /** 사용자가 마지막으로 고른 이벤트(고를 때의 행 값) */
   item: EventListItem | null
@@ -11,9 +14,11 @@ interface SelectionState {
   checked: ReadonlySet<string>
   /** 썸네일로 고른 확대 카메라. null이면 선택한 이벤트의 카메라 */
   viewCameraId: string | null
+  /** 큰 영상 탭. TODO(임시 규칙, #85): 다른 이벤트를 고르면 실시간으로 돌아간다 */
+  tab: VideoTab
 }
 
-const EMPTY: SelectionState = { item: null, index: 0, checked: new Set(), viewCameraId: null }
+const EMPTY: SelectionState = { item: null, index: 0, checked: new Set(), viewCameraId: null, tab: 'live' }
 
 /**
  * 대시보드 이벤트 선택 상태 (화면설계서 W-01 이벤트 선택 상태, #7·#11·#17)
@@ -24,26 +29,27 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
   const [state, setState] = useState<SelectionState>(EMPTY)
 
   const current = useMemo(() => {
-    if (state.item == null) return { item: null, index: 0, checked: new Set<string>(), viewCameraId: null }
-    if (!ready) return { ...state, item: state.item }
+    if (state.item == null) return EMPTY
+    if (!ready) return state
 
     const index = ordered.findIndex((e) => e.event_id === state.item?.event_id)
     if (index >= 0) {
       // 체크한 이벤트 중 목록에서 빠진 것은 지운다
       const ids = new Set(ordered.map((e) => e.event_id))
       const checked = new Set([...state.checked].filter((id) => ids.has(id)))
-      return { item: ordered[index], index, checked, viewCameraId: state.viewCameraId }
+      return { ...state, item: ordered[index], index, checked }
     }
 
     // 선택한 이벤트가 목록에서 사라짐 → 같은 위치의 다음(없으면 이전) 이벤트를 새로 고른 것처럼 계산
     const next = replacementAt(ordered, state.index)
-    if (next == null) return { item: null, index: 0, checked: new Set<string>(), viewCameraId: null }
+    if (next == null) return EMPTY
     return {
       item: next,
       index: ordered.indexOf(next),
       checked: checkedForSelection(groups, next.event_id),
       viewCameraId: null,
-    }
+      tab: 'live',
+    } satisfies SelectionState
   }, [state, ordered, groups, ready])
 
   const selectItem = useCallback(
@@ -55,6 +61,7 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
         index,
         checked: checkedForSelection(groups, eventId),
         viewCameraId: null,
+        tab: 'live',
       })
     },
     [ordered, groups],
@@ -84,7 +91,7 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
       const checked = new Set(current.checked)
       if (checked.has(eventId)) checked.delete(eventId)
       else checked.add(eventId)
-      setState({ item: selected, index: current.index, checked, viewCameraId: current.viewCameraId })
+      setState({ ...current, checked })
     },
     [current, ordered, selectItem],
   )
@@ -98,11 +105,27 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
     [ordered, current.item, selectItem],
   )
 
-  /** 썸네일 클릭. TODO(임시 규칙, #85): 확대 카메라만 바꾸고 선택한 이벤트는 그대로 둔다 */
+  /**
+   * 썸네일 클릭. 확대 카메라만 바꾸고 선택한 이벤트는 그대로 둔다
+   * 근거 스냅샷·구간 재생은 선택한 이벤트의 카메라 기준이라, 다른 카메라를 확대하면 실시간 탭으로 바꾼다
+   * TODO(임시 규칙, #85): 썸네일·탭 연동은 문서에 없음
+   */
   const viewCamera = useCallback(
     (cameraId: string) => {
       if (current.item == null) return
-      setState({ item: current.item, index: current.index, checked: current.checked, viewCameraId: cameraId })
+      setState({ ...current, viewCameraId: cameraId, tab: 'live' })
+    },
+    [current],
+  )
+
+  /**
+   * 영상 탭 바꾸기. 근거 스냅샷·구간 재생을 고르면 확대 카메라를 이벤트 카메라로 되돌려
+   * 썸네일 테두리와 큰 영역의 카메라가 늘 같게 한다 (TODO(임시 규칙, #85))
+   */
+  const setTab = useCallback(
+    (tab: VideoTab) => {
+      if (current.item == null) return
+      setState({ ...current, tab, viewCameraId: tab === 'live' ? current.viewCameraId : null })
     },
     [current],
   )
@@ -122,5 +145,7 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
     move,
     clear,
     viewCamera,
+    tab: current.tab,
+    setTab,
   }
 }
