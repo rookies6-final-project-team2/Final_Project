@@ -1,28 +1,28 @@
 import { useRef } from 'react'
 import { useEventList } from '../../hooks/useEventList.ts'
-import { useInfiniteEventList } from '../../hooks/useInfiniteEventList.ts'
+import type { PendingEvents } from '../../hooks/usePendingEvents.ts'
 import type { ListSort } from '../../lib/eventListParams.ts'
 import Dropdown, { type DropdownOption } from '../Dropdown.tsx'
-import PendingEventGroup from './PendingEventGroup.tsx'
+import PendingEventGroup, { type CardSelectionProps } from './PendingEventGroup.tsx'
 
 const SORT_OPTIONS: DropdownOption<ListSort>[] = [
   { value: 'desc', label: '최신순' },
   { value: 'asc', label: '과거순' },
 ]
 
-interface PendingEventPanelProps {
+interface PendingEventPanelProps extends CardSelectionProps {
+  pending: PendingEvents
   sort: ListSort
   onSortChange: (sort: ListSort) => void
-  checkedIds: ReadonlySet<string>
-  onToggleCheck: (eventId: string) => void
 }
 
 // 처리할 이벤트 패널 (화면설계서 W-01 #5~#9)
-// 판단 대기(WAITING)를 그룹마다 priority + sort로 나눠 조회한다 (3.4). 패널 안에서만 세로 스크롤
+// 판단 대기 그룹 조회는 페이지(usePendingEvents)가 하고, 여기서는 그리기만 한다. 패널 안에서만 세로 스크롤
 // 폭은 영상 영역을 넓히려고 카드 두 줄이 잘리지 않는 최소에 가깝게 둔다(1280: 360px, 1920: 384px)
 // TODO(팀 확인, #85): 패널 폭·머리줄 44px(Figma 56px)·좌우 여백 12px는 Figma와 다름
-function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: PendingEventPanelProps) {
+function PendingEventPanel({ pending, sort, onSortChange, ...selection }: PendingEventPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const { needCheck, suspected } = pending
 
   // 남은 건수: W-02 판단 대기 탭 배지와 같은 쿼리라 캐시를 같이 쓴다
   const waitingCount = useEventList({
@@ -30,8 +30,6 @@ function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: Pe
     include_total: true,
     size: 1,
   })
-  const needCheck = useInfiniteEventList({ review_status: ['WAITING'], priority: 'NORMAL', sort })
-  const suspected = useInfiniteEventList({ review_status: ['WAITING'], priority: 'LOW', sort })
 
   const allEmpty =
     needCheck.isSuccess &&
@@ -72,17 +70,15 @@ function PendingEventPanel({ sort, onSortChange, checkedIds, onToggleCheck }: Pe
               list={needCheck}
               title="확인 필요"
               tone="red"
-              checkedIds={checkedIds}
-              onToggleCheck={onToggleCheck}
               scrollRef={scrollRef}
+              {...selection}
             />
             <PendingEventGroup
               list={suspected}
               title="오탐 의심"
               tone="amber"
-              checkedIds={checkedIds}
-              onToggleCheck={onToggleCheck}
               scrollRef={scrollRef}
+              {...selection}
             />
           </div>
         )}

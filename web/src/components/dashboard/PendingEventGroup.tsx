@@ -1,17 +1,25 @@
 import { useMemo, type RefObject } from 'react'
 import type { InfiniteEventList } from '../../hooks/useInfiniteEventList.ts'
 import { computeBundles, toSegments } from '../../lib/eventBundles.ts'
+import type { EventListItem } from '../../types/event.ts'
 import { GROUP_STYLE, type GroupTone } from '../events/groupStyle.ts'
 import LoadMoreSentinel from '../events/LoadMoreSentinel.tsx'
 import BundleBracket from './BundleBracket.tsx'
 import EventCard from './EventCard.tsx'
 
-interface PendingEventGroupProps {
+export interface CardSelectionProps {
+  selectedId: string | null
+  /** 선택한 이벤트의 카메라. 다른 카메라 카드는 체크할 수 없다 */
+  selectedCameraId: string | null
+  checkedIds: ReadonlySet<string>
+  onSelect: (eventId: string) => void
+  onToggleCheck: (eventId: string) => void
+}
+
+interface PendingEventGroupProps extends CardSelectionProps {
   list: InfiniteEventList
   title: string
   tone: GroupTone
-  checkedIds: ReadonlySet<string>
-  onToggleCheck: (eventId: string) => void
   /** 다음 페이지를 부를 기준 스크롤 상자 (오른쪽 패널) */
   scrollRef: RefObject<HTMLDivElement | null>
 }
@@ -23,20 +31,26 @@ function PendingEventGroup({
   list,
   title,
   tone,
-  checkedIds,
-  onToggleCheck,
   scrollRef,
+  selectedId,
+  selectedCameraId,
+  checkedIds,
+  onSelect,
+  onToggleCheck,
 }: PendingEventGroupProps) {
   const bundles = useMemo(() => computeBundles(list.items), [list.items])
 
   if (list.isSuccess && list.items.length === 0) return null
 
   const style = GROUP_STYLE[tone]
-  const renderCard = (item: (typeof list.items)[number], inBundle = false) => (
+  const renderCard = (item: EventListItem, inBundle = false) => (
     <EventCard
       key={item.event_id}
       item={item}
+      selected={item.event_id === selectedId}
       checked={checkedIds.has(item.event_id)}
+      checkDisabled={selectedCameraId != null && item.camera_id !== selectedCameraId}
+      onSelect={onSelect}
       onToggleCheck={onToggleCheck}
       inBundle={inBundle}
     />

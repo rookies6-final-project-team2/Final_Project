@@ -1,11 +1,10 @@
 import { Link } from 'react-router'
 import type { CameraEventCounts } from '../../hooks/useCameraEventCounts.ts'
-import { cameraStatusDisplay } from '../../lib/cameraDisplay.ts'
-import type { StatusDisplay } from '../../lib/eventDisplay.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { Camera } from '../../types/camera.ts'
 import StatusChip from '../StatusChip.tsx'
 import CameraNameChip from './CameraNameChip.tsx'
+import { tileBadge } from './tileBadge.ts'
 
 interface CameraTileProps {
   camera: Camera
@@ -14,20 +13,6 @@ interface CameraTileProps {
 
 /** 영상 위 오버레이 바탕: 반투명 night (기존 토큰에 투명도만 준다) */
 const overlayClass = 'rounded-full border border-line2 bg-night/75 backdrop-blur-sm'
-
-/**
- * 타일 상태 배지 (화면설계서 W-01 #3)
- * 진행 중 이벤트가 있으면 "이벤트 n"(빨강), 판단 대기만 있으면 "판단 대기 n"(amber), 없으면 카메라 상태
- */
-function tileBadge(camera: Camera, counts: CameraEventCounts): StatusDisplay {
-  if (counts.openWaiting != null && counts.openWaiting > 0) {
-    return { label: `이벤트 ${counts.openWaiting}`, tone: 'red' }
-  }
-  if (counts.waiting != null && counts.waiting > 0) {
-    return { label: `판단 대기 ${counts.waiting}`, tone: 'amber' }
-  }
-  return cameraStatusDisplay(camera.status)
-}
 
 // 카메라 타일 (화면설계서 W-01 #2·#3). 타일 전체가 16:9 영상 자리이고,
 // 이름 칩·상태 배지(위)와 마지막 프레임·[ROI 설정](아래)을 영상 네 모서리에 겹쳐 올린다

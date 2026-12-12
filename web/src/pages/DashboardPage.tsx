@@ -1,33 +1,89 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import CameraGrid from '../components/dashboard/CameraGrid.tsx'
+import CameraThumbnailRow from '../components/dashboard/CameraThumbnailRow.tsx'
 import PendingEventPanel from '../components/dashboard/PendingEventPanel.tsx'
+import SelectedEventView from '../components/dashboard/SelectedEventView.tsx'
+import { useCameras } from '../hooks/useCameras.ts'
+import { useDashboardSelection } from '../hooks/useDashboardSelection.ts'
+import { usePendingEvents } from '../hooks/usePendingEvents.ts'
 import type { ListSort } from '../lib/eventListParams.ts'
 
+/** 입력칸·선택 상자에 포커스가 있으면 방향키·Esc를 그 요소에 맡긴다 */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  )
+}
+
 // W-01 대시보드 (화면설계서 W-01). 왼쪽 실시간 영상, 오른쪽 처리할 이벤트
+// 이벤트를 고르면 왼쪽이 선택한 이벤트의 확대 영역으로 바뀌고, 카메라는 아래 썸네일 줄로 내려간다
 // 화면 높이에 맞춘다: 헤더 60px + 본문 위아래 여백 32px(대시보드는 16px씩)을 뺀 높이
 // 1280×720에서도 페이지가 스크롤되지 않게 최소 높이는 560px. 폭은 최소 1280px부터 늘어난다
 function DashboardPage() {
   const [sort, setSort] = useState<ListSort>('desc')
-  // 체크한 이벤트. TODO(#85): 카드 선택, 묶음 기본 체크, 다른 카메라 함께 체크 금지는 선택 상태 작업에서
-  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const pending = usePendingEvents(sort)
+  const selection = useDashboardSelection(pending)
+  const cameras = useCameras()
+  const cameraItems = cameras.data?.items ?? []
 
-  const toggleCheck = (eventId: string) =>
-    setCheckedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(eventId)) next.delete(eventId)
-      else next.add(eventId)
-      return next
-    })
+  const { selected, move, clear } = selection
+
+  // ↑/↓ 이전·다음 이벤트, Esc 선택 해제 (화면설계서 W-01 #11)
+  // 정렬 드롭다운처럼 방향키를 직접 처리한 요소가 있으면(defaultPrevented) 넘긴다
+  // TODO(임시 규칙, #85): Esc로 선택 해제는 문서에 없음
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target)) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        move(e.key === 'ArrowDown' ? 1 : -1)
+      } else if (e.key === 'Escape' && selected != null) {
+        clear()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [move, clear, selected])
+
+  const viewCamera = cameraItems.find((c) => c.camera_id === selection.viewCameraId) ?? null
 
   return (
     <div className="flex h-[calc(100dvh-92px)] min-h-[560px] gap-4">
       <h1 className="sr-only">대시보드</h1>
-      <CameraGrid />
+
+      {selected == null ? (
+        <CameraGrid />
+      ) : (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+          <SelectedEventView
+            event={selected}
+            viewCamera={viewCamera}
+            checkedCount={selection.checkedIds.size}
+            hasPrev={selection.hasPrev}
+            hasNext={selection.hasNext}
+            onMove={move}
+          />
+          <CameraThumbnailRow
+            cameras={cameraItems}
+            activeCameraId={selection.viewCameraId}
+            onSelectCamera={selection.viewCamera}
+          />
+        </div>
+      )}
+
       <PendingEventPanel
+        pending={pending}
         sort={sort}
         onSortChange={setSort}
-        checkedIds={checkedIds}
-        onToggleCheck={toggleCheck}
+        selectedId={selected?.event_id ?? null}
+        selectedCameraId={selected?.camera_id ?? null}
+        checkedIds={selection.checkedIds}
+        onSelect={selection.select}
+        onToggleCheck={selection.toggleCheck}
       />
     </div>
   )
