@@ -35,9 +35,21 @@ services:
       STALL_SEC: ${STALL_SEC:-10}         # 이 시간 동안 프레임이 없으면 해당 카메라만 재연결
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
-      MODEL_PATH: "${MODEL_PATH}"
+      MQTT_ENABLED: ${ENGINE_MQTT_ENABLED:-true}
+      MQTT_HOST: ${ENGINE_MQTT_HOST:-mosquitto}
+      MQTT_PORT: ${ENGINE_MQTT_PORT:-1883}
+      MQTT_CA_PATH: ${ENGINE_MQTT_CA_PATH:-}
+      MQTT_USERNAME_CAM1: ${ENGINE_MQTT_USERNAME_CAM1:-}
+      MQTT_PASSWORD_CAM1: ${ENGINE_MQTT_PASSWORD_CAM1:-}
+      MQTT_USERNAME_CAM2: ${ENGINE_MQTT_USERNAME_CAM2:-}
+      MQTT_PASSWORD_CAM2: ${ENGINE_MQTT_PASSWORD_CAM2:-}
+      EVENT_LOG_PATH: ${EVENT_LOG_PATH:-}
+      ENGINE_VERSION: ${APP_VERSION:-develop}
+      MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v3.pt}   # 컨테이너 안 가중치 경로
     volumes:
-      - "${MODEL_HOST_PATH}:${MODEL_PATH}:ro"
+      - ./infra/certs:/certs:ro
+      # 가중치(.pt)는 이미지에 넣지 않고 읽기 전용으로 마운트 (공유 드라이브에서 받아 둠)
+      - ${MODEL_HOST_PATH:-./engine/app/weight/yolo26s-person-v3.pt}:${MODEL_PATH:-/models/yolo26s-person-v3.pt}:ro
 
   mosquitto:
     image: eclipse-mosquitto:2.1.2-alpine
