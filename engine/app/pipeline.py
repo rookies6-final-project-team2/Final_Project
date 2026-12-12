@@ -30,6 +30,9 @@ except ModuleNotFoundError:  # 컨테이너: app/ 내용이 /app 에 바로 복�
 
 # status 발행 간격(초). 규격서 2.2 · 3.3 "5초마다 + 상태가 바뀔 때"
 STATUS_INTERVAL_SEC = 5
+# tick 시각 오차 허용(초). GLib timeout_add_seconds 는 1초 tick 이 조금씩 앞뒤로 밀려서, 5초 경과를 엄격히 비교하면
+# 4.99초에서 한 tick 늦어져 6초 간격이 된다(12/12 PC 시험). tick 간격(1초)의 절반까지는 지난 것으로 본다
+TICK_TOLERANCE_SEC = 0.5
 # fps · 평균값을 계산하는 구간(초). 규격서 3.3 "최근 5초"
 STATS_WINDOW_SEC = 5
 # 처리 오류 로그 간격(초). rtsp_receiver.py 의 어댑터 오류 로그와 같은 값
@@ -258,7 +261,8 @@ class CameraPipeline:
     def tick(self, state, receiver_error=None):
         """1초마다 호출. 상태가 바뀌었거나 STATUS_INTERVAL_SEC 가 지났으면 status 를 발행하고 돌려준다."""
         now = self._clock()
-        due = self._last_status_at is None or now - self._last_status_at >= STATUS_INTERVAL_SEC
+        due = (self._last_status_at is None
+               or now - self._last_status_at >= STATUS_INTERVAL_SEC - TICK_TOLERANCE_SEC)
         if state == self._last_state and not due:
             return None
         message = self.status_message(state, receiver_error)

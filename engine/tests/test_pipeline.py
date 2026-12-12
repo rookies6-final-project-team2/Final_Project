@@ -282,3 +282,15 @@ def test_worker_survives_adapter_error():
     finally:
         pipe.stop(timeout=2)
     assert not pipe._thread.is_alive()
+
+
+def test_status_not_delayed_by_tick_jitter():
+    """1초 tick 이 조금 일찍 와도(4.9초) 한 tick 늦어져 6초 간격이 되지 않는다."""
+    pipe, _adapter, pub, clock = make()
+    pipe.tick("online")
+    for _ in range(4):
+        clock.now += 0.98
+        assert pipe.tick("online") is None
+    clock.now += 0.98  # 마지막 발행 뒤 4.9초
+    assert pipe.tick("online") is not None
+    assert len(pub.of("status")) == 2
