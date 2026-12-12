@@ -1,8 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { VideoTab } from '../../hooks/useDashboardSelection.ts'
 import { useEventDetail } from '../../hooks/useEventDetail.ts'
+import type { ReviewKind } from '../../hooks/useReviewDecision.ts'
+import type { ReviewTarget } from '../../lib/reviewTargets.ts'
 import type { Camera } from '../../types/camera.ts'
 import type { EventListItem } from '../../types/event.ts'
+import ReviewConfirmDialog from '../review/ReviewConfirmDialog.tsx'
 import DispatchActions from './DispatchActions.tsx'
 import EventVideoArea from './EventVideoArea.tsx'
 import LivePanel from './LivePanel.tsx'
@@ -27,7 +30,8 @@ interface SelectedEventViewProps {
   event: EventListItem
   /** 큰 영상에 보일 카메라 (썸네일로 바꿀 수 있음). C-01에 없으면 null */
   viewCamera: Camera | null
-  checkedCount: number
+  /** 체크한 이벤트(표시 순서). [출동]·[출동 안 함]은 이 이벤트 전체에 적용한다 */
+  checkedEvents: readonly EventListItem[]
   hasPrev: boolean
   hasNext: boolean
   onMove: (delta: 1 | -1) => void
@@ -42,7 +46,7 @@ interface SelectedEventViewProps {
 function SelectedEventView({
   event,
   viewCamera,
-  checkedCount,
+  checkedEvents,
   hasPrev,
   hasNext,
   onMove,
@@ -50,6 +54,9 @@ function SelectedEventView({
   onTabChange,
 }: SelectedEventViewProps) {
   const detailQuery = useEventDetail(event.event_id)
+  // 연 순간의 체크 목록을 함께 저장한다. 처리 후 목록이 바뀌어도 팝업은 이 목록으로 보낸다
+  const [dialog, setDialog] = useState<{ kind: ReviewKind; targets: ReviewTarget[] } | null>(null)
+  const openDialog = (kind: ReviewKind) => setDialog({ kind, targets: [...checkedEvents] })
 
   return (
     <LivePanel
@@ -89,8 +96,20 @@ function SelectedEventView({
             (153px = 구분선 1 + 위 여백 16 + 제목 20 + 12 + ✓ 안내 16 + 12 + 버튼 48 + 12 + 자동 배치 안내 16)
           */}
           <div className="flex h-[40%] min-h-[153px] shrink-0 flex-col border-t border-line pt-6 side-short:h-auto side-short:pt-4">
-            <DispatchActions checkedCount={checkedCount} />
+            <DispatchActions
+              checkedCount={checkedEvents.length}
+              onReject={() => openDialog('reject')}
+              onDispatch={() => openDialog('dispatch')}
+            />
           </div>
+          {/* 모달 <dialog>는 화면 맨 위 층에 그려져 이 자리의 배치에 영향을 주지 않는다 */}
+          {dialog && (
+            <ReviewConfirmDialog
+              kind={dialog.kind}
+              targets={dialog.targets}
+              onClose={() => setDialog(null)}
+            />
+          )}
         </aside>
       </div>
     </LivePanel>

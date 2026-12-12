@@ -1,6 +1,7 @@
 import type { EventListItem, EventType } from '../../types/event.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
 import { mockCameras } from './cameras.ts'
+import { mockEvents } from './events.ts'
 
 // E-02 상세 mock: 목록 mock(fixtures/events.ts) 한 행을 API 설계서 7.2 모양으로 바꾼다
 // 목록과 상세가 같은 원본을 써서 값이 어긋나지 않는다. 목록에 없는 값은 아래 규칙으로 채운다
@@ -144,7 +145,10 @@ export function toEventDetail(item: EventListItem): EventDetail {
         ? {
             dispatch_id: item.dispatch_id,
             status: item.dispatch_status,
-            event_ids: [item.event_id],
+            // 같은 출동에 묶인 이벤트 전부 (D-01로 여러 건을 한 번에 출동한 경우)
+            event_ids: mockEvents
+              .filter((e) => e.dispatch_id === item.dispatch_id)
+              .map((e) => e.event_id),
             assignee: null,
             assigned_at: null,
             sent_at: null,

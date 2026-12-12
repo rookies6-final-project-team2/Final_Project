@@ -30,18 +30,8 @@ function toSearchParams(params: QueryParams): URLSearchParams {
   return search
 }
 
-export async function apiGet<T>(
-  path: string,
-  params: QueryParams = {},
-  signal?: AbortSignal,
-): Promise<T> {
-  const query = toSearchParams(params).toString()
-  const url = `${BASE_URL}${path}${query ? `?${query}` : ''}`
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-
+/** 응답이 실패면 오류 본문(API 설계서 2.3)을 읽어 ApiError로 던지고, 성공이면 JSON 본문을 돌려준다 */
+async function readResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let code = 'UNKNOWN'
     let message = `요청에 실패했습니다. (HTTP ${res.status})`
@@ -56,4 +46,29 @@ export async function apiGet<T>(
   }
 
   return (await res.json()) as T
+}
+
+export async function apiGet<T>(
+  path: string,
+  params: QueryParams = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  const query = toSearchParams(params).toString()
+  const url = `${BASE_URL}${path}${query ? `?${query}` : ''}`
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal,
+  })
+  return readResponse<T>(res)
+}
+
+/** JSON 본문 POST. 네트워크 오류는 fetch의 TypeError가 그대로 올라간다 */
+export async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  return readResponse<T>(res)
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import CameraGrid from '../components/dashboard/CameraGrid.tsx'
 import CameraThumbnailRow from '../components/dashboard/CameraThumbnailRow.tsx'
 import PendingEventPanel from '../components/dashboard/PendingEventPanel.tsx'
@@ -50,6 +50,12 @@ function DashboardPage() {
   }, [move, clear, selected])
 
   const viewCamera = cameraItems.find((c) => c.camera_id === selection.viewCameraId) ?? null
+  // [출동]·[출동 안 함] 대상: 체크한 이벤트를 표시 순서대로
+  const { checkedIds } = selection
+  const checkedEvents = useMemo(
+    () => pending.ordered.filter((e) => checkedIds.has(e.event_id)),
+    [pending.ordered, checkedIds],
+  )
 
   return (
     <div className="flex h-[calc(100dvh-92px)] min-h-[560px] gap-4">
@@ -63,7 +69,7 @@ function DashboardPage() {
           <SelectedEventView
             event={selected}
             viewCamera={viewCamera}
-            checkedCount={selection.checkedIds.size}
+            checkedEvents={checkedEvents}
             hasPrev={selection.hasPrev}
             hasNext={selection.hasNext}
             onMove={move}
