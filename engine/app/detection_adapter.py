@@ -1,3 +1,5 @@
+from time import perf_counter_ns
+import os
 from pathlib import Path
 from ultralytics import YOLO
 import numpy as np
@@ -7,7 +9,6 @@ from ultralytics.utils.checks import check_yaml
 # 카메라 한 대의 프레임을 받아 규칙 모듈에 전달할 FrameInput을 만든다.
 class DetectionAdapter:
     MODEL_ID="yolo26s-person-v3"
-    WEIGHT_PATH = Path(__file__).resolve().parent / "weight" / "yolo26s-person-v3.pt"
     IMGSZ=960
     CONF=0.10
     TRACKER="bytetrack.yaml"
@@ -15,9 +16,13 @@ class DetectionAdapter:
     def __init__(self, camera_id):
         # 카메라별 초기화. v3 모델을 로드하고 ByteTrack 설정을 읽어 연속 프레임에서 사용할 추적기를 준비한다.
         self.camera_id=camera_id
+        self.last_infer_ms=None
         # 어댑터를 만들 때 v3 가중치를 한 번 로드하고, 이후 각 프레임의 추론에서 같은 모델을 쓴다.
-        self.model=YOLO(self.WEIGHT_PATH)
+        model_path=Path(os.environ["MODEL_PATH"])
+        self.model=YOLO(model_path)
         tracker_path=check_yaml(self.TRACKER)
+        # frame_rate 기본값 30을 유지한다. track_buffer=30이면 15fps 입력에서 유실 트랙을
+        # 약 2초간 보관하므로 규칙 모듈의 track_lost_ms(1.5초)보다 길다.
         tracker_config=IterableSimpleNamespace(**YAML.load(tracker_path))
         # 같은 카메라의 다음 프레임에서도 이 추적기를 사용해 이전 위치와 ID를 이어 간다.
         self.tracker=BYTETracker(args=tracker_config)
@@ -61,6 +66,7 @@ class DetectionAdapter:
         return bbox
         
     def _detect_and_track(self,frame):
+        started_ns=perf_counter_ns()
         # 프레임 한 장에서 사람을 검출하고 이전 추적 기록과 연결해 사람별 픽셀 박스, 신뢰도, 추적 ID를 반환한다.
         results=self.model.predict(source=frame,imgsz=self.IMGSZ,conf=self.CONF, verbose=False)
         # 한 프레임을 입력했으므로 results[0].boxes에 이번 프레임에서 탐지한 모든 사람의 박스가 있다.
@@ -79,6 +85,8 @@ class DetectionAdapter:
             track_id=int(track[4])
             # 원래 검출의 ID만 채워서 YOLO가 반환한 좌표와 신뢰도를 보존한다.
             detections[detection_index]["track_id"]=track_id
+            
+        self.last_infer_ms=round((perf_counter_ns()-started_ns)/1_000_000,1)
         return detections
     
     def _build_objects(self, detections, width, height):
