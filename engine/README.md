@@ -5,10 +5,10 @@ AI 엔진: GStreamer RTSP 수신, 프레임별 타임스탬프 추출 → 사람
 ## 현재 상태 (`develop`)
 
 - RTSP 수신 + 프레임별 PTS / NTP 절대시각 추출 + 자동 재연결까지 구현
-- 탐지 어댑터는 `main(on_frame=소비자)` 또는 `CameraReceiver(cam_id, url, on_frame=소비자)`로 연결한다. 소비자는 디코딩한 프레임마다 `ReceivedFrame` 하나를 받는다.
+- 수신 → 탐지(`DetectionAdapter`) → 판정(`RuleEngine`) → MQTT 발행이 연결되어 있다. 컨테이너 기본 실행은 `engine_main.py`(아래 "연동 구조")
+- 수신부는 `main(on_frame=소비자, on_tick=1초 훅)` 또는 `CameraReceiver(cam_id, url, on_frame=소비자)`로 쓴다. 소비자는 디코딩한 프레임마다 `ReceivedFrame` 하나를 받는다.
 - `bgr`는 보관 가능한 원본 크기 `uint8[height,width,3]` 복사본이다. `camera_id`, `width`, `height`, `recv_ts`와 함께 전달한다. 시각은 UTC Unix 밀리초이며, RTCP SR 기준 시각이 있으면 `ts_source="ntp"`, 없으면 `ts_source="recv"`와 `ts=recv_ts`를 사용한다.
-- 소비자는 카메라별 스트리밍 스레드에서 동기 호출된다. 시간이 오래 걸리는 추론은 소비자에서 작업 큐로 넘긴다. `PRINT_EVERY`는 로그 주기에만 적용된다.
-- MQTT 발행 모듈(3.6)과 판정 규칙 모듈(침입)이 있다. 수신 → 탐지 → 판정 → 발행을 프레임 루프에 연결하는 작업은 12/15 엔진 연동에서 한다. 아래 "MQTT 발행" 참고
+- 소비자는 카메라별 스트리밍 스레드에서 동기 호출된다. 시간이 오래 걸리는 추론은 소비자에서 작업 스레드로 넘긴다(엔진은 `pipeline.py`가 그렇게 함). `PRINT_EVERY`는 로그 주기에만 적용된다.
 - 프레임 키는 `(camera_id, engine_run_id, frame_seq)`다. 실행 ID(UUID)는 한 엔진 프로세스의 모든 카메라가 공유한다. 번호는 카메라별로 0부터 시작하고 RTSP 재연결 후에도 이어진다. 엔진 프로세스를 재시작하면 실행 ID가 바뀌고 번호도 0부터 다시 시작한다.
 
 ## 구조
@@ -18,7 +18,10 @@ engine/
 ├─ Dockerfile           # Ubuntu 24.04 + GStreamer 1.24 + Python(gi) + numpy
 ├─ .dockerignore
 ├─ app/
+│  ├─ engine_main.py    # 진입점(Dockerfile CMD): 카메라별 파이프라인 생성, 수신 실행, 정상 종료
+│  ├─ pipeline.py       # 카메라 1대: 최신 프레임 1칸 → 작업 스레드(탐지 → 판정 → 발행), ROI 설정 읽기, status
 │  ├─ rtsp_receiver.py  # 수신 파이프라인, 타임스탬프 추출, 재연결
+│  ├─ detection_adapter.py # 사람 탐지·추적 → FrameInput (MODEL_PATH 가중치)
 │  ├─ rules/            # 판정 규칙 모듈 (docs/interface/rule_module.md)
 │  ├─ mqtt_messages.py  # MQTT 메시지 만들기 (detections · events · status · offline)
 │  ├─ mqtt_publisher.py # MQTT 발행기 (카메라당 연결 1개, LWT, 끊김 시 events 큐)
@@ -28,16 +31,22 @@ engine/
 
 ## 실행 방법
 
-저장소 루트에서:
-```powershell
-docker compose up mediamtx gst-engine
-```
-로그에 `[frame 30] 1280x720 pts_s=... ntp=... delay_ms=...` 가 찍히면 정상. 각 값의 의미는 [`infra/README.md`](../infra/README.md)의 "수신 파이프라인" 참고.
+가중치 파일이 필요하다. `.env`의 `MODEL_HOST_PATH`에 PC의 `.pt` 경로를 적는다(기본 `./engine/app/weight/yolo26s-person-v3.pt`, 커밋 금지). 파일이 없으면 docker가 그 자리에 빈 폴더를 만들어 마운트하고, 엔진은 `[error] 엔진 시작 실패: ... 가중치 파일이 없음` 로그를 남기고 종료 코드 1로 끝난다.
 
-코드를 고친 뒤 확인할 때는 다시 빌드:
-```powershell
-docker compose up --build gst-engine
+저장소 루트에서 (Git Bash):
+```bash
+docker compose up -d mediamtx mosquitto
+docker compose up -d --build gst-engine     # 코드를 고친 뒤에는 --build
+docker compose logs -f gst-engine
 ```
+로그에 `ROI 설정 ...`, `모델 로드 ...`, `[frame 30] 1280x720 pts_s=... ntp=... delay_ms=...`, `[cam1][mqtt] 접속됨`이 찍히면 정상. 각 값의 의미는 [`infra/README.md`](../infra/README.md)의 "수신 파이프라인" 참고.
+
+수신만 확인할 때(모델 없이):
+```bash
+docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
+```
+
+정상 종료는 `docker compose stop gst-engine`. 진행 중 이벤트를 `engine_stop`으로 end한 뒤 status offline을 보내고 끊는다(compose `stop_grace_period: 20s`).
 
 ## 환경변수
 
@@ -46,6 +55,9 @@ docker compose up --build gst-engine
 | `RTSP_URL` | `rtsp://mediamtx:8554/cam1` | 수신할 RTSP 주소. 실제 카메라는 `.env`에서만 교체 (계정 정보 커밋 금지) |
 | `RTSP_LATENCY_MS` | `200` | 지터버퍼 최대 대기(ms) |
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
+| `MODEL_PATH` | compose: `/models/yolo26s-person-v3.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
+| `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시연은 `/config/roi/roi_cam1_demo.json` |
+| `ROI_CONFIG_PATH_CAM2` | (비움) | cam2 ROI 설정 파일. 비우면 cam2는 판정 없이 detections · status만 |
 
 MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
 
@@ -81,28 +93,36 @@ MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
 | `EVENT_LOG_PATH` | `EVENT_LOG_PATH` | (비움) | events 기록 파일(컨테이너 안 경로) |
 | `APP_VERSION` | `ENGINE_VERSION` | `develop` | status의 `engine_version` |
 
-### 엔진 루프에 붙이는 방법 (12/15 연동용)
+### 연동 구조 (`engine_main.py` · `pipeline.py`)
 
+| 스레드 | 하는 일 |
+|---|---|
+| GLib 메인 (1개) | 종료 신호, 재연결 타이머, 1초 watchdog → 정체 검사 + `on_tick`(status) |
+| GStreamer 스트리밍 (카메라당) | appsink 콜백 → `CameraPipeline.submit()`: 최신 프레임 1칸에 넣고 바로 반환 |
+| 작업 (카메라당) | 1칸에서 꺼내 `DetectionAdapter` → `RuleEngine` → detections 1건 + events 발행. 밀린 프레임은 덮어써서 버림 |
+| paho 네트워크 (카메라당) | 접속 · 재접속 · 쌓인 events 발행 |
+
+- 추론을 appsink 콜백 안에서 하지 않는 이유: 콜백이 스트리밍 스레드를 막으면 appsink 큐에는 늘 1개 이하라 `drop=true`가 동작하지 않고, 위쪽(지터버퍼 · TCP)에 패킷이 쌓여 지연이 계속 늘어난다.
+- 카메라마다 모델을 따로 로드한다(카메라별 추적기). 어댑터 · RuleEngine은 그 카메라의 작업 스레드만 쓴다.
+- ROI 설정: 시작 때 1번 읽음. 파일이 없거나 잘못되었거나 `camera_id`가 다르면 `config_source: "none"`으로 판정 없이 detections(`roi_ids` 빈 목록) · status만 발행하고, 잘못된 파일이면 `last_error`에 남김(규격서 3.4). `config/roi` 토픽 수신 · `update_config`는 2차
+- events: start에만 `frame_objects`(그 프레임 objects 전체). `snapshot`은 1차에서 저장하지 않아 항상 null
+- status: 5초마다 + 상태가 바뀔 때(`online` = 이번 연결에서 첫 프레임을 받음, 그 전과 재연결 대기 중은 `reconnecting`). 최근 5초 기준 `fps_in`(수신) · `fps_infer`(처리) · `delay_ms_avg`(ntp 프레임의 recv_ts − ts) · `infer_ms_avg`, `active_events` = `RuleEngine.active_count()`(설정 없으면 0). `last_error`는 RTSP 수신 문제 > 처리 오류 > ROI 설정 오류 중 하나(앞의 둘은 정상으로 돌아오면 지움)
+- 정상 종료: 작업 스레드 정지 → `RuleEngine.close_all(마지막 처리 프레임 ts, "engine_stop")` 결과 발행 → `pub.close()`(offline이 마지막). 카메라끼리는 동시에 닫음
+- CPU 추론: fps가 낮아도 동작하지만, 처리 간격이 `track_lost_ms`(1.5초)를 넘으면 진행 중 이벤트가 track_lost로 끊기고 시작 전 후보도 버려진다. 처리 fps가 2 이상인지 status의 `fps_infer`로 확인한다. 모자라면 cam2를 끄고(`RTSP_URL_CAM2` 비움) cam1만 돌린다
+
+직접 붙일 때(데모 · 도구):
 ```python
-from mqtt_messages import build_detections, build_event, build_status, snapshot_ref
-from mqtt_publisher import MqttPublisher
-
-pub = MqttPublisher("cam1")      # 환경변수에서 설정을 읽음
-pub.start()                      # 브로커가 없어도 바로 돌아옴
-
-# 프레임마다: 규칙 모듈 출력(out = RuleEngine.process(frame_input))으로
-pub.publish_detections(build_detections(camera_id=..., engine_run_id=..., frame_seq=..., ts=..., ts_source=...,
-                                        recv_ts=..., infer_ms=..., width=..., height=..., model=..., objects=out["objects"]))
-for ev in out["events"]:
-    start = ev["state"] == "start"
-    pub.publish_event(build_event(ev, config_source="file", config_version=1,
-                                  snapshot=snapshot_ref("cam1", ev["event_id"], ev["started_at"]) if start else None,
-                                  frame_objects=out["objects"] if start else None))
-# 5초마다: pub.publish_status(build_status(...))
-# 종료: close_all() 결과를 publish_event 로 보낸 뒤 pub.close()
+pub = MqttPublisher("cam1"); pub.start()
+pipe = CameraPipeline("cam1", engine_run_id, DetectionAdapter("cam1"), pub,
+                      load_roi_setup("cam1", path), model=DetectionAdapter.MODEL_ID, engine_version="develop")
+pipe.process(received_frame)        # 동기 처리 (또는 pipe.start() 후 pipe.submit(frame))
+pipe.tick("online")                 # 1초마다
+pipe.stop(); pipe.close()           # engine_stop end → offline
 ```
 
-컨테이너는 `app/` 내용이 `/app`에 바로 복사되므로 `from mqtt_publisher import …`, 테스트·호스트 실행은 `from app.mqtt_publisher import …`로 import한다(두 모듈 안에서는 둘 다 시도함).
+### 끊김 순간의 발행 (paho 동작)
+
+paho는 QoS 1 메시지를 먼저 내부 큐에 넣고, 소켓이 없으면 `MQTT_ERR_NO_CONN`을 돌려준 뒤 재접속 때(우리 `on_connect` 다음) 스스로 다시 보낸다(paho-mqtt 1.6.1 · 2.1 `Client.publish`). 그래서 발행기는 NO_CONN을 보낸 것으로 보고 자기 큐에서 뺀다(같은 events가 두 번 나가지 않게). paho가 받지 않은 경우(`MQTT_ERR_QUEUE_SIZE`)만 자기 큐에 남긴다. 끊긴 걸 아직 모르는 짧은 순간에 paho로 넘어간 events는 재접속 때 발행기 큐의 events보다 늦게 나갈 수 있다. backend는 seq로 거르므로 update · end는 영향이 없고, start가 늦으면 snapshot · frame_objects만 빠질 수 있다(규격서 4.3에서 허용한 경우와 같음).
 
 ### 확인 방법
 
