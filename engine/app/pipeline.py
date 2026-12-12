@@ -1,0 +1,292 @@
+"""
+카메라 1대의 처리 파이프라인 (엔진 연동, WBS 3.11 · 3.12 · 3.30)
+
+수신 프레임(ReceivedFrame) → 탐지 어댑터(FrameInput) → 판정 규칙(FrameOutput) → MQTT 발행
+기준: docs/interface/rule_module.md 1장, MQTT 메시지 규격서 v0.9 보완 2.2 · 3.1~3.4 · 4.2
+
+스레드 (engine/README.md "연동 구조")
+- 수신 콜백(GStreamer 스트리밍 스레드)은 submit()으로 최신 프레임 1칸에 넣고 바로 돌아간다.
+  콜백 안에서 추론하면 스트리밍 스레드가 막혀 appsink drop=true 가 동작하지 않고 위쪽에 패킷이 쌓여 지연이 늘어난다.
+- 카메라별 작업 스레드가 1칸에서 꺼내 추론 · 판정 · 발행한다. 밀린 프레임은 덮어써서 버린다(항상 최신 프레임 처리).
+- 어댑터 · RuleEngine 은 작업 스레드만 쓴다(정상 종료 때는 작업 스레드를 멈춘 뒤 메인 스레드가 close_all).
+- status 는 GLib 메인 루프의 1초 tick 에서 만든다(프레임이 안 와도 발행되도록).
+- self._lock 은 1칸 프레임 · 통계 · last_error 만 보호한다. 잡은 채로 발행기 · 어댑터 · RuleEngine 을 부르지 않는다.
+
+이 모듈은 ultralytics · GStreamer 를 import 하지 않는다(어댑터는 밖에서 만들어 넣음) → 모델 없이 단위 테스트 가능.
+"""
+import json
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+try:
+    from app.mqtt_messages import build_detections, build_event, build_status
+    from app.rules import RuleEngine
+except ModuleNotFoundError:  # 컨테이너: app/ 내용이 /app 에 바로 복사됨
+    from mqtt_messages import build_detections, build_event, build_status
+    from rules import RuleEngine
+
+# status 발행 간격(초). 규격서 2.2 · 3.3 "5초마다 + 상태가 바뀔 때"
+STATUS_INTERVAL_SEC = 5
+# fps · 평균값을 계산하는 구간(초). 규격서 3.3 "최근 5초"
+STATS_WINDOW_SEC = 5
+# 처리 오류 로그 간격(초). rtsp_receiver.py 의 어댑터 오류 로그와 같은 값
+ERROR_LOG_INTERVAL_SEC = 5.0
+
+
+def log(cam_id, msg):
+    print(f"[{cam_id}][engine] {msg}", flush=True)
+
+
+def roi_config_path(camera_id, env=None):
+    """카메라의 ROI 설정 파일 경로. cam1 은 ROI_CONFIG_PATH(규격서 3.4), 그 밖은 ROI_CONFIG_PATH_{CAMERA_ID}.
+
+    RTSP_URL / RTSP_URL_CAM2 와 같은 규칙. 비어 있으면 None(설정 없음).
+    """
+    env = os.environ if env is None else env
+    name = "ROI_CONFIG_PATH" if camera_id == "cam1" else f"ROI_CONFIG_PATH_{camera_id.upper().replace('-', '_')}"
+    return (env.get(name) or "").strip() or None
+
+
+@dataclass(frozen=True)
+class RoiSetup:
+    """ROI 설정을 읽은 결과. 설정이 없거나 잘못되면 rule_engine=None, config_source="none"(판정 안 함)."""
+
+    rule_engine: object
+    config_source: str
+    config_version: int
+    error: str = None
+
+
+def load_roi_setup(camera_id, path):
+    """로컬 ROI 설정 파일을 읽어 RuleEngine 을 만든다(규격서 3.4: 엔진 시작 시 1회).
+
+    파일이 없으면(경로 미지정) none. 읽을 수 없거나 형식이 잘못되었거나 camera_id 가 다르면
+    무시하고 none + error(status.last_error 에 남김, 규격서 3.4).
+    """
+    if not path:
+        return RoiSetup(None, "none", None)
+    try:
+        with open(path, encoding="utf-8") as f:
+            config = json.load(f)
+        if not isinstance(config, dict):
+            raise ValueError("JSON 객체가 아님")
+        if config.get("camera_id") != camera_id:
+            raise ValueError(f"camera_id 가 다름({config.get('camera_id')!r})")
+        version = config.get("config_version")
+        if isinstance(version, bool) or not isinstance(version, int):
+            raise ValueError(f"config_version 이 정수가 아님({version!r})")
+        rule_engine = RuleEngine(camera_id, config)
+    except Exception as exc:  # 파일 없음 · JSON 오류 · 필수 키 없음 모두 같은 처리
+        return RoiSetup(None, "none", None, f"roi config invalid: {path}: {type(exc).__name__}: {exc}")
+    return RoiSetup(rule_engine, "file", version)
+
+
+class _Window:
+    """최근 STATS_WINDOW_SEC 초 동안의 (시각, 값) 목록. 호출하는 쪽이 잠금을 잡는다."""
+
+    def __init__(self, seconds=STATS_WINDOW_SEC):
+        self.seconds = seconds
+        self._items = deque()
+
+    def add(self, now, value=None):
+        self._items.append((now, value))
+
+    def values(self, now):
+        while self._items and now - self._items[0][0] > self.seconds:
+            self._items.popleft()
+        return [value for _t, value in self._items]
+
+
+def _avg(values):
+    values = [v for v in values if v is not None]
+    return sum(values) / len(values) if values else None
+
+
+class CameraPipeline:
+    """카메라 1대의 어댑터 · RuleEngine · 발행기를 묶어 프레임마다 처리하고 status 를 만든다."""
+
+    def __init__(self, camera_id, engine_run_id, adapter, publisher, roi_setup, model, engine_version,
+                 clock=time.monotonic, wall_ms=None):
+        self.camera_id = camera_id
+        self.engine_run_id = str(engine_run_id)
+        self.adapter = adapter
+        self.publisher = publisher
+        self.rule_engine = roi_setup.rule_engine
+        self.config_source = roi_setup.config_source
+        self.config_version = roi_setup.config_version
+        self.roi_error = roi_setup.error  # 설정이 none 인 동안 계속 유지
+        self.model = model
+        self.engine_version = engine_version
+        self._clock = clock
+        self._wall_ms = wall_ms or (lambda: round(time.time() * 1000))
+
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._pending = None  # 최신 프레임 1칸
+        self._stopping = False
+        self._thread = None
+
+        # 통계 (self._lock)
+        self._received = _Window()  # 수신(콜백) 시각
+        self._processed = _Window()  # 처리 시각, (infer_ms, delay_ms 또는 None)
+        self._last_frame_ts = None  # 마지막으로 받은 프레임 ts (status.last_frame_ts)
+        self._active_events = 0
+        self._process_error = None  # 처리 오류. 다음 프레임을 정상 처리하면 지움
+
+        # 작업 스레드만 씀 (정상 종료 때는 작업 스레드를 멈춘 뒤 읽음)
+        self.last_processed_ts = None
+        self.last_processed_ts_source = None
+        self._next_error_log = 0.0
+        self._suppressed_errors = 0
+
+        # status (GLib 메인 스레드만 씀)
+        self._last_state = None
+        self._last_status_at = None
+
+    # ---------- 수신 콜백 (스트리밍 스레드) ----------
+    def submit(self, frame):
+        """최신 프레임 1칸에 넣는다. 작업 스레드가 아직 꺼내지 않은 프레임은 버린다(덮어씀)."""
+        now = self._clock()
+        with self._cond:
+            self._pending = frame
+            self._received.add(now)
+            self._last_frame_ts = frame.ts
+            self._cond.notify()
+
+    # ---------- 작업 스레드 ----------
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name=f"pipeline-{self.camera_id}", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout=None):
+        """작업 스레드를 멈춘다. 처리 중인 프레임은 끝까지 처리하고, 1칸에 남은 프레임은 버린다."""
+        with self._cond:
+            self._stopping = True
+            self._pending = None
+            self._cond.notify()
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _run(self):
+        while True:
+            with self._cond:
+                while self._pending is None and not self._stopping:
+                    self._cond.wait()
+                if self._stopping:
+                    return
+                frame, self._pending = self._pending, None
+            try:
+                self.process(frame)
+            except Exception as exc:  # 한 프레임 오류로 작업 스레드가 죽지 않게 함
+                self._on_process_error(frame, exc)
+
+    def _on_process_error(self, frame, exc):
+        with self._lock:
+            self._process_error = f"process error: {type(exc).__name__}: {exc}"
+        now = self._clock()
+        if now >= self._next_error_log:
+            log(self.camera_id, f"[error] seq={frame.frame_seq} {type(exc).__name__}: {exc} "
+                                f"suppressed={self._suppressed_errors}")
+            self._suppressed_errors = 0
+            self._next_error_log = now + ERROR_LOG_INTERVAL_SEC
+        else:
+            self._suppressed_errors += 1
+
+    def process(self, frame):
+        """프레임 1개: 탐지 → 판정 → detections 1건 + events 0건 이상 발행. FrameOutput 을 돌려준다."""
+        frame_input = self.adapter.process_frame(frame.bgr, frame.frame_seq, frame.ts, frame.ts_source)
+        infer_ms = self.adapter.last_infer_ms
+        if self.rule_engine is not None:
+            out = self.rule_engine.process(frame_input)
+            active = self.rule_engine.active_count()
+        else:
+            # 설정 없음(none): 판정 없이 detections 만 (규격서 3.4). roi_ids 는 빈 목록
+            out = {"objects": [dict(o, roi_ids=[]) for o in frame_input["objects"]], "events": []}
+            active = 0
+
+        self.publisher.publish_detections(build_detections(
+            camera_id=self.camera_id, engine_run_id=self.engine_run_id, frame_seq=frame.frame_seq,
+            ts=frame.ts, ts_source=frame.ts_source, recv_ts=frame.recv_ts, infer_ms=infer_ms,
+            width=frame_input["width"], height=frame_input["height"], model=self.model, objects=out["objects"],
+        ))
+        for event in out["events"]:
+            self._publish_event(event, out["objects"])
+
+        self.last_processed_ts = frame.ts
+        self.last_processed_ts_source = frame.ts_source
+        delay_ms = frame.recv_ts - frame.ts if frame.ts_source == "ntp" else None
+        now = self._clock()
+        with self._lock:
+            self._processed.add(now, (infer_ms, delay_ms))
+            self._active_events = active
+            self._process_error = None
+        return out
+
+    def _publish_event(self, event, objects):
+        is_start = event["state"] == "start"
+        # snapshot 은 1차에서 저장하지 않으므로 항상 null (규격서 3.2: SNAPSHOT_DIR 이 없으면 null, 12/12 결정)
+        self.publisher.publish_event(build_event(
+            event, config_source=self.config_source, config_version=self.config_version,
+            snapshot=None, frame_objects=objects if is_start else None,
+        ))
+
+    # ---------- status (GLib 메인 스레드) ----------
+    def status_message(self, state, receiver_error=None):
+        """cctv/{camera_id}/status (규격서 3.3). 최근 STATS_WINDOW_SEC 초 기준."""
+        now = self._clock()
+        with self._lock:
+            received = self._received.values(now)
+            processed = self._processed.values(now)
+            last_frame_ts = self._last_frame_ts
+            active = self._active_events
+            process_error = self._process_error
+        return build_status(
+            camera_id=self.camera_id, state=state, ts=self._wall_ms(), last_frame_ts=last_frame_ts,
+            fps_in=len(received) / STATS_WINDOW_SEC,
+            fps_infer=len(processed) / STATS_WINDOW_SEC,
+            delay_ms_avg=_avg([d for _i, d in processed]),
+            infer_ms_avg=_avg([i for i, _d in processed]),
+            active_events=active, config_source=self.config_source, config_version=self.config_version,
+            engine_version=self.engine_version, model=self.model,
+            # 지금 수신 문제 > 처리 오류 > ROI 설정 오류 순으로 하나
+            last_error=receiver_error or process_error or self.roi_error,
+        )
+
+    def tick(self, state, receiver_error=None):
+        """1초마다 호출. 상태가 바뀌었거나 STATUS_INTERVAL_SEC 가 지났으면 status 를 발행하고 돌려준다."""
+        now = self._clock()
+        due = self._last_status_at is None or now - self._last_status_at >= STATUS_INTERVAL_SEC
+        if state == self._last_state and not due:
+            return None
+        message = self.status_message(state, receiver_error)
+        self.publisher.publish_status(message)
+        self._last_state = state
+        self._last_status_at = now
+        return message
+
+    # ---------- 정상 종료 (메인 스레드, stop() 뒤) ----------
+    def close_events(self):
+        """진행 중 이벤트를 engine_stop 으로 end 해서 발행한다(규격서 4.2 ①). 발행한 이벤트 목록을 돌려준다.
+
+        ts · ts_source = 이 카메라에서 마지막으로 처리한 프레임 값(12/12 결정). 처리한 프레임이 없으면 진행 중 이벤트도 없음.
+        """
+        if self.rule_engine is None or self.last_processed_ts is None:
+            return []
+        events = self.rule_engine.close_all(
+            self.last_processed_ts, reason="engine_stop", ts_source=self.last_processed_ts_source
+        )
+        for event in events:
+            self._publish_event(event, None)
+        with self._lock:
+            self._active_events = self.rule_engine.active_count()
+        return events
+
+    def close(self):
+        """정상 종료: engine_stop end 발행 → offline 발행 후 접속 종료(pub.close). offline 이 마지막."""
+        events = self.close_events()
+        if events:
+            log(self.camera_id, f"진행 중 이벤트 {len(events)}건을 engine_stop 으로 닫음")
+        self.publisher.close()
