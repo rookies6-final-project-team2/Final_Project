@@ -22,7 +22,8 @@ const overlayClass = 'rounded-full border border-line2 bg-night/75 backdrop-blur
 // bbox·ROI 점선도 #85 범위 밖
 function LiveVideo({ camera, fallbackName, fallbackCameraId }: LiveVideoProps) {
   return (
-    <div className="flex size-full items-center justify-center [container-type:size]">
+    // 위쪽 정렬: 영상 윗변을 오른쪽 열 "VLM 판정" 제목과 맞추고, 남는 세로 공간은 아래로 둔다
+    <div className="flex size-full items-start justify-center [container-type:size]">
       <div
         style={videoStyle}
         className="relative aspect-video overflow-hidden rounded-lg border border-line2 bg-night"

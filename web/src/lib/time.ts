@@ -52,6 +52,19 @@ export function formatKstTime(ms: number | null | undefined): string {
   return full === '—' ? full : full.slice(6)
 }
 
+/**
+ * 체류 시간 표기. 60초 미만 "16.4초", 1시간 미만 "1분 5초", 그 이상 "2시간 3분"
+ * TODO(임시 규칙, #85): 표기 형식은 문서에 없다. 팀 확인 후 확정
+ */
+export function formatDwell(ms: number): string {
+  const safe = Math.max(0, ms)
+  if (safe < 60_000) return `${(Math.floor(safe / 100) / 10).toFixed(1)}초`
+  const totalSec = Math.floor(safe / 1000)
+  if (safe < 3_600_000) return `${Math.floor(totalSec / 60)}분 ${totalSec % 60}초`
+  const totalMin = Math.floor(totalSec / 60)
+  return `${Math.floor(totalMin / 60)}시간 ${totalMin % 60}분`
+}
+
 /** epoch ms → "MM-DD HH:mm:ss" (KST). 값이 없으면 "—" */
 export function formatKst(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return '—'

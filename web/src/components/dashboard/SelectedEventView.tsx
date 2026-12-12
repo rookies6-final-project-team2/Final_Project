@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import { useEventDetail } from '../../hooks/useEventDetail.ts'
 import type { Camera } from '../../types/camera.ts'
 import type { EventListItem } from '../../types/event.ts'
 import DispatchActions from './DispatchActions.tsx'
 import LivePanel from './LivePanel.tsx'
 import LiveVideo from './LiveVideo.tsx'
 import SelectedEventHeader from './SelectedEventHeader.tsx'
+import VlmVerdictPanel from './VlmVerdictPanel.tsx'
 
 interface SelectedEventViewProps {
   event: EventListItem
@@ -14,12 +15,11 @@ interface SelectedEventViewProps {
   hasPrev: boolean
   hasNext: boolean
   onMove: (delta: 1 | -1) => void
-  /** 오른쪽 열 위쪽의 VLM 판정 영역 */
-  verdict?: ReactNode
 }
 
 // 이벤트 선택 상태의 영상 패널 (화면설계서 W-01 #10~#16, Figma 디자인 v0.3)
-// 머리줄에 선택한 이벤트 정보 줄, 본문은 큰 영상(왼쪽)과 VLM 판정·출동 여부(오른쪽 열)
+// 머리줄에 선택한 이벤트 정보 줄, 본문은 큰 영상(왼쪽)과 오른쪽 열(VLM 판정 → 출동 여부)
+// 큰 영상은 남은 높이에 맞춰 16:9를 지키며 줄어든다. 오른쪽 열이 넘치면 열만 세로로 스크롤한다
 function SelectedEventView({
   event,
   viewCamera,
@@ -27,12 +27,21 @@ function SelectedEventView({
   hasPrev,
   hasNext,
   onMove,
-  verdict,
 }: SelectedEventViewProps) {
+  const detailQuery = useEventDetail(event.event_id)
+
   return (
     <LivePanel
       label="선택한 이벤트"
-      header={<SelectedEventHeader event={event} hasPrev={hasPrev} hasNext={hasNext} onMove={onMove} />}
+      header={
+        <SelectedEventHeader
+          event={event}
+          detail={detailQuery.data}
+          hasPrev={hasPrev}
+          hasNext={hasNext}
+          onMove={onMove}
+        />
+      }
     >
       <div className="flex size-full gap-3">
         <div className="min-w-0 flex-1">
@@ -43,8 +52,8 @@ function SelectedEventView({
           />
         </div>
 
-        <aside className="flex w-[clamp(260px,20vw,340px)] shrink-0 flex-col gap-4 border-l border-line pl-3">
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">{verdict}</div>
+        <aside className="scroll-thin flex w-[clamp(260px,20vw,340px)] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line pl-3">
+          <VlmVerdictPanel query={detailQuery} />
           <div className="border-t border-line pt-4">
             <DispatchActions checkedCount={checkedCount} />
           </div>
