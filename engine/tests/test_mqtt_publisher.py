@@ -10,6 +10,7 @@ import pytest
 from app.mqtt_publisher import MqttPublisher, MqttSettings
 
 MQTT_ERR_NO_CONN = 4  # paho.mqtt.client.MQTT_ERR_NO_CONN
+MQTT_ERR_QUEUE_SIZE = 15  # paho.mqtt.client.MQTT_ERR_QUEUE_SIZE
 
 
 class FakeInfo:
@@ -32,7 +33,9 @@ class FakeClient:
         self.tls = None
         self.started = False
         self.disconnected = False
-        self.fail_publish = False
+        self.fail_publish = False  # 끊긴 걸 아직 모르는 순간: paho 는 QoS 1 이상을 내부 큐에 넣고 NO_CONN 을 돌려줌
+        self.queue_full = False  # paho 내부 큐가 가득 참: 넣지 않고 QUEUE_SIZE
+        self.paho_pending = []  # NO_CONN 으로 paho 내부 큐에 남은 메시지 (재접속 때 on_connect 다음에 다시 보냄)
         self.on_connect = None
         self.on_disconnect = None
 
@@ -65,7 +68,11 @@ class FakeClient:
         self.disconnected = True
 
     def publish(self, topic, payload, qos=0, retain=False):
+        if self.queue_full:
+            return FakeInfo(MQTT_ERR_QUEUE_SIZE)
         if self.fail_publish:
+            if qos > 0:
+                self.paho_pending.append((topic, json.loads(payload), qos, retain))
             return FakeInfo(MQTT_ERR_NO_CONN)
         self.published.append((topic, json.loads(payload), qos, retain))
         info = FakeInfo(0)
@@ -75,6 +82,9 @@ class FakeClient:
     # 테스트용: 브로커 쪽 사건
     def connect(self, rc=0):
         self.on_connect(self, None, {}, rc)
+        if rc == 0:  # paho _handle_connack: on_connect 다음에 내부 큐의 메시지를 다시 보냄
+            self.published.extend(self.paho_pending)
+            self.paho_pending = []
 
     def drop(self):
         self.on_disconnect(self, None, 1)
@@ -188,16 +198,32 @@ def test_events_sent_immediately_when_connected_and_requeued_after_drop():
     assert [p[1]["seq"] for p in c.published] == [0, 1, 2]
 
 
-def test_failed_publish_keeps_event_in_queue():
+def test_no_conn_publish_is_not_sent_twice():
+    """NO_CONN 이면 paho 가 이미 큐에 넣었으므로 우리 큐에서 빼야 재접속 후 한 번만 나간다(중복 발행 수정)."""
     pub, c = make()
     c.connect()
     c.fail_publish = True  # 끊긴 걸 아직 모르는 순간
     pub.publish_event(ev(0))
-    assert pub.queued_events == 1
+    assert pub.queued_events == 0
     c.fail_publish = False
+    c.drop()
+    pub.publish_event(ev(1))  # 끊긴 동안: 우리 큐에만
+    c.connect()
+    assert sorted(p[1]["seq"] for p in c.published) == [0, 1]
+
+
+def test_queue_size_failure_keeps_event_in_queue():
+    """paho 내부 큐가 가득 차 받지 않은 메시지는 우리 큐에 남겨 두고 재접속 때 한 번 보낸다."""
+    pub, c = make()
+    c.connect()
+    c.queue_full = True
+    pub.publish_event(ev(0))
+    assert pub.queued_events == 1
+    c.queue_full = False
     c.drop()
     c.connect()
     assert [p[1]["seq"] for p in c.published] == [0]
+    assert pub.queued_events == 0
 
 
 def test_status_latest_only_sent_on_reconnect():

@@ -52,4 +52,6 @@ ENV RTSP_URL=rtsp://mediamtx:8554/cam1 \
     RTSP_LATENCY_MS=200 \
     PRINT_EVERY=30
 
-CMD ["python3", "/app/rtsp_receiver.py"]
+# 기본: 엔진 전체(수신 → 탐지 → 판정 → 발행). 가중치(MODEL_PATH)가 없으면 오류 로그 후 종료 코드 1
+# 수신만 확인: docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
+CMD ["python3", "/app/engine_main.py"]

@@ -79,3 +79,24 @@ def server_bind() -> tuple[str, int]:
     """
     host = os.environ.get("BACKEND_HOST") or "127.0.0.1"
     return host, _int_env("BACKEND_PORT", 8000)
+
+
+def webrtc_base_url() -> str | None:
+    """C-01 webrtc_url의 기준 주소 (WEBRTC_BASE_URL). 끝의 /는 뗀다. 없으면 None(webrtc_url null).
+
+    webrtc_url = {WEBRTC_BASE_URL}/{stream_path}/whep (API 설계서 5장 예시 https://{host}/webrtc/cam2/whep).
+    로컬 MediaMTX는 http://localhost:8889, AWS는 https://{host}/webrtc. 주소는 코드에 고정하지 않는다.
+    """
+    value = (os.environ.get("WEBRTC_BASE_URL") or "").strip().rstrip("/")
+    return value or None
+
+
+def live_detections_interval_ms() -> int:
+    """S-02 전송 주기 (LIVE_DETECTIONS_INTERVAL_MS, 기본 200 = 초당 5회).
+
+    API 설계서 4.1의 초기값이고 WBS 5.5·5.7 실측으로 바꾼다.
+    """
+    value = _int_env("LIVE_DETECTIONS_INTERVAL_MS", 200)
+    if value <= 0:
+        raise RuntimeError("LIVE_DETECTIONS_INTERVAL_MS는 1 이상이어야 합니다.")
+    return value

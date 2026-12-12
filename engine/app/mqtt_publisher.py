@@ -38,6 +38,7 @@ EVENT_QUEUE_MAX = 1000
 CLOSE_TIMEOUT_SEC = 5.0
 
 MQTT_ERR_SUCCESS = 0  # paho.mqtt.client.MQTT_ERR_SUCCESS 와 같은 값 (테스트에서 paho 없이 쓰려고 따로 둠)
+MQTT_ERR_NO_CONN = 4  # paho.mqtt.client.MQTT_ERR_NO_CONN (1.6.1 · 2.x 같은 값)
 
 
 def log(cam_id, msg):
@@ -201,10 +202,16 @@ class MqttPublisher:
 
     # ---------- 내부 ----------
     def _flush_events(self):
-        """self._lock 을 잡은 상태에서 호출. 앞에서부터 보내고, 실패하면 남겨 두고 멈춘다."""
+        """self._lock 을 잡은 상태에서 호출. 앞에서부터 보내고, paho 가 받지 않은 것만 남겨 두고 멈춘다.
+
+        NO_CONN(끊긴 걸 아직 모르는 순간)은 보낸 것으로 본다. paho 는 QoS 1 메시지를 먼저 내부 큐(_out_messages)에
+        넣고 나서 소켓이 없으면 NO_CONN 을 돌려주며, 재접속 때(on_connect 다음) 그 메시지를 스스로 다시 보낸다
+        (paho-mqtt 1.6.1 · 2.1 Client.publish). 여기서 다시 보내면 같은 (event_id, seq)가 두 번 나간다.
+        QUEUE_SIZE 등 그 밖의 실패는 paho 가 큐에 넣지 않은 것이라 남겨 두고 재접속 때 보낸다.
+        """
         while self._events:
             info = self._client.publish(topic(self.camera_id, "events"), to_payload(self._events[0]), qos=1)
-            if info.rc != MQTT_ERR_SUCCESS:
+            if info.rc not in (MQTT_ERR_SUCCESS, MQTT_ERR_NO_CONN):
                 break
             self._events.popleft()
 

@@ -100,6 +100,12 @@ class CameraReceiver:
         self.started_mono = 0.0       # 이번 연결 시작 시각
         self.last_frame_mono = 0.0    # 마지막 프레임 수신 시각 (스트리밍 스레드에서 갱신)
         self.got_first_frame = False
+        self.last_error = None        # 최근 수신 오류 (status.last_error). 첫 프레임을 받으면 지움
+
+    @property
+    def is_receiving(self):
+        """이번 연결에서 첫 프레임을 받았고 아직 끊기지 않았으면 True (status online). 메인 루프에서 읽음."""
+        return self.pipeline is not None and self.reconnect_id is None and self.got_first_frame
 
     # ---------- 파이프라인 구성 ----------
     def _build(self):
@@ -178,6 +184,7 @@ class CameraReceiver:
         if not self.got_first_frame:
             self.got_first_frame = True
             self.attempt = 0
+            self.last_error = None
             log(self.cam_id, f"[info] 첫 프레임 수신 {w}x{h} (누적 {self.frame_count})")
 
         if self.frame_count % PRINT_EVERY == 0:
@@ -226,6 +233,7 @@ class CameraReceiver:
             self.pipeline = self._build()
         except Exception as e:
             log(self.cam_id, f"[error] 파이프라인 생성 실패: {e}")
+            self.last_error = f"RTSP pipeline build failed: {e}"
             self._schedule_reconnect()
             return False
         bus = self.pipeline.get_bus()
@@ -252,6 +260,7 @@ class CameraReceiver:
 
     def restart(self, reason):
         log(self.cam_id, f"[warn] 수신 중단: {reason}")
+        self.last_error = f"RTSP 수신 중단: {reason}"
         self._teardown()
         self._schedule_reconnect()
 
@@ -261,7 +270,7 @@ class CameraReceiver:
         if t == Gst.MessageType.ERROR:
             err, dbg = msg.parse_error()
             log(self.cam_id, f"[error] {err.message} | {dbg}")
-            self.restart("에러")
+            self.restart(f"에러 {err.message}")
             return False  # 이 버스 감시 종료 (_teardown 에서 이미 제거)
         if t == Gst.MessageType.EOS:
             self.restart("EOS 수신")
@@ -298,8 +307,15 @@ def camera_sources():
     return cams
 
 
-def main(on_frame: Callable[[ReceivedFrame], None] | None = None):
-    """GStreamer 초기화 후 카메라별 파이프라인을 공용 메인 루프에서 실행."""
+def main(
+    on_frame: Callable[[ReceivedFrame], None] | None = None,
+    on_tick: Callable[[list, float], None] | None = None,
+):
+    """GStreamer 초기화 후 카메라별 파이프라인을 공용 메인 루프에서 실행.
+
+    on_tick(receivers, now)은 메인 루프의 1초 타이머에서 불린다(엔진의 status 발행). 프레임이 오지 않아도 불린다.
+    종료 신호를 받으면 루프를 끝내고 수신 파이프라인을 모두 정리한 뒤 돌아온다(그 뒤 정리는 호출한 쪽이 함).
+    """
     global NTP_CAPS
     Gst.init(None)
     NTP_CAPS = Gst.Caps.from_string("timestamp/x-ntp")
@@ -314,6 +330,11 @@ def main(on_frame: Callable[[ReceivedFrame], None] | None = None):
         now = time.monotonic()
         for r in receivers:
             r.check_stall(now)
+        if on_tick is not None:
+            try:
+                on_tick(receivers, now)
+            except Exception as exc:  # 타이머가 멈추지 않게 함
+                print(f"[error] on_tick {type(exc).__name__}: {exc}", flush=True)
         return True
 
     def on_signal():

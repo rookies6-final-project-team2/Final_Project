@@ -389,9 +389,8 @@ def test_two_tracks_start_independently_in_track_order():
     assert [e["track_id"] for e in events] == [7, 8]
 
 
-def test_update_config_and_close_all_are_not_implemented():
+def test_update_config_is_not_implemented():
+    # close_all은 엔진 연동에서 구현됨(tests/test_close_all.py). update_config는 2차(config/roi 수신)
     engine = make_engine()
     with pytest.raises(NotImplementedError):
         engine.update_config(ROI_CONFIG, T0)
-    with pytest.raises(NotImplementedError):
-        engine.close_all(T0)

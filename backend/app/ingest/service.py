@@ -5,7 +5,9 @@
 - 토픽과 payload의 camera_id가 다르거나, 등록되지 않은 camera_id면 경고 로그 후 버린다.
 - events·status는 DB 연결이 끊겨 있으면 다시 연결될 때까지 재시도한다(DB 재부팅·아침 기동).
 - detections는 버퍼에 모아 주기적으로 한 번에 저장한다. 실패한 묶음은 버린다(QoS 0, 다음 프레임이 바로 옴).
-- 저장 직후 훅(event_hooks·status_hooks)을 부른다. 3.15 SSE가 여기에 붙는다.
+- 저장 트랜잭션이 커밋된 뒤 훅(event_hooks·status_hooks)을 부른다. 3.15 SSE(S-01)가 여기에 붙는다.
+  훅이 받은 값으로 API를 조회하면 이미 저장된 값이 보인다.
+- detections는 DB 버퍼와 따로 detection_hooks(동기 함수)를 부른다. 3.15 S-02 실시간 검출이 붙는다.
 """
 
 import asyncio
@@ -44,7 +46,7 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class CameraStatusSaved:
-    """status 저장 직후 훅(3.15 SSE camera.status)에 넘기는 값."""
+    """status 저장(커밋) 직후 훅(3.15 SSE camera.status)에 넘기는 값."""
 
     camera_id: str
     engine_status: dict
@@ -52,6 +54,8 @@ class CameraStatusSaved:
 
 EventHook = Callable[[EventSaved], Awaitable[None]]
 StatusHook = Callable[[CameraStatusSaved], Awaitable[None]]
+# 받은 즉시 부르는 동기 함수. DB 저장과 별개이고 저장 경로를 막지 않게 await하지 않는다.
+DetectionHook = Callable[[DetectionsMessage], None]
 
 
 def is_connection_error(e: BaseException) -> bool:
@@ -91,6 +95,7 @@ class Ingestor:
 
         self.event_hooks: list[EventHook] = []
         self.status_hooks: list[StatusHook] = []
+        self.detection_hooks: list[DetectionHook] = []
 
     # ---------- DB ----------
 
@@ -168,18 +173,19 @@ class Ingestor:
     async def _save_event(self, msg: EventMessage, notify: bool) -> str:
         now = now_ms()
 
-        async def fn(conn: AsyncConnection) -> SaveResult:
+        async def fn(conn: AsyncConnection) -> tuple[SaveResult, EventSaved | None]:
             return await upsert_event(conn, msg, now)
 
         try:
-            result = await self._with_retry("events", fn)
+            # _with_retry가 끝나면 트랜잭션은 커밋된 상태다. 훅은 그 뒤에 부른다.
+            result, saved = await self._with_retry("events", fn)
         except Exception:
             log.exception("events 저장 실패 event_id=%s seq=%s", msg.event_id, msg.seq)
             return "error"
-        if result is SaveResult.IGNORED:
+        if saved is None:
             log.debug("무시 event_id=%s seq=%s (중복·이전 seq·종료 뒤)", msg.event_id, msg.seq)
         elif notify:
-            await self._notify_event(EventSaved(str(msg.event_id), msg.camera_id, result, now))
+            await self._notify_event(saved)
         return result.value
 
     async def _save_status(self, msg: StatusMessage, recv_ms: int, notify: bool) -> str:
@@ -187,7 +193,7 @@ class Ingestor:
         now = now_ms()
         last_det = self.last_detection_ts.get(msg.camera_id)
 
-        async def fn(conn: AsyncConnection) -> list[str]:
+        async def fn(conn: AsyncConnection) -> list[EventSaved]:
             await save_engine_status(conn, msg.camera_id, engine_status)
             if msg.state == "offline":
                 return await close_open_events_offline(conn, msg.camera_id, last_det, now)
@@ -200,8 +206,8 @@ class Ingestor:
             return "error"
         if closed:
             log.info("엔진 offline: %s 진행 중 이벤트 %d건을 engine_offline으로 닫음", msg.camera_id, len(closed))
-        for event_id in closed:
-            await self._notify_event(EventSaved(event_id, msg.camera_id, SaveResult.UPDATED, now))
+        for saved in closed:
+            await self._notify_event(saved)
         if notify:
             for hook in self.status_hooks:
                 await self._call_hook(hook, CameraStatusSaved(msg.camera_id, engine_status))
@@ -214,6 +220,11 @@ class Ingestor:
             del self._buffer[: self.max_batch]
             log.warning("detections 버퍼가 가득 차 오래된 %d건을 버렸습니다", self.max_batch)
         self._buffer.append(to_row(msg))
+        for hook in self.detection_hooks:
+            try:
+                hook(msg)
+            except Exception:
+                log.exception("detections 훅 실패: %r", hook)
         return "buffered"
 
     async def flush(self) -> int:

@@ -1,0 +1,296 @@
+"""pipeline.py 단위 테스트. 모델 · GStreamer · 브로커 없이 가짜 어댑터 · 가짜 발행기로 확인한다.
+
+RuleEngine 은 진짜를 쓰고 ROI 설정은 docs/interface/samples/roi_cam1_demo.json(침입 schedule null).
+실행: engine/ 폴더에서 `python -m pytest tests/test_pipeline.py -q`
+"""
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from app.pipeline import STATUS_INTERVAL_SEC, CameraPipeline, load_roi_setup, roi_config_path
+
+SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "interface" / "samples"
+DEMO_ROI = SAMPLES / "roi_cam1_demo.json"  # config_version 2, roi-store 침입 schedule null
+RUN_ID = "5d0b7c2e-8a41-4f6b-9c3d-2e7f1a6b8c90"
+T0 = 1795445016123
+IN_STORE = [0.4123, 0.3011, 0.4987, 0.882]  # 기준점이 roi-store · roi-full 안
+OUTSIDE = [0.8, 0.1, 0.9, 0.3]  # 기준점 (0.85, 0.3): roi-full 안, roi-store · roi-entrance 밖
+
+
+@dataclass(frozen=True)
+class Frame:
+    """rtsp_receiver.ReceivedFrame 과 같은 필드 (gi 없이 쓰려고 따로 둠)."""
+
+    camera_id: str
+    engine_run_id: str
+    frame_seq: int
+    bgr: object
+    width: int
+    height: int
+    ts: int
+    ts_source: str
+    recv_ts: int
+
+
+def frame(seq, ts, ts_source="ntp", delay=8, cam="cam1"):
+    return Frame(cam, RUN_ID, seq, np.zeros((720, 1280, 3), np.uint8), 1280, 720, ts, ts_source, ts + delay)
+
+
+class FakeAdapter:
+    MODEL_ID = "yolo26s-person-v3"
+
+    def __init__(self, objects_at=None, infer_ms=20.0):
+        self.objects_at = objects_at or (lambda ts: [])
+        self.last_infer_ms = None
+        self.infer_ms = infer_ms
+        self.fail = False
+        self.calls = []
+
+    def process_frame(self, bgr, frame_seq, ts, ts_source):
+        self.calls.append(frame_seq)
+        if self.fail:
+            raise ValueError("bad frame")
+        self.last_infer_ms = self.infer_ms
+        height, width = bgr.shape[:2]
+        return {"frame_seq": frame_seq, "ts": ts, "ts_source": ts_source, "width": width, "height": height,
+                "objects": [dict(o) for o in self.objects_at(ts)]}
+
+
+class FakePublisher:
+    def __init__(self):
+        self.calls = []  # (종류, 메시지)
+
+    def publish_detections(self, message):
+        self.calls.append(("detections", message))
+
+    def publish_event(self, message):
+        self.calls.append(("event", message))
+
+    def publish_status(self, message):
+        self.calls.append(("status", message))
+
+    def close(self):
+        self.calls.append(("close", None))
+
+    def of(self, kind):
+        return [m for k, m in self.calls if k == kind]
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def person(bbox=IN_STORE, track_id=7, conf=0.9):
+    return {"track_id": track_id, "class": "person", "conf": conf, "bbox": list(bbox)}
+
+
+def make(roi_path=DEMO_ROI, objects_at=None, cam="cam1"):
+    clock = Clock()
+    adapter = FakeAdapter(objects_at)
+    pub = FakePublisher()
+    pipe = CameraPipeline(cam, RUN_ID, adapter, pub, load_roi_setup(cam, roi_path),
+                          model=FakeAdapter.MODEL_ID, engine_version="test", clock=clock, wall_ms=lambda: 42)
+    return pipe, adapter, pub, clock
+
+
+def play(pipe, start, end, step=500, ts_source="ntp"):
+    for seq, ts in enumerate(range(start, end + 1, step)):
+        pipe.process(frame(seq, ts, ts_source))
+
+
+def wait_for(cond, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+# ---------- 프레임 처리 ----------
+def test_one_frame_publishes_one_detections():
+    pipe, _adapter, pub, _clock = make(objects_at=lambda ts: [person()])
+    out = pipe.process(frame(1530, T0))
+    det = pub.of("detections")
+    assert len(det) == 1 and pub.of("event") == []
+    d = det[0]
+    assert (d["camera_id"], d["engine_run_id"], d["frame_seq"], d["ts"], d["recv_ts"]) == ("cam1", RUN_ID, 1530, T0, T0 + 8)
+    assert (d["ts_source"], d["infer_ms"], d["model"], d["width"], d["height"]) == ("ntp", 20.0, "yolo26s-person-v3", 1280, 720)
+    assert d["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
+    assert out["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
+
+
+def test_intrusion_events_in_order_and_frame_objects_only_on_start():
+    inside_until = T0 + 7000
+
+    def objects_at(ts):
+        return [person(IN_STORE if ts <= inside_until else OUTSIDE)]
+
+    pipe, _adapter, pub, _clock = make(objects_at=objects_at)
+    play(pipe, T0, T0 + 10000)
+    events = pub.of("event")
+    assert [e["state"] for e in events] == ["start", "update", "end"]
+    assert [e["seq"] for e in events] == [0, 1, 2]
+    assert len({e["event_id"] for e in events}) == 1
+    start, update, end = events
+    assert start["frame_objects"] == [
+        {"track_id": 7, "class": "person", "conf": 0.9, "bbox": IN_STORE, "roi_ids": ["roi-store", "roi-full"]}
+    ]
+    assert update["frame_objects"] is None and end["frame_objects"] is None
+    assert all(e["snapshot"] is None for e in events)  # 1차는 snapshot 저장 안 함
+    assert {(e["config_source"], e["config_version"]) for e in events} == {("file", 2)}
+    assert end["end_reason"] == "condition_cleared"
+    # 이벤트는 그 프레임의 detections 뒤에 발행
+    kinds = [k for k, _m in pub.calls]
+    assert kinds.index("event") > kinds.index("detections")
+
+
+# ---------- ROI 설정 ----------
+def test_roi_config_path_env_names():
+    env = {"ROI_CONFIG_PATH": "/config/roi/roi_cam1.json", "ROI_CONFIG_PATH_CAM2": " "}
+    assert roi_config_path("cam1", env) == "/config/roi/roi_cam1.json"
+    assert roi_config_path("cam2", env) is None
+
+
+def test_camera_without_config_publishes_detections_only():
+    pipe, _adapter, pub, _clock = make(roi_path=None, objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 3000)
+    assert pub.of("event") == []
+    assert len(pub.of("detections")) == 7
+    assert pub.of("detections")[0]["objects"][0]["roi_ids"] == []
+    status = pipe.status_message("online")
+    assert (status["config_source"], status["config_version"]) == ("none", None)
+    assert status["active_events"] == 0 and status["last_error"] is None
+
+
+@pytest.mark.parametrize("content", ["{broken", json.dumps({"camera_id": "cam1", "config_version": 1})])
+def test_invalid_config_is_ignored_with_last_error(tmp_path, content):
+    path = tmp_path / "roi.json"
+    path.write_text(content, encoding="utf-8")
+    pipe, _adapter, pub, _clock = make(roi_path=path, objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 3000)
+    assert pub.of("event") == []
+    status = pipe.status_message("online")
+    assert status["config_source"] == "none"
+    assert status["last_error"].startswith("roi config invalid")
+
+
+def test_config_for_other_camera_is_ignored():
+    setup = load_roi_setup("cam2", DEMO_ROI)  # 파일의 camera_id 는 cam1
+    assert setup.rule_engine is None and setup.config_source == "none"
+    assert "camera_id" in setup.error
+
+
+# ---------- status ----------
+def test_status_values_over_last_window():
+    pipe, _adapter, pub, clock = make(objects_at=lambda ts: [person()])
+    for seq in range(10):  # 5초 동안 10프레임 수신, 그중 4프레임 처리 (ntp 3 · recv 1)
+        clock.now += 0.5
+        f = frame(seq, T0 + seq * 500, ts_source="recv" if seq == 9 else "ntp", delay=10 + seq)
+        pipe.submit(f)
+        if seq in (6, 7, 8, 9):
+            pipe.process(f)
+    s = pipe.status_message("online")
+    assert (s["state"], s["ts"], s["last_frame_ts"]) == ("online", 42, T0 + 9 * 500)
+    assert s["fps_in"] == 2.0 and s["fps_infer"] == 0.8
+    assert s["delay_ms_avg"] == 17.0  # (16+17+18)/3, recv 프레임 제외
+    assert s["infer_ms_avg"] == 20.0
+    assert (s["engine_version"], s["model"], s["config_source"], s["config_version"]) == ("test", "yolo26s-person-v3", "file", 2)
+    clock.now += 10  # 창 밖으로 밀려나면 0 · null
+    s = pipe.status_message("online")
+    assert (s["fps_in"], s["fps_infer"], s["delay_ms_avg"], s["infer_ms_avg"]) == (0.0, 0.0, None, None)
+
+
+def test_status_every_5s_and_on_state_change():
+    pipe, _adapter, pub, clock = make()
+    assert pipe.tick("reconnecting")["state"] == "reconnecting"  # 시작 직후 1번
+    clock.now += 1
+    assert pipe.tick("reconnecting") is None
+    clock.now += 1
+    assert pipe.tick("online", None)["state"] == "online"  # 상태가 바뀌면 바로
+    for _ in range(STATUS_INTERVAL_SEC - 1):
+        clock.now += 1
+        assert pipe.tick("online") is None
+    clock.now += 1
+    assert pipe.tick("online") is not None  # 5초마다
+    clock.now += 1
+    msg = pipe.tick("reconnecting", "RTSP 수신 중단: EOS 수신")
+    assert msg["last_error"] == "RTSP 수신 중단: EOS 수신"
+    assert [m["state"] for m in pub.of("status")] == ["reconnecting", "online", "online", "reconnecting"]
+
+
+def test_active_events_in_status():
+    pipe, _adapter, _pub, _clock = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 2000)
+    assert pipe.status_message("online")["active_events"] == 1
+
+
+# ---------- 정상 종료 ----------
+def test_close_ends_active_events_with_engine_stop_before_offline():
+    pipe, _adapter, pub, _clock = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 3000, ts_source="recv")
+    pipe.close()
+    end = pub.of("event")[-1]
+    assert (end["state"], end["end_reason"]) == ("end", "engine_stop")
+    assert end["ts"] == end["ended_at"] == T0 + 3000  # 마지막으로 처리한 프레임
+    assert end["ts_source"] == "recv"
+    assert end["frame_objects"] is None and end["snapshot"] is None
+    assert pub.calls[-1] == ("close", None)  # offline(close)이 마지막
+    assert pipe.status_message("online")["active_events"] == 0
+
+
+def test_close_without_frames_only_closes_publisher():
+    pipe, _adapter, pub, _clock = make()
+    pipe.close()
+    assert pub.calls == [("close", None)]
+
+
+# ---------- 작업 스레드 ----------
+def test_worker_processes_only_latest_frame():
+    pipe, adapter, pub, _clock = make()
+    pipe.submit(frame(1, T0))
+    pipe.submit(frame(2, T0 + 100))  # 아직 꺼내지 않은 1번은 버림
+    pipe.start()
+    try:
+        assert wait_for(lambda: len(pub.of("detections")) == 1)
+    finally:
+        pipe.stop(timeout=2)
+    assert adapter.calls == [2]
+    assert pipe.status_message("online")["fps_in"] == 2 / 5  # 받은 건 2프레임
+
+
+def test_worker_survives_adapter_error():
+    pipe, adapter, pub, _clock = make()
+    pipe.start()
+    try:
+        adapter.fail = True
+        pipe.submit(frame(1, T0))
+        assert wait_for(lambda: adapter.calls == [1])
+        assert wait_for(lambda: (pipe.status_message("online")["last_error"] or "").startswith("process error"))
+        adapter.fail = False
+        pipe.submit(frame(2, T0 + 100))
+        assert wait_for(lambda: len(pub.of("detections")) == 1)
+        assert wait_for(lambda: pipe.status_message("online")["last_error"] is None)
+    finally:
+        pipe.stop(timeout=2)
+    assert not pipe._thread.is_alive()
+
+
+def test_status_not_delayed_by_tick_jitter():
+    """1초 tick 이 조금 일찍 와도(4.9초) 한 tick 늦어져 6초 간격이 되지 않는다."""
+    pipe, _adapter, pub, clock = make()
+    pipe.tick("online")
+    for _ in range(4):
+        clock.now += 0.98
+        assert pipe.tick("online") is None
+    clock.now += 0.98  # 마지막 발행 뒤 4.9초
+    assert pipe.tick("online") is not None
+    assert len(pub.of("status")) == 2

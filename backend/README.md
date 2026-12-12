@@ -15,15 +15,25 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/db/models.py` | 테이블 5개 (cameras, detection_frames, operators, dispatches, events) |
 | `app/db/seed.py` | 카메라 시드 (cam1·cam2, 멱등) |
 | `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
-| `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제 작업 시작 (`python -m app`) |
+| `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
+| `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답 |
+| `app/api/cameras.py` | C-01 `GET /api/v1/cameras` |
+| `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
+| `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
+| `app/query/` | E-01·C-01 SQL (키셋 페이지네이션, 인덱스 사용) |
+| `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
+| `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
 | `app/mqtt/subscriber.py` | MQTT 구독 루프 (고정 client ID, clean_session=false, 끊기면 재접속) |
 | `app/ingest/` | 저장 로직. `service.py` 메시지 처리, `events.py` events upsert·engine_offline 종료, `detections.py` 프레임 저장·삭제, `status.py` engine_status, `cleanup.py` 주기 삭제 |
 | `tests/test_schema.py` | 스키마 스모크 테스트 (샘플 메시지 저장, CHECK·FK 확인) |
 | `tests/test_mqtt_schemas.py` | MQTT 메시지 검증 테스트 (DB 불필요) |
 | `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
-| `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제) |
+| `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제, 커밋 뒤 훅 호출) |
+| `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, C-01 (DB 필요) |
+| `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
+| `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
 ## 의존성 설치
 
@@ -50,6 +60,8 @@ pip install -r requirements.txt
 | `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 6 |
 | `DETECTION_CLEANUP_INTERVAL_SEC` | 삭제 주기. 기본 600 (10분) |
 | `DETECTION_CLEANUP_BATCH_LIMIT` | 1회 삭제 행 수 상한. 기본 100000. 넘는 행은 다음 주기에 지움 |
+| `WEBRTC_BASE_URL` | C-01 `webrtc_url`의 기준 주소. `webrtc_url = {WEBRTC_BASE_URL}/{stream_path}/whep`. 로컬 MediaMTX는 `http://localhost:8889`, AWS는 `https://{host}/webrtc`. 비우면 `webrtc_url`은 null |
+| `LIVE_DETECTIONS_INTERVAL_MS` | S-02 전송 주기(ms). 기본 200(초당 5회). WBS 5.5·5.7 실측 후 조정 |
 
 ## 실행 방법
 
@@ -132,7 +144,7 @@ cd backend
 alembic upgrade head && pytest -q
 ```
 
-`DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다.
+`DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`·`test_events_api.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다. SSE·S-02·오류 형식 테스트는 DB 없이 돕니다.
 
 ## 스키마 규칙
 
@@ -168,3 +180,81 @@ alembic upgrade head && pytest -q
 - aiomqtt(paho)는 QoS 1 메시지를 받자마자 브로커에 확인(PUBACK)을 보냅니다. 받은 뒤 DB에 저장하기 전에 프로세스가 죽으면 그 메시지는 다시 오지 않습니다. start를 잃어도 다음 update·end로 이벤트는 만들어지고 snapshot·frame_objects만 잃습니다(quick_status SKIPPED).
 - engine_offline의 마지막 detections ts는 메모리에만 있어서, 백엔드 재시작 직후에는 이벤트의 last_event_ts를 씁니다.
 - 백엔드가 다시 접속하면 retain된 status를 다시 받습니다. 엔진이 offline 상태로 남아 있으면 그사이 쌓였던 events로 열린 이벤트도 바로 engine_offline으로 닫힙니다.
+
+## API·SSE (3.15 1차)
+
+기준: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM) v0.7 보완 2.3·2.4·4장·4.1·5장·7.1. 1차에는 인증이 없습니다(2차 A-01~04). Base URL은 `/api/v1`입니다.
+
+| ID | 경로 | 내용 |
+|---|---|---|
+| H-01 | `GET /health` | `{"status":"ok"}` |
+| E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
+| C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
+| S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
+| S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
+
+### E-01 쿼리
+
+같은 키를 반복하면 OR, 다른 키끼리는 AND입니다. 값이 잘못되면 400 `INVALID_PARAMETER`입니다.
+
+| 쿼리 | 값 |
+|---|---|
+| `camera_id` (반복) | 소문자·숫자·하이픈. 없는 카메라는 빈 목록 |
+| `type` (반복) | intrusion, loitering, leaving, fall |
+| `state` (반복) | open(ended_at null), closed |
+| `review_status` (반복) | WAITING, REJECTED, DISPATCHED (reviewed_at·dispatch_id로 계산) |
+| `priority` (반복) | NORMAL, LOW |
+| `clip_status` (반복) | PENDING, DONE, FAILED, TIMEOUT |
+| `label` (반복) | PERSON, FALSE_POSITIVE, none(라벨 없음). 생략하면 제한 없음 |
+| `from`, `to` | started_at 범위(epoch ms), 양 끝 포함 |
+| `sort` | desc(기본, 시작 최신순), asc, priority(NORMAL 먼저, 같으면 시작 최신순) |
+| `updated_since` | updated_at이 이 값 이상인 이벤트. 있으면 sort와 상관없이 updated_at·event_id 오름차순 |
+| `cursor` | 앞 응답의 `next_cursor`. 같은 쿼리에 cursor만 더함. 다른 sort의 커서는 400 |
+| `size` | 1~100, 기본 20 |
+| `include_total` | true면 같은 필터의 전체 개수 `total_count` |
+
+정렬마다 DB 설계서 4장 인덱스로 키셋 조회합니다(OFFSET 없음). 같은 밀리초는 event_id로 순서를 정합니다. 1차에는 VLM·출동·라벨이 없어 `quick_status`·`clip_status`·`priority`는 저장값, `summary`·`dispatch_needed`·`operator_label`·`dispatch_*`·`reviewed_at`은 null입니다.
+
+### S-01 알림 규칙
+
+- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료) = event_id, updated_at, priority. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
+- 저장 트랜잭션이 커밋된 뒤 알립니다. 알림을 받고 E-01을 조회하면 그 값이 보입니다.
+- SSE id는 백엔드 시작 시각(epoch ms)부터 1씩 늘어납니다. 최근 1000건을 메모리 버퍼에 두고, `Last-Event-ID`로 재연결하면 그 다음 것부터 다시 보냅니다. 버퍼 밖(오래 끊김·백엔드 재시작)이면 다시 보내지 않고 새 메시지부터 보냅니다.
+- `camera.status`는 status를 받을 때마다 보내지만, 버퍼(재전송 대상)에는 카메라 state가 바뀐 것만 id를 붙여 넣습니다. state가 같은 status와 ping은 id 없이 보냅니다.
+- `camera_id`를 반복 쿼리로 주면 그 카메라의 알림만 받습니다.
+- 모르는 열거값이 있는 MQTT 메시지는 저장만 하고 알리지 않습니다(E-01에는 나옴).
+- 구독자 큐는 100건입니다. 넘치면 그 연결만 끊고, 브라우저 EventSource가 `Last-Event-ID`로 다시 붙어 버퍼에서 이어 받습니다. 10초 안에 보내지 못하는 연결도 끊습니다.
+- 서버를 끄면 열린 SSE 연결을 먼저 닫고 종료합니다(남은 detections 저장이 빠지지 않음).
+
+### 웹 재연결 절차 (S-01)
+
+1. EventSource가 끊기면 브라우저가 `Last-Event-ID`를 붙여 자동으로 다시 연결합니다.
+2. 다시 연결되면 마지막으로 받은 이벤트의 `updated_at`(없으면 목록을 받은 시각)으로 `GET /events?updated_since={값}`을 `next_cursor`가 null이 될 때까지 조회해 event_id로 합칩니다. 같은 밀리초 경계를 포함하므로 중복은 event_id로 덮어씁니다.
+3. `GET /cameras`로 카메라 상태·마지막 프레임 시각을 다시 맞춥니다.
+4. 버퍼 밖이었는지는 알려 주지 않으므로(1차) 재연결마다 2·3을 합니다.
+
+### S-02 규칙
+
+- MQTT detections를 받는 즉시(DB 저장과 별개로) 카메라별 최신 값만 남기고 `LIVE_DETECTIONS_INTERVAL_MS`(기본 200ms)마다 바뀐 카메라만 보냅니다.
+- data = camera_id, ts, objects[]: {track_id, bbox}. conf는 보내지 않습니다. objects가 빈 목록이면 그대로 보냅니다(웹이 박스를 지움).
+- id·`Last-Event-ID` 재전송은 없습니다. 연결 직후 카메라별 마지막 값을 한 번 보냅니다. `camera_id` 반복 쿼리로 거릅니다.
+- 엔진 status가 offline이 되면 그 카메라의 마지막 값을 objects 빈 목록으로 바꿔 보냅니다(ts는 마지막 검출 ts). 꺼진 카메라의 예전 박스가 연결 중인 화면과 새로 연결한 화면에 남지 않습니다.
+
+### 오류 본문
+
+모든 오류는 `{"error":{"code":"...","message":"..."}}`입니다. 잘못된 쿼리 400 `INVALID_PARAMETER`, 없는 경로 404 `NOT_FOUND`, 허용하지 않는 메서드 405 `METHOD_NOT_ALLOWED`, 처리되지 않은 오류 500 `INTERNAL_ERROR`(내용은 로그에만)입니다.
+
+### 확인 (Git Bash)
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/stream                                   # 창 1: 알림 대기
+# 창 2(PowerShell): publish_samples.ps1 -Scenario status, -Scenario intrusion
+curl -N -H "Last-Event-ID: <받은 id>" http://127.0.0.1:8000/api/v1/stream    # 그 다음부터 재전송
+curl -s "http://127.0.0.1:8000/api/v1/events?size=5&include_total=true"
+curl -s "http://127.0.0.1:8000/api/v1/events?review_status=WAITING&sort=priority"
+curl -s -i "http://127.0.0.1:8000/api/v1/events?size=0"                       # 400
+curl -s http://127.0.0.1:8000/api/v1/cameras
+curl -N "http://127.0.0.1:8000/api/v1/stream/detections?camera_id=cam1"       # -Scenario basic
+```
+
+웹 연결 확인은 `web/.env.local`에 `VITE_ENABLE_MOCK=false`, `API_PROXY_TARGET=http://127.0.0.1:8000`을 두고 `npm run dev`로 띄웁니다. Windows에서 `localhost`가 `::1`로 풀리면 127.0.0.1에만 열린 백엔드에 붙지 못하므로 프록시 대상은 `127.0.0.1`로 씁니다.
