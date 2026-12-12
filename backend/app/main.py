@@ -3,7 +3,7 @@
 lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업을 돌린다.
 REST API·SSE는 /api/v1 아래 라우터로 붙인다(WBS 3.15 1차: H-01, E-01, C-01, S-01, S-02).
 - S-01 허브(app.state.hub)는 ingestor의 event_hooks·status_hooks에 붙는다(저장 커밋 뒤 호출).
-- S-02(app.state.live)는 ingestor의 detection_hooks에 붙는다(DB 버퍼와 별개).
+- S-02(app.state.live)는 ingestor의 detection_hooks에 붙는다(DB 버퍼와 별개). offline이면 박스를 지우려고 status_hooks에도 붙는다.
 - 오류 본문은 모두 {"error": {"code", "message"}} (app/api/errors.py).
 """
 
@@ -41,6 +41,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ingestor.event_hooks.append(hub.on_event_saved)
     ingestor.status_hooks.append(hub.on_status_saved)
     ingestor.detection_hooks.append(live.on_detection)
+    ingestor.status_hooks.append(live.on_status_saved)  # offline이면 S-02 박스 지움
     app.state.engine = engine
     app.state.ingestor = ingestor
     app.state.hub = hub

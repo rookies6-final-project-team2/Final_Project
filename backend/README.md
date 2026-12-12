@@ -238,6 +238,7 @@ alembic upgrade head && pytest -q
 - MQTT detections를 받는 즉시(DB 저장과 별개로) 카메라별 최신 값만 남기고 `LIVE_DETECTIONS_INTERVAL_MS`(기본 200ms)마다 바뀐 카메라만 보냅니다.
 - data = camera_id, ts, objects[]: {track_id, bbox}. conf는 보내지 않습니다. objects가 빈 목록이면 그대로 보냅니다(웹이 박스를 지움).
 - id·`Last-Event-ID` 재전송은 없습니다. 연결 직후 카메라별 마지막 값을 한 번 보냅니다. `camera_id` 반복 쿼리로 거릅니다.
+- 엔진 status가 offline이 되면 그 카메라의 마지막 값을 objects 빈 목록으로 바꿔 보냅니다(ts는 마지막 검출 ts). 꺼진 카메라의 예전 박스가 연결 중인 화면과 새로 연결한 화면에 남지 않습니다.
 
 ### 오류 본문
 

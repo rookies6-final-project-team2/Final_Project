@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from app.api.stream import live_events
+from app.ingest.service import CameraStatusSaved
 from app.mqtt.schemas import DetectionsMessage
 from app.realtime.live import LiveDetections
 
@@ -80,5 +81,36 @@ def test_live_stream_format_and_close():
         except StopAsyncIteration:
             pass
         assert live.subscriber_count == 0
+
+    asyncio.run(main())
+
+
+def test_offline_clears_boxes_for_connected_and_new_subscribers():
+    async def main():
+        live = LiveDetections()
+        sub = live.subscribe()
+        live.on_detection(det("cam1", ts=10))
+        live.on_detection(det("cam2", ts=20))
+        live.tick()
+        await sub.next_batch()
+
+        await live.on_status_saved(CameraStatusSaved("cam1", {"state": "online", "last_frame_ts": 10}))
+        live.tick()
+        assert not sub._ready.is_set()  # online은 바꾸지 않음
+
+        await live.on_status_saved(CameraStatusSaved("cam1", {"state": "offline", "last_frame_ts": 10}))
+        live.tick()
+        assert await sub.next_batch() == [{"camera_id": "cam1", "ts": 10, "objects": []}]
+
+        # 새로 연결한 화면도 꺼진 카메라의 예전 박스를 받지 않음
+        new = live.subscribe()
+        got = {d["camera_id"]: d["objects"] for d in await new.next_batch()}
+        assert got["cam1"] == [] and got["cam2"] != []
+
+        # 이미 비었으면 offline이 다시 와도 보내지 않음, 받은 검출이 없는 카메라도 무시
+        await live.on_status_saved(CameraStatusSaved("cam1", {"state": "offline"}))
+        await live.on_status_saved(CameraStatusSaved("cam9", {"state": "offline"}))
+        live.tick()
+        assert not sub._ready.is_set()
 
     asyncio.run(main())

@@ -7,6 +7,8 @@ MQTT detections를 받는 즉시(DB 저장과 별개로) 카메라별 최신 값
 - objects가 빈 목록이면 그대로 보낸다(웹이 그 카메라의 박스를 모두 지움).
 - 구독자는 "카메라 → 최신 값" 사전 하나만 가지므로 느린 구독자는 중간 값을 건너뛸 뿐 쌓이지 않는다.
 - id·Last-Event-ID 재전송은 없다. 연결 직후에는 카메라별 마지막 값을 한 번 보낸다.
+- 엔진이 offline이 되면 그 카메라의 마지막 값을 objects 빈 목록으로 바꿔 보낸다. 꺼진 카메라의
+  예전 박스가 지금 연결된 화면과 새로 연결한 화면에 남지 않게 한다.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
+from app.ingest.service import CameraStatusSaved
 from app.mqtt.schemas import DetectionsMessage
 
 log = logging.getLogger(__name__)
@@ -75,6 +78,19 @@ class LiveDetections:
         """Ingestor.detection_hooks에 붙는다. 최신 값만 덮어쓴다."""
         self._latest[msg.camera_id] = to_live(msg)
         self._dirty.add(msg.camera_id)
+
+    async def on_status_saved(self, saved: CameraStatusSaved) -> None:
+        """Ingestor.status_hooks에 붙는다. offline이면 그 카메라의 박스를 지운다(objects 빈 목록).
+
+        ts는 마지막으로 받은 검출 ts를 그대로 쓴다. 받은 검출이 없거나 이미 비어 있으면 보내지 않는다.
+        """
+        if saved.engine_status.get("state") != "offline":
+            return
+        last = self._latest.get(saved.camera_id)
+        if last is None or not last["objects"]:
+            return
+        self._latest[saved.camera_id] = {"camera_id": saved.camera_id, "ts": last["ts"], "objects": []}
+        self._dirty.add(saved.camera_id)
 
     def tick(self) -> None:
         """그 사이 바뀐 카메라의 최신 값을 구독자에게 넘긴다."""
