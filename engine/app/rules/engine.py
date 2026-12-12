@@ -5,16 +5,18 @@
 """
 import logging
 
+from .fall import FallRule
 from .geometry import roi_ids_for
 from .intrusion import IntrusionRule
 from .loitering import LoiteringRule
 
 logger = logging.getLogger(__name__)
 
-# 규칙 type → 클래스. 표에 없는 type(fall은 3.30에서 추가, leaving은 이번 모듈에서 읽기만 함)은 판정하지 않음
+# 규칙 type → 클래스. 표에 없는 type(leaving은 3.19에서 추가, 이번 모듈에서는 읽기만 함)은 판정하지 않음
 RULE_CLASSES = {
     IntrusionRule.TYPE: IntrusionRule,
     LoiteringRule.TYPE: LoiteringRule,
+    FallRule.TYPE: FallRule,
 }
 
 # 진행 중 이벤트의 update 간격(ms). 엔진 상수: 설정 파일(roi_cam1.json)에는 없음.
