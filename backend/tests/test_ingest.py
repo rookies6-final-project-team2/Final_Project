@@ -318,6 +318,88 @@ def test_online_status_is_saved():
     run(fn)
 
 
+# ---------- 저장 후 훅 (3.15 SSE) ----------
+
+
+def test_event_hook_values_for_sse():
+    """event.created·event.updated data에 쓰는 값이 훅으로 넘어온다(API 설계서 4장)."""
+
+    async def fn(c: Ctx):
+        eid = new_id()
+        start = sample("event_start.json", c.cam, event_id=eid)
+        await c.send("events", start)
+        await c.send("events", sample("event_update.json", c.cam, event_id=eid))
+        created, updated = c.saved
+        assert created.result is SaveResult.CREATED
+        assert (created.event_id, created.camera_id) == (eid, c.cam)
+        assert (created.type, created.track_id, created.started_at) == (
+            start["type"], start["track_id"], start["started_at"],
+        )  # fmt: skip
+        assert (created.priority, created.review_status) == ("NORMAL", "WAITING")
+        assert updated.result is SaveResult.UPDATED
+        assert updated.updated_at >= created.updated_at
+        ev = await c.event(eid)
+        assert updated.updated_at == ev.updated_at
+
+    run(fn)
+
+
+def test_hooks_are_called_after_commit():
+    """훅 안에서 다른 연결로 조회해도 방금 저장한 값이 보여야 한다(커밋 뒤 호출)."""
+
+    async def fn(c: Ctx):
+        seen = []
+
+        async def check_event(saved):
+            async with c.engine.connect() as conn:
+                q = select(Event.last_seq, Event.state).where(Event.event_id == uuid.UUID(saved.event_id))
+                seen.append(("event", saved.result, tuple((await conn.execute(q)).one())))
+
+        async def check_status(saved):
+            async with c.engine.connect() as conn:
+                q = select(Camera.engine_status).where(Camera.camera_id == saved.camera_id)
+                seen.append(("status", (await conn.execute(q)).scalar_one()["state"]))
+
+        c.ing.event_hooks.insert(0, check_event)
+        c.ing.status_hooks.insert(0, check_status)
+        eid = new_id()
+        await c.send("events", sample("event_start.json", c.cam, event_id=eid))
+        await c.send("events", sample("event_update.json", c.cam, event_id=eid))
+        await c.send("status", sample("status_online.json", c.cam))
+        await c.send("status", sample("status_offline.json", c.cam))
+        assert seen == [
+            ("event", SaveResult.CREATED, (0, "start")),
+            ("event", SaveResult.UPDATED, (1, "update")),
+            ("status", "online"),
+            ("event", SaveResult.UPDATED, (1, "end")),  # engine_offline 종료도 커밋 뒤
+            ("status", "offline"),
+        ]
+
+    run(fn)
+
+
+def test_offline_close_hook_has_priority():
+    async def fn(c: Ctx):
+        eid = new_id()
+        await c.send("events", sample("event_start.json", c.cam, event_id=eid))
+        c.saved.clear()
+        await c.send("status", sample("status_offline.json", c.cam))
+        (closed,) = c.saved
+        assert (closed.event_id, closed.result, closed.priority) == (eid, SaveResult.UPDATED, "NORMAL")
+
+    run(fn)
+
+
+def test_detection_hook_called_with_message():
+    async def fn(c: Ctx):
+        got = []
+        c.ing.detection_hooks.append(got.append)
+        await c.send("detections", sample("detections.json", c.cam))
+        assert [m.camera_id for m in got] == [c.cam]
+
+    run(fn)
+
+
 # ---------- detections ----------
 
 

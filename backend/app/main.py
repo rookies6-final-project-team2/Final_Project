@@ -1,7 +1,10 @@
 """백엔드 진입점 (FastAPI). 실행은 python -m app (backend/README.md).
 
-lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제 작업을 돌린다.
-REST API는 /api/v1 아래 라우터로 붙인다(지금은 H-01 헬스체크만). 나머지 API·SSE는 3.15에서 추가한다. SSE는 app.state.ingestor의 event_hooks·status_hooks에 붙인다.
+lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업을 돌린다.
+REST API·SSE는 /api/v1 아래 라우터로 붙인다(WBS 3.15 1차: H-01, E-01, C-01, S-01, S-02).
+- S-01 허브(app.state.hub)는 ingestor의 event_hooks·status_hooks에 붙는다(저장 커밋 뒤 호출).
+- S-02(app.state.live)는 ingestor의 detection_hooks에 붙는다(DB 버퍼와 별개).
+- 오류 본문은 모두 {"error": {"code", "message"}} (app/api/errors.py).
 """
 
 import asyncio
@@ -12,11 +15,17 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.api.cameras import router as cameras_router
+from app.api.errors import install_error_handlers
+from app.api.events import router as events_router
 from app.api.health import router as health_router
-from app.config import MqttSettings, RetentionSettings, database_url
+from app.api.stream import router as stream_router
+from app.config import MqttSettings, RetentionSettings, database_url, live_detections_interval_ms
 from app.ingest.cleanup import run_cleanup
 from app.ingest.service import Ingestor
 from app.mqtt.subscriber import run_subscriber
+from app.realtime.hub import SseHub
+from app.realtime.live import LiveDetections
 
 log = logging.getLogger(__name__)
 
@@ -27,16 +36,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     retention = RetentionSettings.from_env()
     engine = create_async_engine(database_url(), pool_pre_ping=True)
     ingestor = Ingestor(engine)
+    hub = SseHub()
+    live = LiveDetections(live_detections_interval_ms())
+    ingestor.event_hooks.append(hub.on_event_saved)
+    ingestor.status_hooks.append(hub.on_status_saved)
+    ingestor.detection_hooks.append(live.on_detection)
+    app.state.engine = engine
     app.state.ingestor = ingestor
+    app.state.hub = hub
+    app.state.live = live
 
     tasks = [
         asyncio.create_task(run_subscriber(mqtt_settings, ingestor), name="mqtt-subscriber"),
         asyncio.create_task(ingestor.run_flusher(), name="detections-flusher"),
         asyncio.create_task(run_cleanup(engine, retention), name="detections-cleanup"),
+        asyncio.create_task(live.run_ticker(), name="live-detections"),
     ]
     try:
         yield
     finally:
+        hub.close_all()
+        live.close_all()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -47,4 +67,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="AIVIS backend", lifespan=lifespan)
+install_error_handlers(app)
 app.include_router(health_router)
+app.include_router(events_router)
+app.include_router(cameras_router)
+app.include_router(stream_router)

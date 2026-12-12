@@ -1,0 +1,321 @@
+"""E-01 GET /api/v1/events·C-01 GET /api/v1/cameras 테스트 (API 설계서 v0.7 보완 2.3·5장·7.1).
+
+마이그레이션을 적용한 DB가 필요하다. DATABASE_URL이 없으면 건너뛴다.
+테스트마다 임시 카메라(t-xxxxxxxx)와 그 카메라의 이벤트만 만들고, 조회는 항상 그 camera_id로
+거른다. 끝나면 만든 행을 모두 지운다. 다른 데이터는 건드리지 않는다.
+"""
+
+import asyncio
+import os
+import uuid
+
+import httpx
+import pytest
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.db.models import Camera, Dispatch, Event, Operator
+from app.main import app
+
+pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
+
+T0 = 1_900_000_000_000  # 다른 데이터와 겹치지 않는 시각대
+
+FIELDS = {
+    "event_id", "camera_id", "camera_name", "type", "roi_id", "track_id", "state", "started_at",
+    "ended_at", "updated_at", "priority", "quick_status", "clip_status", "review_status",
+    "reviewed_at", "dispatch_id", "dispatch_status", "dispatch_needed", "operator_label", "summary",
+}  # fmt: skip
+
+
+def eid(n: int) -> str:
+    """정렬 순서를 알 수 있는 event_id (n이 클수록 큼)."""
+    return f"00000000-0000-4000-8000-{n:012d}"
+
+
+class Ctx:
+    def __init__(self, engine, cam: str):
+        self.engine = engine
+        self.cam = cam
+        self.user = f"u-{uuid.uuid4()}"
+        self.dispatches: list[str] = []
+        self.client: httpx.AsyncClient | None = None
+
+    async def add_event(self, n: int, started_at: int, **kw) -> str:
+        values = dict(
+            event_id=uuid.UUID(eid(n)),
+            camera_id=self.cam,
+            track_id=n,
+            roi_id="roi-full",
+            type="intrusion",
+            state="start",
+            last_seq=0,
+            entered_at=started_at,
+            started_at=started_at,
+            last_event_ts=started_at,
+            rule={},
+            quick_status="PENDING",
+            updated_at=started_at,
+        )
+        values.update(kw)
+        async with self.engine.begin() as conn:
+            await conn.execute(Event.__table__.insert().values(**values))
+        return eid(n)
+
+    async def add_dispatch(self, status: str = "SENT") -> str:
+        dispatch_id = str(uuid.uuid4())
+        async with self.engine.begin() as conn:
+            if not self.dispatches:
+                await conn.execute(
+                    Operator.__table__.insert().values(
+                        user_id=self.user, login_id=self.user, name="테스트", role="OPERATOR", password_hash="x"
+                    )
+                )
+            await conn.execute(
+                Dispatch.__table__.insert().values(
+                    dispatch_id=dispatch_id, reviewed_by=self.user, reviewed_at=T0,
+                    dispatch_status=status, updated_at=T0,
+                )  # fmt: skip
+            )
+        self.dispatches.append(dispatch_id)
+        return dispatch_id
+
+    async def get(self, path: str, **params) -> httpx.Response:
+        assert self.client is not None
+        return await self.client.get(path, params=params)
+
+    async def events(self, **params) -> dict:
+        params.setdefault("camera_id", self.cam)
+        res = await self.get("/api/v1/events", **params)
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    async def ids(self, **params) -> list[str]:
+        return [i["event_id"] for i in (await self.events(**params))["items"]]
+
+    async def walk(self, **params) -> list[str]:
+        """size=1로 커서를 따라가며 전부 모은다."""
+        out, cursor = [], None
+        for _ in range(50):
+            if cursor:
+                params["cursor"] = cursor
+            body = await self.events(size=1, **params)
+            out += [i["event_id"] for i in body["items"]]
+            cursor = body["next_cursor"]
+            if cursor is None:
+                return out
+        raise AssertionError("커서가 끝나지 않음")
+
+
+def run(fn, engine_status=None):
+    async def main():
+        engine = create_async_engine(os.environ["DATABASE_URL"])
+        cam = f"t-{uuid.uuid4().hex[:8]}"
+        ctx = Ctx(engine, cam)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    Camera.__table__.insert().values(
+                        camera_id=cam, name="테스트 카메라", site="테스트", is_ir=False,
+                        stream_path=cam, engine_status=engine_status,
+                    )  # fmt: skip
+                )
+            app.state.engine = engine
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                ctx.client = client
+                await fn(ctx)
+        finally:
+            async with engine.begin() as conn:
+                await conn.execute(delete(Event).where(Event.camera_id == cam))
+                for d in ctx.dispatches:
+                    await conn.execute(delete(Dispatch).where(Dispatch.dispatch_id == d))
+                await conn.execute(delete(Operator).where(Operator.user_id == ctx.user))
+                await conn.execute(delete(Camera).where(Camera.camera_id == cam))
+            await engine.dispose()
+
+    asyncio.run(main())
+
+
+# ---------- 응답 항목 ----------
+
+
+def test_item_fields_and_computed_values():
+    async def fn(c: Ctx):
+        d = await c.add_dispatch("SENT")
+        waiting = await c.add_event(1, T0 + 1)
+        rejected = await c.add_event(
+            2, T0 + 2, reviewed_at=T0 + 50, type="fall", clip_status="DONE",
+            clip_result={"summary": "구간 요약", "dispatch_needed": False},
+            quick_status="PERSON", quick_result={"summary": "즉시 요약", "is_person": True},
+            operator_label="PERSON",
+        )  # fmt: skip
+        dispatched = await c.add_event(
+            3, T0 + 3, reviewed_at=T0 + 60, dispatch_id=d, type="loitering", clip_status="DONE",
+            clip_result={"summary": None, "dispatch_needed": True},
+            quick_result={"summary": "즉시 요약만"},
+            operator_label="FALSE_POSITIVE", false_positive_type="object",
+            state="end", ended_at=T0 + 9, priority="LOW",
+        )  # fmt: skip
+        body = await c.events()
+        assert set(body) == {"items", "next_cursor"}  # include_total 없으면 total_count 없음
+        items = {i["event_id"]: i for i in body["items"]}
+        for item in items.values():
+            assert set(item) == FIELDS
+            assert item["camera_name"] == "테스트 카메라"
+
+        w = items[waiting]
+        assert (w["review_status"], w["reviewed_at"], w["dispatch_id"], w["dispatch_status"]) == (
+            "WAITING", None, None, None,
+        )  # fmt: skip
+        assert (w["summary"], w["dispatch_needed"], w["operator_label"]) == (None, None, None)
+        assert (w["quick_status"], w["clip_status"], w["priority"]) == ("PENDING", None, "NORMAL")
+
+        r = items[rejected]
+        assert (r["review_status"], r["reviewed_at"], r["dispatch_status"]) == ("REJECTED", T0 + 50, None)
+        assert (r["summary"], r["dispatch_needed"], r["operator_label"]) == ("구간 요약", False, "PERSON")
+
+        x = items[dispatched]
+        assert (x["review_status"], x["dispatch_id"], x["dispatch_status"]) == ("DISPATCHED", d, "SENT")
+        assert (x["summary"], x["dispatch_needed"]) == ("즉시 요약만", True)
+        assert (x["state"], x["ended_at"], x["priority"]) == ("end", T0 + 9, "LOW")
+
+    run(fn)
+
+
+# ---------- 필터 ----------
+
+
+def test_filters_or_within_key_and_across_keys():
+    async def fn(c: Ctx):
+        d = await c.add_dispatch()
+        a = await c.add_event(1, T0 + 1)  # WAITING intrusion NORMAL open, 라벨 없음
+        b = await c.add_event(2, T0 + 2, reviewed_at=T0, type="fall", clip_status="PENDING",
+                              operator_label="PERSON")  # fmt: skip
+        e = await c.add_event(3, T0 + 3, reviewed_at=T0, dispatch_id=d, type="loitering",
+                              clip_status="DONE", priority="LOW", ended_at=T0 + 4, state="end")  # fmt: skip
+
+        assert set(await c.ids(review_status="WAITING")) == {a}
+        assert set(await c.ids(review_status=["REJECTED", "DISPATCHED"])) == {b, e}
+        assert set(await c.ids(type=["intrusion", "fall"])) == {a, b}
+        assert set(await c.ids(type=["intrusion", "fall"], label="none")) == {a}
+        assert set(await c.ids(label="none")) == {a, e}
+        assert set(await c.ids(label=["PERSON", "none"])) == {a, b, e}
+        assert set(await c.ids(label="FALSE_POSITIVE")) == set()
+        assert set(await c.ids(priority="LOW")) == {e}
+        assert set(await c.ids(priority=["LOW", "NORMAL"])) == {a, b, e}
+        assert set(await c.ids(state="open")) == {a, b}
+        assert set(await c.ids(state="closed")) == {e}
+        assert set(await c.ids(clip_status=["PENDING", "DONE"])) == {b, e}
+        # from·to는 양 끝 포함
+        assert set(await c.ids(**{"from": T0 + 2, "to": T0 + 3})) == {b, e}
+        assert set(await c.ids(**{"from": T0 + 4})) == set()
+        # 다른 카메라는 섞이지 않음
+        assert await c.ids(camera_id="t-none") == []
+        assert set(await c.ids(camera_id=["t-none", c.cam])) == {a, b, e}
+
+    run(fn)
+
+
+# ---------- 정렬·커서 ----------
+
+
+def test_sorts_with_ties_and_cursor_walk():
+    async def fn(c: Ctx):
+        # 같은 밀리초 3건(event_id로 순서), 우선순위 섞음
+        await c.add_event(1, T0 + 10)
+        await c.add_event(2, T0 + 10, priority="LOW")
+        await c.add_event(3, T0 + 10)
+        await c.add_event(4, T0 + 20, priority="LOW")
+        await c.add_event(5, T0 + 5)
+
+        desc = [eid(4), eid(3), eid(2), eid(1), eid(5)]
+        assert await c.ids() == desc
+        assert await c.walk() == desc
+        assert await c.walk(sort="asc") == list(reversed(desc))
+        # NORMAL 먼저, 같은 우선순위는 시작 최신순(같은 밀리초는 event_id 내림차순)
+        prio = [eid(3), eid(1), eid(5), eid(4), eid(2)]
+        assert await c.ids(sort="priority") == prio
+        assert await c.walk(sort="priority") == prio
+
+    run(fn)
+
+
+def test_include_total_and_page_size():
+    async def fn(c: Ctx):
+        for n in range(1, 6):
+            await c.add_event(n, T0 + n, priority="LOW" if n % 2 else "NORMAL")
+        body = await c.events(size=2, include_total="true")
+        assert len(body["items"]) == 2 and body["next_cursor"] and body["total_count"] == 5
+        body2 = await c.events(size=2, include_total="true", cursor=body["next_cursor"])
+        assert body2["total_count"] == 5  # 같은 필터 기준 전체 개수(커서와 무관)
+        assert (await c.events(priority="NORMAL", include_total="true"))["total_count"] == 2
+        assert len((await c.events())["items"]) == 5  # 기본 size 20
+
+    run(fn)
+
+
+def test_cursor_from_other_sort_is_400():
+    async def fn(c: Ctx):
+        await c.add_event(1, T0 + 1)
+        await c.add_event(2, T0 + 2)
+        cursor = (await c.events(size=1))["next_cursor"]
+        res = await c.get("/api/v1/events", camera_id=c.cam, sort="asc", cursor=cursor)
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "INVALID_PARAMETER"
+
+    run(fn)
+
+
+def test_updated_since_orders_by_updated_at_and_includes_boundary():
+    async def fn(c: Ctx):
+        await c.add_event(1, T0 + 1, updated_at=T0 + 300)
+        await c.add_event(2, T0 + 2, updated_at=T0 + 100)
+        await c.add_event(3, T0 + 3, updated_at=T0 + 100)
+        await c.add_event(4, T0 + 4, updated_at=T0 + 50)
+        expected = [eid(2), eid(3), eid(1)]  # updated_at, event_id 오름차순, 경계(=) 포함
+        assert await c.ids(updated_since=T0 + 100) == expected
+        assert await c.ids(updated_since=T0 + 100, sort="desc") == expected  # sort 무시
+        assert await c.walk(updated_since=T0 + 100) == expected
+
+    run(fn)
+
+
+# ---------- C-01 ----------
+
+
+def _camera(body: dict, cam: str) -> dict:
+    (item,) = [i for i in body["items"] if i["camera_id"] == cam]
+    return item
+
+
+def test_cameras_before_first_status(monkeypatch):
+    monkeypatch.delenv("WEBRTC_BASE_URL", raising=False)
+
+    async def fn(c: Ctx):
+        res = await c.get("/api/v1/cameras")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["next_cursor"] is None
+        assert _camera(body, c.cam) == {
+            "camera_id": c.cam,
+            "name": "테스트 카메라",
+            "site": "테스트",
+            "is_ir": False,
+            "webrtc_url": None,
+            "status": None,
+            "last_frame_ts": None,
+        }
+
+    run(fn)
+
+
+def test_cameras_with_status_and_webrtc_base(monkeypatch):
+    monkeypatch.setenv("WEBRTC_BASE_URL", "https://example.test/webrtc/")
+
+    async def fn(c: Ctx):
+        item = _camera((await c.get("/api/v1/cameras")).json(), c.cam)
+        assert item["webrtc_url"] == f"https://example.test/webrtc/{c.cam}/whep"
+        assert (item["status"], item["last_frame_ts"]) == ("online", 1796212800000)
+
+    run(fn, engine_status={"state": "online", "last_frame_ts": 1796212800000, "ts": 1})
