@@ -23,6 +23,10 @@ RULE_CLASSES = {
 # 5초로 정한 이유 자체는 판정 정의서 v0.9(레포 밖)에 있어 확인 필요
 UPDATE_INTERVAL_MS = 5000
 
+# width·height가 없거나 0 이하인 프레임의 경고 로그 간격(프레임 수). 카메라당 처음 1번, 이후 이 횟수마다 1번.
+# 이런 프레임에서 픽셀 기준 규칙(쓰러짐)은 조건 불만족으로 처리됨 (rule_module.md 3장 쓰러짐)
+INVALID_SIZE_LOG_EVERY = 300  # 15fps 기준 약 20초
+
 
 class RuleEngine:
     """카메라 하나의 ROI 설정으로 프레임마다 roi_ids를 채우고 이벤트를 판정한다."""
@@ -33,6 +37,7 @@ class RuleEngine:
         self._common = roi_config["common"]
         self._rois = roi_config["rois"]
         self._last_ts = None
+        self._invalid_size_frames = 0  # width·height가 잘못된 프레임 수 (경고 로그 간격용)
         # 규칙은 ROI 순서대로 만들어 이벤트 출력 순서를 고정함. enabled false ROI에는 만들지 않음
         self._rules = []
         for roi in self._rois:
@@ -70,10 +75,25 @@ class RuleEngine:
             obj for obj in objects if obj.get("track_id") is not None and obj["conf"] >= min_conf
         ]
 
+        width, height = frame.get("width"), frame.get("height")
+        self._warn_invalid_size(width, height, ts)
+
         events = []
         for rule in self._rules:
-            events.extend(rule.step(ts, frame.get("ts_source"), eligible))
+            events.extend(rule.step(ts, frame.get("ts_source"), eligible, width, height))
         return {"objects": objects, "events": events}
+
+    def _warn_invalid_size(self, width, height, ts):
+        """width·height가 없거나 0 이하면 처음 1번, 이후 INVALID_SIZE_LOG_EVERY 프레임마다 경고한다."""
+        if width and height and width > 0 and height > 0:
+            return
+        if self._invalid_size_frames % INVALID_SIZE_LOG_EVERY == 0:
+            logger.warning(
+                "프레임 width·height가 없거나 0 이하라 픽셀 기준 판정(쓰러짐)을 조건 불만족으로 처리함: "
+                "width=%s height=%s ts=%s camera_id=%s (누적 %s프레임)",
+                width, height, ts, self.camera_id, self._invalid_size_frames + 1,
+            )
+        self._invalid_size_frames += 1
 
     def update_config(self, roi_config, ts):
         """설정 변경 처리 (config_changed end). 아직 구현하지 않음."""
