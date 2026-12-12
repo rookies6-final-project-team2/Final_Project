@@ -13,7 +13,7 @@ import pytest
 
 from app.rules import RuleEngine
 from app.rules.engine import INVALID_SIZE_LOG_EVERY
-from app.rules.fall import FallRule, pixel_aspect_ratio
+from app.rules.fall import EDGE_MARGIN, FallRule, pixel_aspect_ratio, touches_frame_edge
 
 SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "interface" / "samples"
 ROI_CONFIG = json.loads((SAMPLES / "roi_cam1.json").read_text(encoding="utf-8"))
@@ -245,6 +245,57 @@ def test_leaving_roi_while_active_ends_condition_cleared():
     assert [(ts, e["state"]) for ts, e in events] == [(start_ts, "start"), (out + CLEAR_MS, "end")]
     assert events[1][1]["end_reason"] == "condition_cleared"
     assert events[1][1]["ended_at"] == out
+
+
+CORNER = [0.89, 0.90, 0.98, 1.00]  # 영상 시험 오탐(E02_044): 오른쪽 아래 모서리에서 잘린 bbox, 픽셀 비율 약 1.6
+
+
+@pytest.mark.parametrize("bbox, expected", [
+    (CORNER, True),
+    ([0.0, 0.3, 0.3, 0.6], True),  # 왼쪽
+    ([0.3, 0.0, 0.6, 0.2], True),  # 위
+    ([0.7, 0.3, 1.0, 0.6], True),  # 오른쪽
+    ([0.3, 0.8, 0.6, 1.0], True),  # 아래
+    ([EDGE_MARGIN, 0.3, 0.5, 0.6], True),  # 여유값과 같으면 닿음(<=)
+    ([EDGE_MARGIN + 0.001, 0.3, 0.5, 0.6], False),
+    ([0.3, 0.3, 1 - EDGE_MARGIN - 0.001, 1 - EDGE_MARGIN - 0.001], False),
+    (LYING, False),
+])
+def test_touches_frame_edge(bbox, expected):
+    """bbox의 한 변이라도 화면 끝에서 EDGE_MARGIN 안쪽이면 가장자리에 닿은 것."""
+    assert touches_frame_edge(bbox) is expected
+
+
+def test_edge_bbox_is_not_condition():
+    """가장자리에 닿은 bbox는 비율이 기준 이상이어도 쓰러짐 조건이 아니다(영상 시험 오탐, 12/12)."""
+    assert pixel_aspect_ratio(CORNER, W, H) >= RATIO_MIN
+    assert play(make_engine(), span(F0, F0 + HOLD_MS * 3, [obj(CORNER)])) == []
+
+
+def test_edge_before_start_discards_candidate():
+    """start 전에 가장자리에 닿으면 조건 깨짐과 같이 후보를 버리고, 다시 안쪽에서 누운 프레임부터 센다."""
+    events = play(
+        make_engine(),
+        span(F0, F0 + 1500, [obj()]),
+        span(F0 + 1600, F0 + 1600, [obj(CORNER)]),
+        span(F0 + 1700, F0 + 1700 + HOLD_MS, [obj()]),
+    )
+    assert [(ts, e["state"]) for ts, e in events] == [(F0 + 1700 + HOLD_MS, "start")]
+    assert events[0][1]["entered_at"] == F0 + 1700
+
+
+def test_edge_while_active_ends_condition_cleared():
+    """진행 중 가장자리에 닿은 상태가 clear_ms 이상이면 condition_cleared. ended_at = 처음 닿은 프레임."""
+    start_ts = F0 + HOLD_MS
+    edge = start_ts + 100
+    events = play(
+        make_engine(),
+        span(F0, start_ts, [obj()]),
+        span(edge, edge + CLEAR_MS, [obj(CORNER)]),
+    )
+    assert [(ts, e["state"]) for ts, e in events] == [(start_ts, "start"), (edge + CLEAR_MS, "end")]
+    assert events[1][1]["end_reason"] == "condition_cleared"
+    assert events[1][1]["ended_at"] == edge
 
 
 def test_track_lost_while_active():

@@ -28,10 +28,9 @@ ENGINE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE_DIR))
 
 from app.rules import RuleEngine  # noqa: E402
-from app.rules.fall import FallRule, pixel_aspect_ratio  # noqa: E402
+from app.rules.fall import FallRule, pixel_aspect_ratio, touches_frame_edge  # noqa: E402
 
 DEFAULT_CONFIG = ENGINE_DIR.parent / "docs" / "interface" / "samples" / "roi_cam1.json"
-EDGE_MARGIN = 0.005  # bbox가 화면 가장자리에서 이 거리(정규화) 안이면 "가장자리 잘림 의심"으로 표시
 
 
 def parse_args():
@@ -62,9 +61,8 @@ def in_intervals(ms, intervals):
 
 
 def touches_edge(bbox):
-    """bbox가 화면 가장자리에 닿았는지 (잘린 bbox 의심)."""
-    x1, y1, x2, y2 = bbox
-    return x1 <= EDGE_MARGIN or y1 <= EDGE_MARGIN or x2 >= 1 - EDGE_MARGIN or y2 >= 1 - EDGE_MARGIN
+    """bbox가 화면 가장자리에 닿았는지 (잘린 bbox 의심). 쓰러짐 규칙과 같은 기준(fall.EDGE_MARGIN 0.01)을 쓴다."""
+    return touches_frame_edge(bbox)
 
 
 def make_adapter(camera_id):
