@@ -72,7 +72,7 @@ const sourceEvents: EventListItem[] = [
   },
 ]
 
-// 웹 화면 확인용 추가 데이터 (원본 mock 아님)
+// 화면 확인용 추가 데이터 (원본 mock 아님)
 // 필드 관계는 API 설계서 2.4·7.1을 따른다
 // - WAITING: reviewed_at·dispatch_id·dispatch_status null / REJECTED: reviewed_at만 / DISPATCHED: dispatch_id·dispatch_status 포함
 // - 침입·이탈: clip_status·dispatch_needed null. 이탈은 순간 이벤트라 ended_at = started_at
@@ -427,7 +427,7 @@ const extraEvents: EventListItem[] = [
   },
 ]
 
-// 필터·무한 스크롤·묶음 확인용 추가 데이터 (원본 mock 아님)
+// 화면 확인용 추가 데이터 (원본 mock 아님): 필터·무한 스크롤·묶음 확인
 // - 묶음: 같은 카메라에서 30초 이내 연속 발생 (확인 필요 cam1 3건·cam2 2건, 오탐 의심 cam2 2건)
 // - 기간 필터: 11-22·11-21 이벤트
 // - 무한 스크롤: 판단 완료 24건 (size=20이면 두 페이지)
@@ -823,7 +823,7 @@ const scenarioEvents: EventListItem[] = [
   }),
 ]
 
-// 그룹 높이·상자 안 무한 스크롤·판단 대기 필터 확인용 추가 데이터 (원본 mock 아님)
+// 화면 확인용 추가 데이터 (원본 mock 아님): 그룹 높이·상자 안 무한 스크롤·판단 대기 필터 확인
 // - 확인 필요(대기·NORMAL)를 20건 넘게: 상자 안에서 다음 페이지를 불러오는지 확인
 // - 판단 대기 이벤트의 11-22·11-21 날짜, 라벨 사람·오탐, 오탐 의심 그룹의 이탈
 // - 기존 묶음 A·B·C와 30초 이내로 붙지 않게 시각을 띄움
@@ -986,7 +986,7 @@ const pagingEvents: EventListItem[] = [
   }),
 ]
 
-// 오탐 의심 그룹(대기·LOW)을 20건 넘게: 상자 안 스크롤과 다음 페이지를 확인하기 위한 데이터 (원본 mock 아님)
+// 화면 확인용 추가 데이터 (원본 mock 아님): 오탐 의심 그룹(대기·LOW)을 20건 넘게 두어 상자 안 스크롤과 다음 페이지 확인
 // LOW 근거는 두 가지다 (이벤트 처리 규칙): 즉시 판정 NOT_PERSON,
 // 또는 배회·쓰러짐 구간 판정이 오탐(clip DONE, 출동 권고 false)
 // 기존 오탐 의심 행(묶음 C: cam2 22:41:13·22:41:30 등)과 30초 이내로 붙지 않게 시각을 띄움
@@ -1199,7 +1199,7 @@ const suspectedEvents: EventListItem[] = [
   }),
 ]
 
-// 기간 빠른 선택(오늘·최근 7일) 확인용: 페이지를 연 시각(Date.now()) 기준으로 만드는 이벤트 (원본 mock 아님)
+// 화면 확인용 추가 데이터 (원본 mock 아님): 기간 빠른 선택(오늘·최근 7일) 확인. 페이지를 연 시각(Date.now()) 기준으로 만든다
 // 오늘 2건(2시간 전·5시간 전, 자정을 넘지 않게 오늘 KST 안으로 맞춤), 3일 전 1건, 10일 전 1건
 const NOW = Date.now()
 const HOUR = 60 * 60 * 1000

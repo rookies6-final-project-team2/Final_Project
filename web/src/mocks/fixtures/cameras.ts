@@ -1,9 +1,15 @@
 import type { Camera } from '../../types/camera.ts'
 
-// 출처: API 설계서 5장 C-02 단건 응답 예시의 필드 구성
+// 화면 확인용 추가 데이터 (원본 mock 아님): docs/interface에 C-01 응답 샘플이 없다
+// 필드 구성은 API 설계서 5장 C-02 단건 응답 예시를 따른다
 // 이름은 이벤트 mock(fixtures/events.ts)의 camera_name과 맞춘다
 // webrtc_url은 로컬 compose의 MediaMTX(WebRTC 8889) 경로. 실제 값은 백엔드가 stream_path로 만든다
-// 화면 상태를 골고루 보이려고 cam1은 수신 중, cam2는 재연결 중으로 둔다
+// 화면 상태를 골고루 보이려고 cam1은 수신 중(docs/interface/samples/status_online.json의 state와 같음), cam2는 재연결 중으로 둔다
+
+/**
+ * 화면 확인용: 마지막 프레임 시각을 페이지를 연 시각 기준으로 둔다
+ * status_online.json의 last_frame_ts(1795445019987)는 고정 시각이라 "마지막 프레임"이 오래된 시각으로 보인다
+ */
 const loadedAt = Date.now()
 
 export const mockCameras: Camera[] = [

@@ -4,18 +4,53 @@ import { mockCameras } from './cameras.ts'
 
 // E-02 상세 mock: 목록 mock(fixtures/events.ts) 한 행을 API 설계서 7.2 모양으로 바꾼다
 // 목록과 상세가 같은 원본을 써서 값이 어긋나지 않는다. 목록에 없는 값은 아래 규칙으로 채운다
+// entered_at·rule·end_reason은 docs/interface/samples의 MQTT 이벤트 샘플 값을 따른다
+// 그 밖의 채운 값(quick confidence, clip, clip_assessment, review·dispatch·라벨 기록자)은 화면 확인용 추가 데이터
 
 const SEC = 1000
 
 /**
  * ROI 진입부터 판정 조건 충족까지 걸린 시간 (started_at − entered_at)
- * TODO(mock 임시 값): 실제 값은 엔진이 보낸다. 체류 시간 표시 확인용
+ * 침입 1초 event_start.json · 배회 30초 event_loitering_start.json · 쓰러짐 2초 event_fall_start.json
  */
 const ENTER_LEAD_MS: Record<EventType, number> = {
-  intrusion: 2 * SEC,
+  intrusion: 1 * SEC,
+  // 화면 확인용 임시 값: 이탈 샘플이 없다
   leaving: 15 * SEC,
   loitering: 30 * SEC,
-  fall: 20 * SEC,
+  fall: 2 * SEC,
+}
+
+/** 판정 기준값 공통 키 (samples 이벤트 3종 공통) */
+const RULE_COMMON = { min_conf: 0.1, track_lost_ms: 1500, cooldown_ms: 10000 }
+
+/**
+ * 엔진에 적용된 기준값 (E-02 rule). 종류별 값은 samples 이벤트의 rule 그대로
+ * 이탈은 샘플이 없어 null
+ */
+const RULE_BY_TYPE: Partial<Record<EventType, Record<string, unknown>>> = {
+  // event_start.json · event_end.json
+  intrusion: {
+    type: 'intrusion',
+    min_ms: 1000,
+    clear_ms: 2000,
+    schedule: {
+      tz: 'Asia/Seoul',
+      windows: [{ days: [1, 2, 3, 4, 5, 6, 7], start: '22:00', end: '07:00' }],
+    },
+    ...RULE_COMMON,
+  },
+  // event_loitering_start.json
+  loitering: { type: 'loitering', dwell_ms: 30000, clear_ms: 3000, schedule: null, ...RULE_COMMON },
+  // event_fall_start.json
+  fall: {
+    type: 'fall',
+    aspect_ratio_min: 1.2,
+    hold_ms: 2000,
+    clear_ms: 3000,
+    schedule: null,
+    ...RULE_COMMON,
+  },
 }
 
 /** 사람별 재생 범위 앞뒤 여유 (API 설계서 7.2) */
@@ -71,12 +106,11 @@ export function toEventDetail(item: EventListItem): EventDetail {
     roi_id: item.roi_id,
     type: item.type,
     state: item.state,
-    // 구조가 문서에 없어 값을 만들지 않는다
-    rule: null,
+    rule: RULE_BY_TYPE[item.type] ?? null,
     entered_at: enteredAt,
     started_at: item.started_at,
     ended_at: item.ended_at,
-    // 값 출처: docs/interface/samples/event_end.json
+    // 값 출처: docs/interface/samples/event_end.json. 다른 종료 사유는 넣지 않는다
     end_reason: item.ended_at == null ? null : 'condition_cleared',
     updated_at: item.updated_at,
     priority: item.priority,
