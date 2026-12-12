@@ -275,3 +275,17 @@ class BaseRule(ABC):
             "conf": conf,
             "rule": copy.deepcopy(self._rule_fields),
         }
+
+    def close_all(self, ts, ts_source, reason):
+        """진행 중 이벤트를 모두 end로 닫는다(엔진 정상 종료 engine_stop 등). 판정 상태는 더 갱신하지 않는다.
+
+        ended_at = 이 메시지의 ts (MQTT 규격서 3.2 config_changed · engine_stop). bbox · conf는 마지막으로 본 값.
+        이벤트 순서는 step()과 같이 track_id 오름차순.
+        """
+        return [
+            self._end(
+                track_id, self._active[track_id], ts, ts_source, reason,
+                ended_at=ts, bbox=self._active[track_id].last_bbox, conf=self._active[track_id].last_conf,
+            )
+            for track_id in sorted(self._active)
+        ]
