@@ -33,6 +33,7 @@ class RuleEngine:
         self._common = roi_config["common"]
         self._rois = roi_config["rois"]
         self._last_ts = None
+        self._last_ts_source = None  # close_all 기본 ts_source (마지막으로 판정한 프레임)
         # 규칙은 ROI 순서대로 만들어 이벤트 출력 순서를 고정함. enabled false ROI에는 만들지 않음
         self._rules = []
         for roi in self._rois:
@@ -63,6 +64,7 @@ class RuleEngine:
             )
             return {"objects": objects, "events": []}
         self._last_ts = ts
+        self._last_ts_source = frame.get("ts_source")
 
         # 판정 대상: track_id가 있고 conf >= min_conf (rule_module.md D-6, 기본값 = 모델 운영 임계값)
         min_conf = self._common["min_conf"]
@@ -79,6 +81,20 @@ class RuleEngine:
         """설정 변경 처리 (config_changed end). 아직 구현하지 않음."""
         raise NotImplementedError
 
-    def close_all(self, ts, reason="engine_stop"):
-        """진행 중 이벤트를 모두 end. 아직 구현하지 않음."""
-        raise NotImplementedError
+    def close_all(self, ts, reason="engine_stop", ts_source=None):
+        """진행 중 이벤트를 모두 end해서 이벤트 목록으로 돌려준다(rule_module.md 2장, MQTT 규격서 4.2 ①).
+
+        ts는 호출하는 쪽이 정한다. 엔진 정상 종료는 그 카메라에서 마지막으로 처리한 프레임의 ts(12/12 결정).
+        ended_at = ts(규격서 3.2 engine_stop). ts_source를 주지 않으면 마지막으로 판정한 프레임의 값.
+        이벤트 순서는 process()와 같이 ROI 순서 → track_id 오름차순.
+        """
+        if ts_source is None:
+            ts_source = self._last_ts_source
+        events = []
+        for rule in self._rules:
+            events.extend(rule.close_all(ts, ts_source, reason))
+        return events
+
+    def active_count(self):
+        """진행 중 이벤트 수(status.active_events). 각 규칙의 state_counts()["active"] 합."""
+        return sum(rule.state_counts()["active"] for rule in self._rules)
