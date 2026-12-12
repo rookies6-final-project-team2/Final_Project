@@ -141,11 +141,11 @@ python -m app.publish_demo --seconds 20
 
 ## 쓰러짐 규칙 영상 확인 (PC 전용)
 
-`tools/fall_video_check.py`는 영상 파일을 탐지 어댑터(`app/detection_adapter.py`)로 탐지·추적한 뒤 `RuleEngine`에 넣어 쓰러짐 이벤트와 프레임별 bbox 비율(픽셀 기준)을 기록한다. **ultralytics·opencv가 필요한 PC 전용 도구**라 컨테이너 이미지에는 들어가지 않는다.
+`tools/fall_video_check.py`는 영상 파일을 탐지 어댑터(`app/detection_adapter.py`)로 탐지·추적한 뒤 `RuleEngine`에 넣어 쓰러짐 이벤트와 프레임별 bbox 비율(픽셀 기준)을 기록한다. **ultralytics·opencv가 필요한 PC 전용 도구**라 컨테이너 이미지에는 들어가지 않는다. 가중치는 탐지 어댑터와 같이 `MODEL_PATH` 환경변수로 받는다.
 
 ```bash
-py -3.12 -m pip install ultralytics opencv-python pytest tzdata   # 처음 한 번
 cd engine
+py -3.12 -m pip install -r requirements.txt opencv-python pytest tzdata   # 처음 한 번
 export MODEL_PATH="/c/path/to/yolo26s-person-v3.pt"              # 가중치 경로 (커밋 금지)
 py -3.12 tools/fall_video_check.py --video "/d/fall/01.mp4" --out-dir "$HOME/fall_check" --lying 12.0-25.5 --annotate
 ```

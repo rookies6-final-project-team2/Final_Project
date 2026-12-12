@@ -72,12 +72,9 @@ def make_adapter(camera_id):
     model_path = os.environ.get("MODEL_PATH")
     if not model_path or not Path(model_path).is_file():
         sys.exit("MODEL_PATH 환경변수에 가중치(.pt) 파일 경로를 지정하세요")
-    from app.detection_adapter import DetectionAdapter  # ultralytics가 필요해 여기서 가져옴
+    from app.detection_adapter import DetectionAdapter  # ultralytics가 필요해 여기서 가져옴. MODEL_PATH를 직접 읽음
 
-    class _Adapter(DetectionAdapter):
-        WEIGHT_PATH = Path(model_path)
-
-    return _Adapter(camera_id)
+    return DetectionAdapter(camera_id)
 
 
 def describe(values):
