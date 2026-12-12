@@ -41,6 +41,12 @@ docker compose logs -f gst-engine
 ```
 로그에 `ROI 설정 ...`, `모델 로드 ...`, `[frame 30] 1280x720 pts_s=... ntp=... delay_ms=...`, `[cam1][mqtt] 접속됨`이 찍히면 정상. 각 값의 의미는 [`infra/README.md`](../infra/README.md)의 "수신 파이프라인" 참고.
 
+Windows Git Bash에서 `/config/...` 같은 컨테이너 경로를 명령 앞 환경변수로 넘기면 Git Bash가 `C:/Program Files/Git/config/...`로 바꿔 버린다(이 경우 로그에 ROI 설정 오류가 나오고 `config_source: "none"`). `.env`에 적으면 문제없고, 명령에서 넘길 때는 앞에 `MSYS_NO_PATHCONV=1 MSYS2_ENV_CONV_EXCL='*'`를 붙인다.
+```bash
+MSYS_NO_PATHCONV=1 MSYS2_ENV_CONV_EXCL='*' MODEL_HOST_PATH=./model/runs/detect/daynight_v3_960/weights/best.pt \
+ROI_CONFIG_PATH=/config/roi/roi_cam1_demo.json docker compose up -d --build gst-engine
+```
+
 수신만 확인할 때(모델 없이):
 ```bash
 docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
