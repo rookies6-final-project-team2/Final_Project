@@ -8,7 +8,7 @@ AI 엔진: GStreamer RTSP 수신, 프레임별 타임스탬프 추출 → 사람
 - 탐지 어댑터는 `main(on_frame=소비자)` 또는 `CameraReceiver(cam_id, url, on_frame=소비자)`로 연결한다. 소비자는 디코딩한 프레임마다 `ReceivedFrame` 하나를 받는다.
 - `bgr`는 보관 가능한 원본 크기 `uint8[height,width,3]` 복사본이다. `camera_id`, `width`, `height`, `recv_ts`와 함께 전달한다. 시각은 UTC Unix 밀리초이며, RTCP SR 기준 시각이 있으면 `ts_source="ntp"`, 없으면 `ts_source="recv"`와 `ts=recv_ts`를 사용한다.
 - 소비자는 카메라별 스트리밍 스레드에서 동기 호출된다. 시간이 오래 걸리는 추론은 소비자에서 작업 큐로 넘긴다. `PRINT_EVERY`는 로그 주기에만 적용된다.
-- MQTT 발행 모듈(3.6)과 판정 규칙 모듈(침입)이 있다. 수신 → 탐지 → 판정 → 발행을 프레임 루프에 연결하는 작업은 12/15 엔진 연동에서 한다. 아래 "MQTT 발행" 참고
+- MQTT 발행 모듈(3.6)과 판정 규칙 모듈(침입·배회·쓰러짐)이 있다. 수신 → 탐지 → 판정 → 발행을 프레임 루프에 연결하는 작업은 12/15 엔진 연동에서 한다. 아래 "MQTT 발행" 참고
 - 프레임 키는 `(camera_id, engine_run_id, frame_seq)`다. 실행 ID(UUID)는 한 엔진 프로세스의 모든 카메라가 공유한다. 번호는 카메라별로 0부터 시작하고 RTSP 재연결 후에도 이어진다. 엔진 프로세스를 재시작하면 실행 ID가 바뀌고 번호도 0부터 다시 시작한다.
 
 ## 구조
@@ -23,7 +23,10 @@ engine/
 │  ├─ mqtt_messages.py  # MQTT 메시지 만들기 (detections · events · status · offline)
 │  ├─ mqtt_publisher.py # MQTT 발행기 (카메라당 연결 1개, LWT, 끊김 시 events 큐)
 │  └─ publish_demo.py   # samples 로 발행기를 돌려 보는 데모 (통합 확인용)
-└─ tests/               # pytest (engine/ 에서 python -m pytest tests -q)
+├─ tests/               # pytest (engine/ 에서 python -m pytest tests -q)
+├─ tools/
+│  └─ fall_video_check.py # 쓰러짐 규칙 영상 확인 (PC 전용, ultralytics·opencv 필요)
+└─ validation/          # 영상·실물 확인 결과 기록
 ```
 
 ## 실행 방법
@@ -135,6 +138,28 @@ python -m app.publish_demo --seconds 20
 | `[warn] 접속 거부 rc=5` | 계정 · 비밀번호 오류 |
 | `[warn] 접속 실패 …` | 주소 · 터널 · CA 인증서 문제 (TCP · TLS 단계) |
 | `[warn] 접속 끊김 rc=7` | 브로커가 끊음 (브로커 재시작, TLS 포트에 TLS 없이 접속 등) |
+
+## 쓰러짐 규칙 영상 확인 (PC 전용)
+
+`tools/fall_video_check.py`는 영상 파일을 탐지 어댑터(`app/detection_adapter.py`)로 탐지·추적한 뒤 `RuleEngine`에 넣어 쓰러짐 이벤트와 프레임별 bbox 비율(픽셀 기준)을 기록한다. **ultralytics·opencv가 필요한 PC 전용 도구**라 컨테이너 이미지에는 들어가지 않는다. 가중치는 탐지 어댑터와 같이 `MODEL_PATH` 환경변수로 받는다.
+
+```bash
+cd engine
+py -3.12 -m pip install -r requirements.txt opencv-python pytest tzdata   # 처음 한 번
+export MODEL_PATH="/c/path/to/yolo26s-person-v3.pt"              # 가중치 경로 (커밋 금지)
+py -3.12 tools/fall_video_check.py --video "/d/fall/01.mp4" --out-dir "$HOME/fall_check" --lying 12.0-25.5 --annotate
+```
+
+| 인자 | 뜻 |
+|---|---|
+| `--video` | 영상 파일 경로 (필수) |
+| `--out-dir` | 결과 폴더 (필수, 저장소 밖 권장). `{영상}_events.jsonl`, `{영상}_ratios.csv`, `{영상}_summary.md`, `--annotate` 시 `{영상}_annotated.mp4` |
+| `--config` | ROI 설정 (기본 `docs/interface/samples/roi_cam1.json`) |
+| `--lying` | 실제로 누워 있는 구간(초, 쉼표로 여러 개). 누운·서 있는 구간별 비율 분포, 누운 시각 → start 지연, 누운 구간 안 흔들림(기준 미만) 횟수를 요약 |
+| `--target-fps` | 이 fps로 프레임을 건너뛰어 처리 (실제 카메라 fps 흉내) |
+
+- ts는 영상 시작을 0ms로 한 프레임 시각(`frame_index × 1000 / fps`)이다.
+- 영상·가중치·출력 파일은 커밋하지 않는다. 요약(`_summary.md`)만 `validation/`의 결과 문서에 옮겨 적는다.
 
 ## 의존성 설치
 
