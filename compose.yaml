@@ -45,8 +45,11 @@ services:
       MQTT_PASSWORD_CAM2: ${ENGINE_MQTT_PASSWORD_CAM2:-}
       EVENT_LOG_PATH: ${EVENT_LOG_PATH:-}
       ENGINE_VERSION: ${APP_VERSION:-develop}
+      MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v3.pt}   # 컨테이너 안 가중치 경로
     volumes:
       - ./infra/certs:/certs:ro
+      # 가중치(.pt)는 이미지에 넣지 않고 읽기 전용으로 마운트 (공유 드라이브에서 받아 둠)
+      - ${MODEL_HOST_PATH:-./engine/app/weight/yolo26s-person-v3.pt}:${MODEL_PATH:-/models/yolo26s-person-v3.pt}:ro
 
   mosquitto:
     image: eclipse-mosquitto:2.1.2-alpine
