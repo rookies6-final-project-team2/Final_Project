@@ -49,7 +49,7 @@ services:
       ENGINE_VERSION: ${APP_VERSION:-develop}
       MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v3.pt}   # 컨테이너 안 가중치 경로
       # ROI 설정 파일(컨테이너 안 경로, 규격서 3.4). 비우면 그 카메라는 판정 없이 detections · status 만 발행
-      ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1.json}   # 낮 시연은 /config/roi/roi_cam1_demo.json
+      ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1.json}   # 시연 영상(compose.demo.yaml)은 /config/roi/roi_cam1_trespass03.json
       ROI_CONFIG_PATH_CAM2: ${ROI_CONFIG_PATH_CAM2:-}
     volumes:
       - ./infra/certs:/certs:ro

@@ -294,3 +294,17 @@ def test_status_not_delayed_by_tick_jitter():
     clock.now += 0.98  # 마지막 발행 뒤 4.9초
     assert pipe.tick("online") is not None
     assert len(pub.of("status")) == 2
+
+
+def test_trespass03_demo_roi_loads():
+    """시연 영상용 ROI(roi_cam1_trespass03.json)가 엔진에서 그대로 읽히고, 대문 앞 발 위치만 침입 대상이다."""
+    setup = load_roi_setup("cam1", SAMPLES / "roi_cam1_trespass03.json")
+    assert setup.rule_engine is not None and setup.config_source == "file" and setup.config_version == 3
+    gate = [0.60, 0.45, 0.66, 0.60]  # 70초 무렵 대문 앞 침입자, 기준점 (0.63, 0.60)
+    alley = [0.30, 0.10, 0.34, 0.27]  # 18초 무렵 골목 행인, 기준점 (0.32, 0.27)
+    out = setup.rule_engine.process({"ts": 1000, "ts_source": "ntp", "width": 1280, "height": 720, "objects": [
+        {"track_id": 1, "class": "person", "conf": 0.9, "bbox": gate},
+        {"track_id": 2, "class": "person", "conf": 0.9, "bbox": alley},
+    ]})
+    roi_ids = {o["track_id"]: o["roi_ids"] for o in out["objects"]}
+    assert roi_ids[1] == ["roi-gate", "roi-full"] and roi_ids[2] == ["roi-full"]

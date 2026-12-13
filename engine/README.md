@@ -65,7 +65,7 @@ docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
 | `RTSP_LATENCY_MS` | `200` | 지터버퍼 최대 대기(ms) |
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
 | `MODEL_PATH` | compose: `/models/yolo26s-person-v3.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
-| `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시연은 `/config/roi/roi_cam1_demo.json` |
+| `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시험은 `/config/roi/roi_cam1_demo.json`, 시연 영상(`compose.demo.yaml`)은 `/config/roi/roi_cam1_trespass03.json` |
 | `ROI_CONFIG_PATH_CAM2` | (비움) | cam2 ROI 설정 파일. 비우면 cam2는 판정 없이 detections · status만 |
 
 MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
