@@ -1,0 +1,35 @@
+== 필터링 ==
+라벨 JSON            866,204 (오류 0)
+  비IR               427,735
+  IR                 438,469
+    장면 이름 형식 다름 0
+    R 외 지점        86,471
+    제외 이벤트(오토바이주행) 0
+    후보               351,998
+      탑승자 포함 제외   57,234
+      탈것 박스를 뺀 이미지 61,855
+      박스 오류          0
+      원천 이미지 없음    0
+
+== 고르기 전 후보 (split × 종류) ==
+train: fall 61,562, prepost 33,189, other 92,829, background 0
+val: fall 23,220, prepost 12,736, other 15,430, background 0
+test: fall 23,705, prepost 12,059, other 20,034, background 0
+
+== 고른 이미지 (간격 fall 3, prepost 5, other 15, background 0) ==
+train: 이미지 33,344, 사람 박스 60,867 | fall 20,517, prepost 6,641, other 6,186, background 0 | 순수 쓰러짐 이벤트 4,831
+val: 이미지 11,319, 사람 박스 20,320 | fall 7,744, prepost 2,547, other 1,028, background 0 | 순수 쓰러짐 이벤트 1,968
+test: 이미지 11,660, 사람 박스 21,194 | fall 7,910, prepost 2,413, other 1,337, background 0 | 순수 쓰러짐 이벤트 1,669
+
+== 지점별 쓰러짐 프레임 (고른 뒤, 그중 순수 쓰러짐 이벤트) ==
+test R00003: 4,350 (1,113)
+test R00007: 3,560 (556)
+train R00001: 3,256 (1,010)
+train R00004: 4,627 (1,306)
+train R00005: 4,427 (453)
+train R00008: 2,218 (452)
+train R00009: 3,447 (705)
+train R00010: 1,988 (351)
+train R00011: 554 (554)
+val R00002: 3,673 (959)
+val R00006: 4,071 (1,009)

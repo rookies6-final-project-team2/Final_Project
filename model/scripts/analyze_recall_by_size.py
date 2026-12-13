@@ -6,6 +6,8 @@
   2) 자세(서 있음 / 누워 있음: 가로 > 세로)별 Recall
   3) 카메라(지점)별 Recall              → 특정 장소에 몰려 있는지
   4) conf 임계값별 전체 Recall·오탐 수  → 임계값을 낮추면 얼마나 회복되는지
+  5) --meta (convert_night_ir_event.py 의 meta.csv) 를 주면 지점·종류·이벤트별,
+     순수 쓰러짐 이벤트(사람 1명) 프레임의 지점별 Recall도 함께 본다
   각 표는 conf 임계값 여러 개(0.001, 0.1, 0.25, 0.5)로 함께 계산한다.
 
 출력 (--out 폴더)
@@ -135,6 +137,7 @@ def main():
     ap.add_argument("--reuse-preds", action="store_true")
     ap.add_argument("--ul-json", default="",
                     help="Ultralytics 'yolo val ... save_json=True' 가 만든 predictions.json 을 예측으로 사용 (val 과 같은 전처리)")
+    ap.add_argument("--meta", default="", help="meta.csv (file, site, kind, event 열). 주면 그룹별 Recall 추가")
     ap.add_argument("--vis", type=int, default=40, help="그림으로 저장할 이미지 수")
     ap.add_argument("--confs", default="0.001,0.1,0.25,0.5",
                     help="표에 쓸 conf 임계값 목록. 'f1' 을 넣으면 F1이 가장 높은 conf를 자동으로 찾아 추가 (예: f1,0.05,0.1,0.25)")
@@ -149,6 +152,10 @@ def main():
     img_dir = os.path.join(args.data, "images", args.split)
     lab_dir = os.path.join(args.data, "labels", args.split)
     cache = os.path.join(args.out, "preds.json")
+    meta = {}
+    if args.meta:
+        with open(args.meta, encoding="utf-8-sig") as f:
+            meta = {r["file"]: r for r in csv.DictReader(f) if r.get("split", args.split) == args.split}
 
     if args.ul_json:
         from PIL import Image
@@ -219,7 +226,15 @@ def main():
             fp_total[c] += fp
             for g, ok in zip(gts, hit):
                 bh, bw = g[3] - g[1], g[2] - g[0]
-                for key in ("전체", h_bin(bh), "누움(w>h)" if bw > bh else "서있음", "cam:" + cam):
+                keys = ["전체", h_bin(bh), "누움(w>h)" if bw > bh else "서있음", "cam:" + cam]
+                m = meta.get(name)
+                if m:
+                    keys += ["site:" + m["site"], "kind:" + m["kind"], "event:" + m["event"]]
+                    if m["kind"] == "fall":
+                        keys += ["fall:" + m["site"], "fallpose:" + ("누움(w>=1.2h)" if bw >= 1.2 * bh else "그 밖")]
+                        if m["event"] == "쓰러짐":
+                            keys += ["pure:" + m["site"], "pure:전체"]
+                for key in keys:
                     st[(key, c)][1] += 1
                     st[(key, c)][0] += int(ok)
             if c == (0.25 if 0.25 in CONF_THS else CONF_THS[len(CONF_THS) // 2]):
@@ -245,9 +260,16 @@ def main():
     lines += table("카메라별", cams, st)
     lines.append("카메라 평균(카메라마다 같은 가중치): " + "  ".join(
         f"R@{c}={sum(st[(k, c)][0] / st[(k, c)][1] for k in cams if st[(k, c)][1]) / max(len(cams), 1):.3f}" for c in CONF_THS))
-    lines.append("\n== conf별 오탐(매칭 안 된 예측) 수 ==")
+    if meta:
+        for title, pre in (("순수 쓰러짐 이벤트(사람 1명) 프레임, 지점별", "pure:"), ("쓰러짐 프레임 전체, 지점별", "fall:"),
+                           ("쓰러짐 프레임 자세별", "fallpose:"), ("지점별 (모든 프레임)", "site:"),
+                           ("종류별 (fall·prepost·other)", "kind:"), ("이벤트별 (모든 프레임)", "event:")):
+            lines += table(title, sorted({k[0] for k in st if k[0].startswith(pre)}), st)
+    lines.append("\n== conf별 오탐(매칭 안 된 예측) 수와 전체 P·R ==")
     for c in CONF_THS:
-        lines.append(f"conf {c:<5}: 오탐 {fp_total[c]:,}개 (이미지당 {fp_total[c] / max(n_img, 1):.2f})")
+        tp_c, n_c = st[("전체", c)]
+        lines.append(f"conf {c:<5}: 오탐 {fp_total[c]:,}개 (이미지당 {fp_total[c] / max(n_img, 1):.2f}), "
+                     f"P {tp_c / max(tp_c + fp_total[c], 1):.3f}, R {tp_c / max(n_c, 1):.3f}")
     # 놓친 사람 중 작은 사람 비율
     tot_miss = sum(1 for _ in missed_rows)
     small_miss = sum(1 for r in missed_rows if r[6] < 80)
