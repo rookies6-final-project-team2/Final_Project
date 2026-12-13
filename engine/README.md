@@ -192,7 +192,8 @@ py -3.12 tools/fall_video_check.py --video "/d/fall/01.mp4" --out-dir "$HOME/fal
 - 모든 의존성은 `Dockerfile`에서 apt로 설치 (GStreamer 플러그인, `python3-gi`, `python3-numpy`, `python3-paho-mqtt` 1.6.1)
 - GStreamer Python 바인딩(`gi`)은 pip 설치가 까다로워 **컨테이너 안에서 개발·실행하는 것을 기본**으로 함
 - YOLO 등 pip 패키지를 추가하게 되면 이 폴더에 `requirements.txt`를 만들고 `Dockerfile`에서 설치
-- GPU 추론을 붙일 때는 베이스 이미지를 `nvidia/cuda:*-runtime-ubuntu24.04` 계열로 바꾸고 compose에 GPU 설정 추가 (infra와 함께 진행)
+- GPU 추론: 루트 `compose.gpu.yaml`을 덧붙인다(`docker compose -f compose.yaml -f compose.gpu.yaml up -d gst-engine`). pip로 설치되는 torch에 CUDA가 들어 있어 베이스 이미지는 바꾸지 않는다. GPU가 2장이면 `.env`의 `ENGINE_GPU_ID`로 엔진 GPU를 고른다
+- 12/13 데스크톱(RTX 4060 Ti, torch 2.15+cu132)에서 시연 영상 15fps를 모든 프레임 추론
 
 ## 이미지
 

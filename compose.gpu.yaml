@@ -1,0 +1,16 @@
+# 엔진(gst-engine)을 NVIDIA GPU로 추론할 때 덧붙이는 설정
+#   docker compose -f compose.yaml -f compose.gpu.yaml up -d gst-engine
+#   시연 영상과 함께: docker compose -f compose.yaml -f compose.demo.yaml -f compose.gpu.yaml up -d
+# 엔진 이미지는 pip로 CUDA 포함 torch를 설치하므로 베이스 이미지는 바꾸지 않는다.
+# 컨테이너가 GPU를 보면 YOLO가 자동으로 cuda:0을 쓴다(컨테이너 안에서는 할당된 GPU가 0번).
+# 확인: docker compose ... exec gst-engine python3 -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+# 서버(GPU 2장)에서는 ENGINE_GPU_ID로 엔진이 쓸 GPU 번호를 지정한다(호스트 nvidia-smi 번호).
+services:
+  gst-engine:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${ENGINE_GPU_ID:-0}"]
+              capabilities: [gpu]
