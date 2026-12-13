@@ -20,6 +20,7 @@
 (저장소 루트)/
 ├─ compose.yaml                 # mediamtx + gst-engine + mosquitto 함께 실행
 ├─ compose.demo.yaml            # cam1 을 시연용 송출 영상으로 바꿔 띄울 때 덧붙임 (2-5)
+├─ compose.gpu.yaml             # 엔진을 NVIDIA GPU로 추론할 때 덧붙임 (ENGINE_GPU_ID)
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
 │  ├─ README.md                 # 이 문서
@@ -488,5 +489,5 @@ docker compose logs -f gst-engine                           # [cam2] [info] 첫 
 
 `rtsp_receiver.py`의 `CameraReceiver._on_new_sample()` 안에서 `frame`(numpy BGR)을 `self.cam_id`와 함께 YOLO(탐지 어댑터 3.11)에 넘기고,
 `ntp_unix`(없으면 `pts_s`)를 MQTT 메시지에 넣어 발행하면 수행계획서 2단계 구조가 완성됨
-GPU 추론을 붙일 때는 베이스 이미지를 `nvidia/cuda:*-runtime-ubuntu24.04` 로 바꾸고
-compose에 `gpus: all` (또는 `deploy.resources.reservations.devices`)을 추가하면 됨
+GPU 추론은 루트 `compose.gpu.yaml`을 덧붙인다(`deploy.resources.reservations.devices`, GPU 번호는 `.env`의 `ENGINE_GPU_ID`).
+엔진 이미지의 pip torch에 CUDA가 들어 있어 베이스 이미지는 바꾸지 않는다
