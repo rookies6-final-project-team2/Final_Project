@@ -10,6 +10,15 @@ val은 세 데이터의 val 전체.
   python train_daynight_event.py train   # 학습
   python train_daynight_event.py eval    # v3·v4를 야간·주간·사건사고 test로 평가 → eval.csv, 사건사고 그룹별 Recall
 
+v5 (사건사고 train 절반 머리 블러, 야간 1/2, 3 epoch)
+  python scripts/blur_heads.py --data C:/night_ir_event --out C:/night_ir_event_half --splits train --fraction 0.5
+  python scripts/blur_heads.py --data C:/night_ir_event --out C:/night_ir_event_blur --splits val,test --fraction 1.0
+  python scripts/train_daynight_event.py --name daynight_event_blur_v5_960 --night-every 2 \
+      --yaml "C:/Object Detection/Data/data_daynight_event_v5.yaml" --event-train C:/night_ir_event_half/images/train \
+      train --epochs 3 --close-mosaic 1
+  python scripts/train_daynight_event.py eval --event-blur C:/night_ir_event_blur \
+      --models v5=runs/detect/daynight_event_blur_v5_960/weights/best.pt --tag v5
+
 eval 지표
   - P·R·mAP50·mAP50-95: Ultralytics val (각 모델의 F1 최대 conf에서의 P·R)
   - F1 최대 conf, conf 0.10(엔진 운영값)에서의 P·R: val이 저장한 predictions.json을 IoU 0.5로 다시 매칭
@@ -54,7 +63,7 @@ def write_yaml(a):
         "# 사건사고(쓰러짐 보강) + 야간 객체데이터 일부 + 주간 CCTV",
         "path: ''",
         "train:",
-        f"  - '{(EVENT / 'images/train').as_posix()}'",
+        f"  - '{(Path(a.event_train) if a.event_train else EVENT / 'images/train').as_posix()}'",
         f"  - '{replay.as_posix()}'",
         f"  - '{(DAY / 'images/train').as_posix()}'",
         "val:",
@@ -64,7 +73,7 @@ def write_yaml(a):
         "",
     ]
     YAML.write_text("\n".join(lines), encoding="utf-8")
-    n_ev, n_day = len(images_in(EVENT / "images/train")), len(images_in(DAY / "images/train"))
+    n_ev, n_day = len(images_in(Path(a.event_train) if a.event_train else EVENT / "images/train")), len(images_in(DAY / "images/train"))
     print(f"통합 yaml: {YAML}")
     print(f"train: 사건사고 {n_ev:,} + 야간 {len(files):,} (1/{a.night_every}) + 주간 {n_day:,} = {n_ev + len(files) + n_day:,}")
     return YAML
@@ -117,9 +126,15 @@ def evaluate(a):
     from ultralytics import YOLO
     v4 = Path(a.v4) if a.v4 else PROJECT / a.name / "weights/best.pt"
     models = [("v3", V3), ("v4", v4)]
+    if a.models:
+        models = [(k, Path(v)) for k, v in (x.split("=", 1) for x in a.models.split(","))]
     sets = [("야간 test", "night", NIGHT, NIGHT / "data.yaml"),
             ("주간 test", "day", DAY, DAY / "data_day.yaml"),
             ("사건사고 test", "event", EVENT, EVENT / "data.yaml")]
+    if a.event_blur:
+        sets.append(("사건사고 test (머리 블러)", "eventblur", Path(a.event_blur), Path(a.event_blur) / "data.yaml"))
+    if a.sets:
+        sets = [s for s in sets if s[1] in a.sets.split(",")]
     out_dir = PROJECT / f"{a.name}_eval"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -137,14 +152,14 @@ def evaluate(a):
             rows.append([mname, dname, f"{m.box.mp:.3f}", f"{m.box.mr:.3f}", f"{m.box.map50:.3f}", f"{m.box.map:.3f}",
                          f"{best:.2f}", f"{bp:.3f}", f"{br:.3f}", f"{p10:.3f}", f"{r10:.3f}", run])
             print(rows[-1], flush=True)
-            if key in ("event", "night"):
+            if key in ("event", "eventblur", "night"):
                 cmd = [sys.executable, str(HERE / "analyze_recall_by_size.py"), "--model", mname, "--data", str(root),
                        "--out", str(out_dir / f"{mname}_{key}"), "--ul-json", str(ul_json),
                        "--confs", f"{OP_CONF},{best:.2f},f1", "--vis", "0"]
-                if key == "event":
-                    cmd += ["--meta", str(root / "meta.csv")]
+                if key in ("event", "eventblur"):
+                    cmd += ["--meta", str(EVENT / "meta.csv")]
                 subprocess.run(cmd, check=True)
-    out = out_dir / "eval.csv"
+    out = out_dir / f"eval{'_' + a.tag if a.tag else ''}.csv"
     with open(out, "w", newline="", encoding="utf-8-sig") as f:
         wr = csv.writer(f)
         wr.writerow(["모델", "데이터", "P", "R", "mAP50", "mAP50-95", "F1 최대 conf", "P@F1최대", "R@F1최대",
@@ -163,6 +178,7 @@ def main():
     ap.add_argument("--yaml", default=str(YAML), help="만들 통합 data yaml 경로")
     ap.add_argument("--night-every", type=int, default=3, help="야간 train에서 몇 장마다 1장 쓸지")
     ap.add_argument("--name", default=NAME)
+    ap.add_argument("--event-train", default="", help="사건사고 train 이미지 폴더 (기본: --event/images/train, v5는 머리 블러 절반 사본)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("yaml")
     t = sub.add_parser("train")
@@ -174,6 +190,10 @@ def main():
     t.add_argument("--close-mosaic", type=int, default=2)
     e = sub.add_parser("eval")
     e.add_argument("--v4", default="", help="v4 가중치 (기본: runs/detect/<name>/weights/best.pt)")
+    e.add_argument("--models", default="", help="모델이름=가중치 쉼표 목록 (주면 v3·v4 기본값 대신)")
+    e.add_argument("--event-blur", default="", help="머리 블러 평가 사본 루트 (blur_heads.py 출력)")
+    e.add_argument("--sets", default="", help="평가할 데이터 키 쉼표 목록 (night,day,event,eventblur)")
+    e.add_argument("--tag", default="", help="eval_<tag>.csv 로 저장")
     a = ap.parse_args()
     EVENT, NIGHT, DAY, V3, YAML = Path(a.event), Path(a.night), Path(a.day), Path(a.v3), Path(a.yaml)
     if a.cmd == "yaml":
