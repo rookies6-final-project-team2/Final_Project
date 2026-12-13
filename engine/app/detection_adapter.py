@@ -6,6 +6,10 @@ import numpy as np
 from ultralytics.trackers.byte_tracker import BYTETracker
 from ultralytics.utils import YAML,IterableSimpleNamespace
 from ultralytics.utils.checks import check_yaml
+try:
+    from app.box_filter import nested_keep_indices
+except ImportError:  # 컨테이너에서는 /app 이 작업 폴더
+    from box_filter import nested_keep_indices
 # 카메라 한 대의 프레임을 받아 규칙 모듈에 전달할 FrameInput을 만든다.
 class DetectionAdapter:
     MODEL_ID="yolo26s-person-v3"
@@ -71,6 +75,12 @@ class DetectionAdapter:
         results=self.model.predict(source=frame,imgsz=self.IMGSZ,conf=self.CONF, verbose=False)
         # 한 프레임을 입력했으므로 results[0].boxes에 이번 프레임에서 탐지한 모든 사람의 박스가 있다.
         boxes=results[0].boxes
+        # 같은 사람 위에 겹쳐 잡힌 좁은 박스를 추적기에 넣기 전에 버린다(box_filter.py).
+        # 남기지 않으면 짧은 트랙이 되어 이벤트를 따로 만들고 메인 트랙 ID를 가져가기도 한다.
+        if len(boxes)>1:
+            keep=nested_keep_indices(boxes.xyxy.tolist(), boxes.conf.tolist())
+            if len(keep)<len(boxes):
+                boxes=boxes[keep]
         # 검출 순서를 유지한다. 아직 추적 ID가 없는 사람도 목록에 남긴다.
         detections=[]
         # 같은 순번의 픽셀 좌표와 신뢰도를 한 사람의 검출로 묶는다.
