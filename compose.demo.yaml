@@ -1,0 +1,8 @@
+# 시연용 송출 영상(3.4)으로 cam1 을 바꿔 띄울 때만 compose.yaml 위에 덧붙여 씀
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx
+# 영상 파일은 저장소에 올리지 않음 (.gitignore 의 videos/ · *.mp4). 만드는 법은 infra/README.md 2-5
+services:
+  mediamtx:
+    volumes:
+      # 이미지 안 /videos/cam1.mp4 (강사 기본 영상) 를 시연 영상으로 가림. mediamtx.yml 의 cam1 runOnInit 은 그대로
+      - ${DEMO_CAM1_VIDEO:-./videos/demo/demo_cam1.mp4}:/videos/cam1.mp4:ro

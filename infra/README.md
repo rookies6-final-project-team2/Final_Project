@@ -19,15 +19,19 @@
 ```
 (저장소 루트)/
 ├─ compose.yaml                 # mediamtx + gst-engine + mosquitto 함께 실행
+├─ compose.demo.yaml            # cam1 을 시연용 송출 영상으로 바꿔 띄울 때 덧붙임 (2-5)
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
 │  ├─ README.md                 # 이 문서
+│  ├─ demo/
+│  │  └─ trespass03_blur.json   # 시연 영상 전용 블러 위치 (번호판 · 오검출 자리 좌표, 2-5)
 │  ├─ mediamtx/
 │  │  └─ mediamtx.yml           # MediaMTX 설정: cam1 가상 카메라 · cam2 실습실 카메라 직접 수신 · 공통 녹화 · Playback (2-2)
 │  ├─ mosquitto/
 │  │  └─ mosquitto.conf          # MQTT 브로커 설정 (4-5)
 │  └─ scripts/
-│     └─ check_playback_lag.py  # 녹화 반영 지연 측정 (4-6)
+│     ├─ check_playback_lag.py  # 녹화 반영 지연 측정 (4-6)
+│     └─ make_demo_video.py     # 시연용 송출 영상 자르기 · 재인코딩 · 블러 · ffprobe 기록 (2-5)
 └─ engine/                      # AI 엔진 (현재: GStreamer 수신부, 자세한 내용은 engine/README.md)
    ├─ Dockerfile                # GStreamer 1.24 + Python 이미지
    ├─ .dockerignore
@@ -116,6 +120,71 @@ docker logs -f mediamtx       # Ctrl+C 로 로그 보기 종료 (컨테이너는
 ```powershell
 docker rm -f mediamtx
 ```
+
+### 2-5. 시연용 송출 영상 만들기 (WBS 3.4)
+
+원본 영상을 영상 스트림 명세서 v0.6 4장 공통 출력 규격으로 바꾸고, cam1 경로로 반복 송출합니다. 아래 명령은 Git Bash 기준이고 저장소 루트에서 실행합니다.
+
+| 항목 | 목표 | 근거 |
+|---|---|---|
+| 트랙 | 영상 1개, 오디오 없음 | 명세서 4장 |
+| 코덱 | H.264 Constrained Baseline, B-frame 없음 (`has_b_frames=0`) | 명세서 4장, RQ-STR-1. B-frame이 있으면 WebRTC 재생이 안 됨 (7. 자주 나는 오류) |
+| 키프레임 | 1초 (15fps에서 GOP 15) | 명세서 4장 |
+| 해상도 · fps | 1280x720, 15fps (비율 유지, 남는 곳은 검은 여백) | 명세서 4장 상한 1920x1080 · 15fps. ROI · bbox가 송출 화면 기준 0~1 좌표라 cam1 기존 크기를 유지 |
+| 비트레이트 | 1.8 Mbps 목표 (720p 상한 2 Mbps) | 명세서 4장 |
+| 반복 경계 | 첫 · 마지막 장면에 사람 없음 | 명세서 0장, RQ-STR-1 |
+| 얼굴 · 번호판 | 식별 가능한 얼굴 블러. 번호판도 함께 가림 | 명세서 0장 영상 취급 (번호판은 개인정보라 함께 가림, 해석) |
+| 보관 | 원본 · 변환 영상은 저장소와 공개 링크에 올리지 않음. 로컬 `videos/demo/` (`.gitignore`) | 명세서 0장 |
+
+**1) 준비**: ffmpeg · ffprobe가 PATH에 있어야 하고, 블러와 경계 확인에는 `pip install ultralytics opencv-python`이 필요합니다. 기본 Python에 깔면 numpy 2.x 때문에 다른 패키지와 충돌할 수 있어 저장소 안 가상환경(`python -m venv .venv`, `.gitignore`에 있음)을 권장합니다. 첫 실행 때 사람 탐지 `yolo11n.pt`와 얼굴 위치용 `yolo11n-pose.pt`를 자동으로 받습니다 (`--model`로 팀 v3 `best.pt`도 지정 가능).
+
+**2) 원본 확인**: 원본 규격을 기록하고, 사람이 없는 구간을 찾습니다.
+```bash
+mkdir -p videos/demo
+python infra/scripts/make_demo_video.py videos/demo/원본.mp4 --probe-only
+# 20초 간격 썸네일 16칸 (0초, 20초, 40초 ...). 사람이 없는 칸 근처를 VLC에서 프레임 단위로 확인
+ffmpeg -v error -y -i videos/demo/원본.mp4 -vf "fps=1/20,scale=320:-1,tile=4x4" -frames:v 1 videos/demo/overview.png
+```
+`--probe-only`는 변환 전 규격을 `원본.mp4.ffprobe.json`에 남깁니다(변환 전 증빙). 시작 · 끝 모두 앞뒤 1초 이상 사람이 없는 초를 고릅니다.
+
+**3) 자르기 · 재인코딩 · 블러 · ffprobe 기록**: `--ss` · `--to`는 사람이 없는 장면의 초입니다.
+```bash
+# 블러 위치 파일이 필요 없는 영상 (얼굴만 블러)
+python infra/scripts/make_demo_video.py videos/demo/원본.mp4 videos/demo/결과.mp4 --ss <시작초> --to <끝초> --blur --check-edges
+
+# 블러 위치 파일이 있는 영상 (예: 시연 영상 trespass03)
+python infra/scripts/make_demo_video.py videos/demo/146-5_cam02_trespass03_place01_day_summer.mp4 videos/demo/demo_cam1.mp4 \
+  --ss 150 --to 301.5 --blur --annot infra/demo/trespass03_blur.json --check-edges
+```
+- `--blur`: 사람을 찾고(YOLO), 자세 추정(YOLO pose)의 눈 · 코 · 귀 위치로 얼굴만 흐리게 합니다. 점을 못 찾은 프레임은 직전 얼굴 위치, 어깨 위, 사람 박스 위쪽 순으로 어림합니다.
+- `--annot`: 영상별 블러 위치 파일입니다. 번호판은 자동으로 찾지 못하므로 보이는 번호판의 시각별 좌표(`plates`)와, 사람으로 잘못 잡히는 고정 물체 자리(`ignore_person`)를 적습니다. 번호판이 안 보이거나 원본에 이미 가려져 있고 오검출도 없으면 뺍니다. 형식은 `infra/demo/trespass03_blur.json`과 스크립트의 `load_annot` 설명을 봅니다.
+
+끝에 `[OK]`만 나오면 규격을 만족합니다. `videos/demo/demo_cam1.mp4.ffprobe.json`이 ffprobe 기록이고, 결과 표를 아래 "송출 파일 기록"에 옮겨 적습니다. `[NG] 반복 경계`가 나오면 `--ss` · `--to`를 옮깁니다.
+
+**4) cam1으로 송출**: `compose.demo.yaml`이 이미지 안 `/videos/cam1.mp4`를 시연 영상으로 가립니다. 파일이 없으면 Docker가 같은 이름의 빈 폴더를 만들어 송출이 실패하므로 3)을 먼저 합니다.
+```bash
+docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx
+ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,profile,width,height,r_frame_rate,has_b_frames -of default=nw=1 rtsp://localhost:8554/cam1
+```
+반복 경계를 두 번 넘기며 끊김이 없는지는 320초를 받아 프레임 간격을 봅니다 (151.5초 파일 기준, 약 5분).
+```bash
+ffprobe -v error -rtsp_transport tcp -read_intervals "%+320" -select_streams v -show_entries frame=best_effort_timestamp_time -of csv=p=0 rtsp://localhost:8554/cam1 \
+  | python -c "import sys; t=[float(x.strip(',')) for x in sys.stdin.read().split() if x.strip(',') not in ('N/A','')]; d=[b-a for a,b in zip(t,t[1:])]; print('프레임',len(t),'최대 간격',round(max(d),3),'끊김(>0.1초)',sum(x>0.1 for x in d),'역전',sum(x<=0 for x in d))"
+```
+원래 영상으로 되돌릴 때는 `docker compose up -d --force-recreate mediamtx`입니다.
+
+**송출 파일 기록**
+
+| 파일 | 원본 · 구간 | 길이 | 코덱 · 프로파일 | B-frame | 해상도 · fps | 키프레임 | 비트레이트 | 경계 사람 수 | 블러 | 날짜 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `demo_cam1.mp4` (시연용 침입 · 배회) | AI Hub 이상행동 CCTV `146-5_cam02_trespass03_place01_day_summer.mp4` (3840x2160, 29.97fps, High, B-frame 있음) 150~301.5초 | 151.533s · 2273프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1806 kbps | 첫 0 · 끝 0 (짐 더미 오검출은 `ignore_person`으로 제외) | 얼굴(자세 추정 눈 · 코 · 귀) · 번호판(`infra/demo/trespass03_blur.json`) | 12/12 |
+| (샘플) cam1 기본 영상 변환 | 디폴트 이미지 `/windows/videos/cam1.mp4` 20~50초 | 30.000s · 450프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1837 kbps | 첫 8 · 끝 5 (NG) | 얼굴(자세 추정) | 12/13 |
+
+- trespass03 장면: 0~9초 사람 없음, 12초 등장, 약 62~133초 대문 앞 체류(배회), 133~137초 대문 진입(침입), 141~145초 담 안쪽 마당, 146~151.5초 사람 없음. 담 너머 파란 천 짐 더미(x 0.347~0.384, y 0.199~0.321)는 사람으로 잘못 잡혀 블러 위치 파일 `ignore_person`으로 제외했고, 침입 ROI에서도 빼야 함
+- trespass03 번호판: 택배 트럭 35.67~36.0초, 검정 승용차 72.2~79.8초를 블러 위치 파일로 가림. 주차된 흰 차 · 왼쪽 검은 차와 트럭 36.07초 이후는 원본(AI Hub)에 이미 블러가 있음
+- trespass03 cam1 송출 확인 (12/13, 로컬 compose + `compose.demo.yaml`): RTSP ffprobe h264 Constrained Baseline · 1280x720 · has_b_frames 0 · 15/1. 320초(반복 경계 2회) 수신 4796프레임, 간격 0.067초 일정, 끊김 0, 시각 역전 0
+- 샘플 행은 스크립트 동작 확인용입니다. 기본 영상(79.5초, High, 키프레임 2초)은 모든 구간에 사람이 2명 이상 있어 반복 경계 조건을 맞출 수 없습니다 (12/13 확인)
+- 디폴트 영상 꺼내기: `docker create --name tmpcam dockisig/mediamtx-cam1:1.1.0` → `MSYS_NO_PATHCONV=1 docker cp tmpcam:/windows/videos/cam1.mp4 videos/demo/cam1_default.mp4` → `docker rm tmpcam` (`/videos/cam1.mp4`는 이 파일을 가리키는 링크라 Windows에서 바로 복사되지 않음)
 
 ---
 
@@ -409,6 +478,9 @@ docker compose logs -f gst-engine                           # [cam2] [info] 첫 
 | mediamtx 로그 `closed: received unexpected interleaved frame` | VLC가 TCP로 붙을 때 나오는 메시지. 엔진 수신과 무관, 무시 가능 |
 | `curl http://localhost:9996/...` 응답 없음 | `mediamtx.yml`에 `playback: yes`가 빠졌거나 수정 후 컨테이너를 다시 만들지 않음 (2-2) |
 | PowerShell `'<' 연산자는 나중에 사용하도록 예약되어 있습니다` | PowerShell은 `<` 입력 리다이렉션 미지원 → `cmd /c "..."`로 감싸거나 Git Bash 사용 (4-5) |
+| `failed to connect to the docker API at npipe:...dockerDesktopLinuxEngine` | Docker Desktop이 꺼져 있음. 실행 후 Engine running이 될 때까지 기다림 (`docker version`으로 확인) |
+| 시연 영상 송출(2-5) 후 cam1 `Not Found (404)` | `videos/demo/demo_cam1.mp4`가 없어 Docker가 빈 폴더를 마운트함. `docker compose down` 후 그 폴더를 지우고 2-5의 3)으로 파일을 먼저 만듦 |
+| `make_demo_video.py` 실행 시 `블러 위치 파일이 없습니다` | `--annot` 경로에 JSON이 없음. 파일을 넣거나, 필요 없는 영상이면 `--annot`를 뺌 |
 
 ---
 
