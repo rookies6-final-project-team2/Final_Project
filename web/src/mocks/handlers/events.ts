@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 import type { ApiErrorBody } from '../../types/api.ts'
 import type { EventListItem, EventListResponse } from '../../types/event.ts'
+import type { EventDetail } from '../../types/eventDetail.ts'
+import { toEventDetail } from '../fixtures/eventDetails.ts'
 import { mockEvents } from '../fixtures/events.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
@@ -10,6 +12,7 @@ const PRIORITIES = ['NORMAL', 'LOW']
 const SORTS = ['desc', 'asc', 'priority']
 const LABELS = ['PERSON', 'FALSE_POSITIVE', 'none']
 const TYPES = ['intrusion', 'loitering', 'leaving', 'fall']
+const STATES = ['open', 'closed']
 
 // 오류 본문 형식: docs/interface/mock/api/error_event_not_found.json (API 설계서 2.3)
 function invalidParameter(message: string) {
@@ -38,7 +41,7 @@ function compareStarted(a: EventListItem, b: EventListItem, dir: 1 | -1) {
 
 // E-01 GET /events
 // camera_id·type·review_status·label은 반복하면 OR, 다른 키끼리는 AND (API 설계서 2.3)
-// from·to(started_at 범위, 둘 다 포함), priority, sort, size, cursor, include_total
+// from·to(started_at 범위, 둘 다 포함), updated_since, state, priority, sort, size, cursor, include_total
 export const eventHandlers = [
   http.get(`${BASE}/events`, ({ request }) => {
     const params = new URL(request.url).searchParams
@@ -54,6 +57,11 @@ export const eventHandlers = [
     if (from === 'invalid' || to === 'invalid') {
       return invalidParameter('from·to는 epoch 밀리초 정수여야 합니다.')
     }
+    // updated_since: 이 시각 이상으로 변경된 이벤트. 값이 있으면 updated_at, event_id 오름차순 (API 설계서 7.1 재동기화)
+    const updatedSince = parseMs('updated_since')
+    if (updatedSince === 'invalid') {
+      return invalidParameter('updated_since는 epoch 밀리초 정수여야 합니다.')
+    }
     if (from != null && to != null && from > to) {
       return invalidParameter('from은 to보다 클 수 없습니다.')
     }
@@ -63,6 +71,12 @@ export const eventHandlers = [
     const types = params.getAll('type')
     if (types.some((v) => !TYPES.includes(v))) {
       return invalidParameter('type 값이 올바르지 않습니다.')
+    }
+
+    // state: open은 ended_at=null, closed는 종료된 이벤트 (API 설계서 7.1)
+    const state = params.get('state')
+    if (state != null && !STATES.includes(state)) {
+      return invalidParameter('state 값이 올바르지 않습니다.')
     }
 
     const reviewStatuses = params.getAll('review_status')
@@ -103,8 +117,10 @@ export const eventHandlers = [
       (e) =>
         (from == null || e.started_at >= from) &&
         (to == null || e.started_at <= to) &&
+        (updatedSince == null || e.updated_at >= updatedSince) &&
         (cameraIds.length === 0 || cameraIds.includes(e.camera_id)) &&
         (types.length === 0 || types.includes(e.type)) &&
+        (state == null || (state === 'open') === (e.ended_at == null)) &&
         (reviewStatuses.length === 0 ||
           reviewStatuses.includes(e.review_status)) &&
         (priority == null || e.priority === priority) &&
@@ -112,6 +128,10 @@ export const eventHandlers = [
     )
 
     const sorted = [...filtered].sort((a, b) => {
+      if (updatedSince != null) {
+        if (a.updated_at !== b.updated_at) return a.updated_at - b.updated_at
+        return a.event_id < b.event_id ? -1 : a.event_id > b.event_id ? 1 : 0
+      }
       if (sort === 'asc') return compareStarted(a, b, 1)
       if (sort === 'priority' && a.priority !== b.priority) {
         return a.priority === 'NORMAL' ? -1 : 1
@@ -129,5 +149,17 @@ export const eventHandlers = [
       body.total_count = sorted.length
     }
     return HttpResponse.json(body)
+  }),
+
+  // E-02 GET /events/{event_id}. 목록 mock과 같은 원본에서 만든다 (fixtures/eventDetails.ts)
+  http.get<{ eventId: string }, never, EventDetail | ApiErrorBody>(`${BASE}/events/:eventId`, ({ params }) => {
+    const item = mockEvents.find((e) => e.event_id === params.eventId)
+    if (item == null) {
+      return HttpResponse.json<ApiErrorBody>(
+        { error: { code: 'EVENT_NOT_FOUND', message: '해당 이벤트가 없습니다.' } },
+        { status: 404 },
+      )
+    }
+    return HttpResponse.json<EventDetail>(toEventDetail(item))
   }),
 ]

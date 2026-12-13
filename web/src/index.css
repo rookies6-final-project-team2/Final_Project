@@ -23,6 +23,12 @@
   --font-sans: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
 }
 
+/*
+ * 대시보드 선택 상태 오른쪽 열 높이가 480px보다 낮을 때 (예: 1280×720에서 371px)
+ * 오른쪽 열(SelectedEventView의 aside, container 이름 side-column)의 자식에만 쓴다
+ */
+@custom-variant side-short (@container side-column (max-height: 479px));
+
 /* 상자 안 세로 스크롤바: 얇고 어둡게 (다크 테마) */
 @utility scroll-thin {
   scrollbar-width: thin;

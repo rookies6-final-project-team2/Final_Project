@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "mock:sync": "node scripts/sync-mock-fixtures.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
