@@ -14,11 +14,18 @@ scripts/make_split_manifest.py       이미 만든 야간 데이터셋에서 분
 scripts/prepare_day_cctv.py          주간 CCTV 영상 → 프레임 추출·YOLO 변환·지점 단위 분할
 scripts/train_daynight.py            주·야간 통합 학습(v3)과 평가
 scripts/analyze_recall_by_size.py    크기·자세·카메라별 Recall 분석
+scripts/convert_night_ir_event.py   야간 IR 사건사고 원본 → YOLO 변환·지점 단위 분할 (4.9)
+scripts/train_daynight_event.py     사건사고 혼합 학습(v4·v5)과 평가 (4.9)
+scripts/blur_heads.py               사람 박스 머리 부분 블러 사본 만들기 (학습 증강·블러 의존 평가)
+scripts/inspect_event_labels.py     사건사고 라벨을 트랙·속성별 색으로 그려 확인
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
 splits/night/excluded.txt            야간에서 손상으로 뺀 이미지 3장
 splits/night/report.txt              야간 필터링·분할 통계
 experiments/night_ir_v2_960/         v2 학습 설정(args.yaml)과 epoch별 기록(results.csv)
 experiments/daynight_v3_960/         v3 학습 설정(args.yaml), epoch별 기록(results.csv), test 평가 요약(eval.csv)
+splits/night_event/                  사건사고 지점 → split 배정, 선택 이미지 목록과 통계 (4.9)
+experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과와 요약(summary.md) (4.9, 후보 미달)
+experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
 requirements.txt                     의존성 (torch는 CUDA 버전에 맞춰 따로 설치)
 ```
 
@@ -158,6 +165,10 @@ v2는 주간 영상에서 사람을 거의 찾지 못해(Recall 0.175) 주간에
 - 남은 약점: 키 40px 미만 사람. 운영 conf에서 Recall 0.216으로 v2(0.289)보다 7.3%p 낮다(사람 3,779명, 전체의 9%). 놓친 사람의 96%가 키 80px 미만이고 대부분 G07040_4 골목 끝 역광 장면이다. 40~80px는 0.736 → 0.778로 올랐다
 - 1280 미세조정 실험은 로컬 실행 폴더 이름이 `night_ir_v3_1280`이지만, 모델 식별자 v3는 주·야간 통합 모델에 쓴다
 - v3 학습: v2 best.pt에서 이어 학습, 10 epoch(5 epoch 이후 수렴), best는 8 epoch(통합 val mAP50-95 0.798)
+
+### 사건사고 쓰러짐 보강 (WBS 4.9, 12/13)
+
+v3에 AI Hub 사건사고데이터이미지를 더해 이어 학습한 v4·v5는 **후보 조건 미달**이라 v3를 그대로 쓴다. 순수 쓰러짐(1명) 프레임 Recall은 0.20에서 0.96~0.97로 올랐지만 야간 test Recall이 3~5%p 떨어졌다. 이 과정에서 v3가 얼굴 블러가 있는 사람에 의존한다는 가설이 나왔다(블러 없는 사건사고 이미지 Recall 0.05, 머리 블러 시 0.52). 실물 카메라 확인이 필요하다. 자세한 수치는 `experiments/daynight_event_v4_960/summary.md`.
 
 ## 가중치 위치·버전
 
