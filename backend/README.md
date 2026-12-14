@@ -44,6 +44,24 @@ source .venv/Scripts/activate   # Git Bash (macOS·Linux는 .venv/bin/activate)
 pip install -r requirements.txt
 ```
 
+## W-03 개발용 R-01 조회 mock (#145)
+
+`backend/`에서 의존성을 설치한 뒤 아래 명령으로 별도 서버를 실행한다.
+DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 일반 서버에는 mock이 등록되지 않는다.
+
+```bash
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+다른 터미널에서 `curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois`로 확인한다.
+
+- `cam1`은 웹 침입 샘플의 `roi-store`(매장 내부)와 `roi-full`(화면 전체)을 반환한다.
+  W-03에서 이벤트의 `roi_id`와 일치하는 항목을 찾아 `name`과 `polygon`을 사용한다.
+  각 점은 영상 좌상단 기준으로 정규화한 `[x, y]`다. 실제 영상 표시 영역의 너비와 높이를 각각 곱해 그린다.
+- `cam2`는 최초 저장 전 상태로 `roi-full`만 반환한다. 두 카메라 모두 엔진 적용 정보는 `applied=null`이다.
+- 형식이 잘못된 ID는 400 `INVALID_PARAMETER`, 미등록 ID는 404 `CAMERA_NOT_FOUND`를 반환한다.
+  조회 전용으로 PUT은 405이며 실제 판정·저장·엔진 설정 변경은 수행하지 않는다.
+
 ## 환경변수
 
 값은 루트 `.env`에 둡니다. `.env.example`에는 이름만 있습니다.
