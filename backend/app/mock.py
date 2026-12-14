@@ -1,11 +1,29 @@
 """W-03 개발용 조회 서버. 실제 백엔드의 DB·MQTT 작업과 분리해 실행한다."""
 
-from fastapi import FastAPI, Path
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
 
-from app.api.errors import ApiError, install_error_handlers
+from fastapi import FastAPI, Path as PathParam, Query, Response
+
+from app.api import events
+from app.api.cursor import decode_cursor, encode_cursor
+from app.api.errors import ApiError, install_error_handlers, invalid_parameter
 from app.db.seed import ROI_FULL, default_roi_config
+from app.mock_events import COMMON, DETAILS, INTRUSION, LOITERING, list_item
+from app.mock_media import load_snapshots
+from app.query.events import SORTS
 
-app = FastAPI(title="AIVIS W-03 mock")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    directory = os.getenv("W03_SAMPLE_DIR")
+    app.state.snapshots = load_snapshots(Path(directory), INTRUSION["min_ms"]) if directory else {}
+    yield
+    app.state.snapshots.clear()
+
+
+app = FastAPI(title="AIVIS W-03 mock", lifespan=lifespan)
 install_error_handlers(app)
 
 # dataset-test.mp4에서 화면 아래로 들어온 대상의 발이 왼쪽으로 빠져나가는 구역.
@@ -15,25 +33,116 @@ STORE = {
     "name": "매장 내부",
     "polygon": [[0.15, 0.52], [0.64, 0.52], [0.72, 0.88], [0.15, 0.88]],
     "enabled": True,
-    "rules": [
-        {"type": "intrusion", "min_ms": 1000, "clear_ms": 2000, "schedule": None},
-        {"type": "loitering", "dwell_ms": 30000, "clear_ms": 3000, "schedule": None},
-    ],
+    "rules": [INTRUSION, LOITERING],
+}
+
+# 기존 목록의 배회 이벤트가 참조하는 docs/interface/samples/roi_cam1.json 출입구.
+ENTRANCE = {
+    "roi_id": "roi-entrance",
+    "name": "출입구",
+    "polygon": [[0.05, 0.4], [0.25, 0.4], [0.25, 0.95], [0.05, 0.95]],
+    "enabled": True,
+    "rules": [LOITERING],
 }
 
 
 @app.get("/api/v1/cameras/{camera_id}/rois")
-async def get_rois(camera_id: str = Path(pattern=r"^[a-z0-9-]+$")):
+async def get_rois(camera_id: str = PathParam(pattern=r"^[a-z0-9-]+$")):
     """R-01 카메라별 ROI 조회 (API 설계서 6장). 엔진 상태 수신 전이라 applied는 null이다."""
     if camera_id == "cam1":
         return {
             "camera_id": camera_id,
             "config_version": 1,
             "updated_at": 1795440000000,
-            "common": {"track_lost_ms": 1500, "cooldown_ms": 10000},
-            "rois": [STORE, ROI_FULL],
+            "common": COMMON,
+            "rois": [STORE, ENTRANCE, ROI_FULL],
             "applied": None,
         }
     if camera_id == "cam2":
         return {"camera_id": camera_id, **default_roi_config(), "applied": None}
     raise ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+
+
+@app.get("/api/v1/events/{event_id}")
+async def get_event_detail(event_id: str):
+    """E-02 이벤트 상세. 경로의 ID만으로 같은 화면 상태를 다시 조회한다."""
+    if event_id not in DETAILS:
+        raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+    detail = DETAILS[event_id]
+    # 같은 track_id를 쓰는 과거 목록 예시에는 이 영상의 스냅샷을 붙이지 않는다.
+    track_id = detail["track_id"]
+    snapshots = getattr(app.state, "snapshots", {})
+    if detail["clip"]["status"] == "ready" and track_id in snapshots:
+        bbox, _ = snapshots[track_id]
+        return {
+            **detail,
+            "snapshot": {
+                "ts": detail["started_at"],
+                "track_id": track_id,
+                "bbox": bbox,
+                "url": f"/api/v1/mock/snapshots/{track_id}.jpg",
+            },
+        }
+    return detail
+
+
+@app.get("/api/v1/mock/snapshots/{track_id}.jpg", response_class=Response)
+async def get_snapshot(track_id: int):
+    """E-02에서 참조하는 시작 프레임 JPEG만 반환한다."""
+    snapshots = getattr(app.state, "snapshots", {})
+    if track_id not in snapshots:
+        raise ApiError(404, "NOT_FOUND", "근거 프레임이 없습니다.")
+    return Response(snapshots[track_id][1], media_type="image/jpeg")
+
+
+@app.get("/api/v1/events", response_model=events.EventListResponse, response_model_exclude_unset=True)
+async def get_events(
+    camera_id: list[str] = Query(default=[]),
+    type: list[events.EventType] = Query(default=[]),
+    state: list[events.StateFilter] = Query(default=[]),
+    review_status: list[events.ReviewStatus] = Query(default=[]),
+    priority: list[events.Priority] = Query(default=[]),
+    clip_status: list[events.ClipStatus] = Query(default=[]),
+    label: list[events.LabelFilter] = Query(default=[]),
+    from_: int | None = Query(default=None, alias="from"),
+    to: int | None = None,
+    updated_since: int | None = None,
+    sort: events.Sort = "desc",
+    size: int = Query(default=20, ge=1, le=100),
+    cursor: str | None = None,
+    include_total: bool = False,
+):
+    """W-02에서 W-03 샘플을 고를 수 있도록 상세와 같은 메모리 데이터를 E-01로 제공한다."""
+    events.check_camera_ids(camera_id)
+    if from_ is not None and to is not None and from_ > to:
+        raise invalid_parameter("from은 to보다 클 수 없습니다.")
+    rows = [
+        row
+        for row in map(list_item, DETAILS.values())
+        if (not camera_id or row.camera_id in camera_id)
+        and (not type or row.type in type)
+        and (not state or ("open" if row.ended_at is None else "closed") in state)
+        and (not review_status or row.review_status in review_status)
+        and (not priority or row.priority in priority)
+        and (not clip_status or row.clip_status in clip_status)
+        and (not label or (row.operator_label or "none") in label)
+        and (from_ is None or row.started_at >= from_)
+        and (to is None or row.started_at <= to)
+        and (updated_since is None or row.updated_at >= updated_since)
+    ]
+    spec = SORTS["updated" if updated_since is not None else sort]
+
+    def key(row):
+        return [*(getattr(row, column.name) for column in spec.columns), row.event_id]
+
+    total = len(rows)
+    rows.sort(key=key, reverse=spec.descending)
+    if cursor:
+        after = decode_cursor(cursor, spec.name, spec.key_types)
+        after[-1] = str(after[-1])
+        rows = [row for row in rows if (key(row) < after if spec.descending else key(row) > after)]
+    next_cursor = encode_cursor(spec.name, key(rows[size - 1])) if len(rows) > size else None
+    result = {"items": rows[:size], "next_cursor": next_cursor}
+    if include_total:
+        result["total_count"] = total
+    return result

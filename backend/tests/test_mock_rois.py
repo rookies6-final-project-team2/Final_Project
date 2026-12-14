@@ -27,7 +27,7 @@ def test_cam1_has_web_event_roi_and_full_frame():
     assert body["common"] == {"track_lost_ms": 1500, "cooldown_ms": 10000}
     assert "min_conf" not in response.text
     rois = {roi["roi_id"]: roi for roi in body["rois"]}
-    assert set(rois) == {"roi-store", "roi-full"}
+    assert set(rois) == {"roi-store", "roi-entrance", "roi-full"}
     store = rois["roi-store"]
     assert store["name"] == "매장 내부" and store["enabled"]
     assert {rule["type"] for rule in store["rules"]} == {"intrusion", "loitering"}

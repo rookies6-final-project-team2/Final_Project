@@ -44,7 +44,7 @@ source .venv/Scripts/activate   # Git Bash (macOS·Linux는 .venv/bin/activate)
 pip install -r requirements.txt
 ```
 
-## W-03 개발용 R-01 조회 mock (#145)
+## W-03 개발용 조회 mock (#145)
 
 `backend/`에서 의존성을 설치한 뒤 아래 명령으로 별도 서버를 실행한다.
 DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 일반 서버에는 mock이 등록되지 않는다.
@@ -53,9 +53,59 @@ DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 �
 python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
 ```
 
-다른 터미널에서 `curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois`로 확인한다.
+다른 터미널에서 아래 순서로 호출한다. 웹 개발 서버를 사용할 때는 `VITE_ENABLE_MOCK=false`,
+`API_PROXY_TARGET=http://127.0.0.1:8001`로 설정한다. 이 서버에는 목록·상세·ROI와 스냅샷 조회만 있다.
+실제 DB 이벤트, SSE, 출동 처리, E-03 검출 조회와 E-04 MP4 재생은 제공하지 않는다.
 
-- `cam1`은 웹 침입 샘플의 `roi-store`(매장 내부)와 `roi-full`(화면 전체)을 반환한다.
+```bash
+curl "http://127.0.0.1:8001/api/v1/events?type=intrusion&review_status=WAITING"
+curl http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000001
+curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois
+```
+
+### E-01 목록과 E-02 이벤트 상세
+
+목록에서 얻은 `event_id`로 `GET /api/v1/events/{event_id}`를 호출한다.
+시나리오는 고정되어 있어 조회 순서에 따라 바뀌지 않는다. 없는 ID에는 404 `EVENT_NOT_FOUND`를 반환한다.
+아래 번호는 예시 URL의 마지막 두 자리에 넣는다.
+
+| 끝 두 자리 | W-03에서 확인할 내용 |
+| --- | --- |
+| 01 | 침입, 판단 대기. 결정자와 출동 정보 없음 |
+| 02 | 침입, 출동 안 함. 결정자·판단 시각 표시 |
+| 03 · 13 | 침입, 같은 출동의 대상 7·8. 발송 완료, 인상착의 생성 중 |
+| 04 · 14 | 침입, 같은 출동의 대상 7·8. 처리 완료, 대상별 인상착의 표시 |
+| 05 | 배회, 구간 판정 요약·행동·출동 권고 |
+| 06 | 쓰러짐 확인, 출동 권고 |
+| 07 | 쓰러짐 오탐 의심. 즉시 판정은 사람, 구간 판정은 오탐으로 우선순위 LOW |
+
+[기존 목록 예시](../docs/interface/mock/api/events_list.json) 3건도 포함한다.
+진행 중 판정 대기, 즉시 판정 오탐 의심, 영상 보관 만료를 확인할 수 있다.
+목록의 `clip_status`는 구간 **판정** 상태이며 상세의 `clip.status`는 **녹화** 상태다.
+
+### 침입 시각과 근거 프레임 (선택)
+
+24초·12fps 원본을 기준으로 대상 7은 198번째 프레임에 진입해 210에서 발생, 232에서 이탈한다.
+대상 8은 각각 202, 214, 223이다(프레임 번호는 0부터 시작). 재생 요청 범위는 진입 10초 전부터
+종료 10초 후까지이며, 원본이 끝난 뒤의 시간은 `clip.gaps`로 표시한다.
+`ready`는 이 단계에서 재생 구간을 확인하기 위한 메타데이터다. 배회·쓰러짐은 판정 카드용 예시로 영상이 없다.
+
+기본 응답은 `snapshot=null`이다. 스냅샷이 필요하면 저장소 밖에서 `dataset-test.mp4`와
+`dataset-bbox-keyframes.json`을 같은 폴더에 준비하고 아래처럼 실행한다(PowerShell).
+
+```powershell
+python -m pip install imageio-ffmpeg
+$env:W03_SAMPLE_DIR = (Resolve-Path ..\..\..\stream-test).Path  # 로컬 샘플 폴더에 맞춰 변경
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+서버는 시작할 때 두 대상의 발생 프레임을 JPEG로 추출해 메모리에만 보관한다.
+`snapshot.url`은 같은 서버의 상대 경로이며 `snapshot.bbox`는 해당 프레임의 정규화 좌표다.
+다른 이벤트나 파일은 노출하지 않는다. 원본 영상과 좌표 파일은 커밋하지 않는다.
+
+### R-01 ROI 조회
+
+- `cam1`은 `roi-store`(매장 내부), `roi-entrance`(출입구), `roi-full`(화면 전체)을 반환한다.
   W-03에서 이벤트의 `roi_id`와 일치하는 항목을 찾아 `name`과 `polygon`을 사용한다.
   각 점은 영상 좌상단 기준으로 정규화한 `[x, y]`다. 실제 영상 표시 영역의 너비와 높이를 각각 곱해 그린다.
 - `cam2`는 최초 저장 전 상태로 `roi-full`만 반환한다. 두 카메라 모두 엔진 적용 정보는 `applied=null`이다.
