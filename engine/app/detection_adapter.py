@@ -12,16 +12,16 @@ except ImportError:  # 컨테이너에서는 /app 이 작업 폴더
     from box_filter import nested_keep_indices
 # 카메라 한 대의 프레임을 받아 규칙 모듈에 전달할 FrameInput을 만든다.
 class DetectionAdapter:
-    MODEL_ID="yolo26s-person-v3"
+    MODEL_ID="yolo26s-person-v4"  # 12/14 시연 모델 변경(v3 → v4, model/README.md)
     IMGSZ=960
     CONF=0.10
     TRACKER="bytetrack.yaml"
     
     def __init__(self, camera_id):
-        # 카메라별 초기화. v3 모델을 로드하고 ByteTrack 설정을 읽어 연속 프레임에서 사용할 추적기를 준비한다.
+        # 카메라별 초기화. 탐지 모델을 로드하고 ByteTrack 설정을 읽어 연속 프레임에서 사용할 추적기를 준비한다.
         self.camera_id=camera_id
         self.last_infer_ms=None
-        # 어댑터를 만들 때 v3 가중치를 한 번 로드하고, 이후 각 프레임의 추론에서 같은 모델을 쓴다.
+        # 어댑터를 만들 때 가중치를 한 번 로드하고, 이후 각 프레임의 추론에서 같은 모델을 쓴다.
         model_path=Path(os.environ["MODEL_PATH"])
         self.model=YOLO(model_path)
         tracker_path=check_yaml(self.TRACKER)

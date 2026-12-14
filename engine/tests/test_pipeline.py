@@ -41,7 +41,7 @@ def frame(seq, ts, ts_source="ntp", delay=8, cam="cam1"):
 
 
 class FakeAdapter:
-    MODEL_ID = "yolo26s-person-v3"
+    MODEL_ID = "yolo26s-person-v4"
 
     def __init__(self, objects_at=None, infer_ms=20.0):
         self.objects_at = objects_at or (lambda ts: [])
@@ -123,7 +123,7 @@ def test_one_frame_publishes_one_detections():
     assert len(det) == 1 and pub.of("event") == []
     d = det[0]
     assert (d["camera_id"], d["engine_run_id"], d["frame_seq"], d["ts"], d["recv_ts"]) == ("cam1", RUN_ID, 1530, T0, T0 + 8)
-    assert (d["ts_source"], d["infer_ms"], d["model"], d["width"], d["height"]) == ("ntp", 20.0, "yolo26s-person-v3", 1280, 720)
+    assert (d["ts_source"], d["infer_ms"], d["model"], d["width"], d["height"]) == ("ntp", 20.0, "yolo26s-person-v4", 1280, 720)
     assert d["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
     assert out["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
 
@@ -203,7 +203,7 @@ def test_status_values_over_last_window():
     assert s["fps_in"] == 2.0 and s["fps_infer"] == 0.8
     assert s["delay_ms_avg"] == 17.0  # (16+17+18)/3, recv 프레임 제외
     assert s["infer_ms_avg"] == 20.0
-    assert (s["engine_version"], s["model"], s["config_source"], s["config_version"]) == ("test", "yolo26s-person-v3", "file", 2)
+    assert (s["engine_version"], s["model"], s["config_source"], s["config_version"]) == ("test", "yolo26s-person-v4", "file", 2)
     clock.now += 10  # 창 밖으로 밀려나면 0 · null
     s = pipe.status_message("online")
     assert (s["fps_in"], s["fps_infer"], s["delay_ms_avg"], s["infer_ms_avg"]) == (0.0, 0.0, None, None)

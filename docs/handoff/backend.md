@@ -10,7 +10,7 @@
 | DB | PostgreSQL, SQLAlchemy · Alembic. AWS는 RDS db.t4g.micro 단일 AZ(SSL, 자동 백업 7일) | README 2장, 인프라 구성도 3.1 |
 | 관제 단위 | 이벤트 단위(사람 1명 × ROI 1개 × 판정 종류 1개). 사건(incident) 테이블 없음. 겹친 이벤트 묶음은 웹 표시만 | DB 설계서 v0.7 보완, 12/05 멘토링 |
 | 테이블 | cameras, detection_frames, events, dispatches, operators (5개) | DB 설계서 v0.7 보완 |
-| 탐지 모델 | `yolo26s-person-v3`, 운영 conf 0.10 (detections의 `model`, rule의 `min_conf` 예시값) | 탐지 명세 v0.9, 12/09 |
+| 탐지 모델 | `yolo26s-person-v4`, 운영 conf 0.10 (detections의 `model`, rule의 `min_conf` 예시값) | 탐지 명세 v0.9, 12/09 v3 채택 → 12/14 v4로 변경 |
 | 웹 | React 19 + Vite 8 + TypeScript 6 (`web/`, 개발 서버 5173) | PR #36 |
 
 ## 2. 명세 위치

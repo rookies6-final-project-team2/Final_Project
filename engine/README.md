@@ -34,7 +34,7 @@ engine/
 
 ## 실행 방법
 
-가중치 파일이 필요하다. `.env`의 `MODEL_HOST_PATH`에 PC의 `.pt` 경로를 적는다(기본 `./engine/app/weight/yolo26s-person-v3.pt`, 커밋 금지). 파일이 없으면 docker가 그 자리에 빈 폴더를 만들어 마운트하고, 엔진은 `[error] 엔진 시작 실패: ... 가중치 파일이 없음` 로그를 남기고 종료 코드 1로 끝난다.
+가중치 파일이 필요하다. `.env`의 `MODEL_HOST_PATH`에 PC의 `.pt` 경로를 적는다(기본 `./engine/app/weight/yolo26s-person-v4.pt`, 커밋 금지). 파일이 없으면 docker가 그 자리에 빈 폴더를 만들어 마운트하고, 엔진은 `[error] 엔진 시작 실패: ... 가중치 파일이 없음` 로그를 남기고 종료 코드 1로 끝난다.
 
 저장소 루트에서 (Git Bash):
 ```bash
@@ -64,7 +64,7 @@ docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
 | `RTSP_URL` | `rtsp://mediamtx:8554/cam1` | 수신할 RTSP 주소. 실제 카메라는 `.env`에서만 교체 (계정 정보 커밋 금지) |
 | `RTSP_LATENCY_MS` | `200` | 지터버퍼 최대 대기(ms) |
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
-| `MODEL_PATH` | compose: `/models/yolo26s-person-v3.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
+| `MODEL_PATH` | compose: `/models/yolo26s-person-v4.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
 | `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시험은 `/config/roi/roi_cam1_demo.json`, 시연 영상(`compose.demo.yaml`)은 `/config/roi/roi_cam1_trespass03.json` |
 | `ROI_CONFIG_PATH_CAM2` | (비움) | cam2 ROI 설정 파일. 비우면 cam2는 판정 없이 detections · status만 |
 
@@ -172,7 +172,7 @@ python -m app.publish_demo --seconds 20
 ```bash
 cd engine
 py -3.12 -m pip install -r requirements.txt opencv-python pytest tzdata   # 처음 한 번
-export MODEL_PATH="/c/path/to/yolo26s-person-v3.pt"              # 가중치 경로 (커밋 금지)
+export MODEL_PATH="/c/path/to/yolo26s-person-v4.pt"              # 가중치 경로 (커밋 금지)
 py -3.12 tools/fall_video_check.py --video "/d/fall/01.mp4" --out-dir "$HOME/fall_check" --lying 12.0-25.5 --annotate
 ```
 

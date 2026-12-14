@@ -133,7 +133,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 |---|---|---|---|
 | 영상 중계 | MediaMTX, FFmpeg (RTSP · WebRTC · HLS · Playback) | `compose.yaml` | `dockisig/mediamtx-cam1:1.1.0` (강사 제공) |
 | AI 엔진 | Python **3.12**, GStreamer **1.24**, numpy | `engine/Dockerfile` | `ubuntu:24.04` 기반 `rookies6-engine` |
-| 탐지 모델 | YOLO26s(Ultralytics), 운영 `yolo26s-person-v3`(imgsz 960, conf 0.10, 12/09 채택), PyTorch, CUDA | `model/` (가중치는 공유 드라이브) | |
+| 탐지 모델 | YOLO26s(Ultralytics), 운영 `yolo26s-person-v4`(imgsz 960, conf 0.10, 12/14 시연 모델로 변경. 이전 v3), PyTorch, CUDA | `model/` (가중치는 공유 드라이브) | |
 | VLM | 추후 확정 (모델 · 호스팅 방식) | `vlm/` (추후) | |
 | Messaging | MQTT(Mosquitto **2.1.2**), SSE | `compose.yaml`, `infra/mosquitto/mosquitto.conf` | `eclipse-mosquitto:2.1.2-alpine` |
 | Backend | Python **3.12**, FastAPI, aiomqtt(MQTT 구독), SSE (12/07 확정) | `backend/` (12/9 뼈대) | |
