@@ -10,8 +10,8 @@ export interface Camera {
   /** 장소 또는 장면 표시명 */
   site: string
   is_ir: boolean
-  /** stream_path로 구성한 WHEP 주소 */
-  webrtc_url: string
+  /** stream_path로 구성한 WHEP 주소. 백엔드가 주소를 만들 수 없으면(기준 주소 미설정) null */
+  webrtc_url: string | null
   /** 가장 최근 엔진 상태. 첫 상태가 오기 전에는 null */
   status: CameraStatus | null
   /** 마지막 프레임 시각 (UTC epoch 밀리초). 첫 상태가 오기 전에는 null */

@@ -42,7 +42,8 @@ function CameraGrid() {
     >
       {cameras.isPending ? (
         <p className="text-sm text-mute">불러오는 중입니다.</p>
-      ) : cameras.isError ? (
+      ) : cameras.isError && cameras.data == null ? (
+        // 다시 불러오기만 실패했으면 이전 타일을 그대로 보인다 (처음 조회 실패일 때만 안내)
         <div className="flex items-center gap-3 text-sm">
           <span className="text-red">카메라 목록을 불러오지 못했습니다.</span>
           <button

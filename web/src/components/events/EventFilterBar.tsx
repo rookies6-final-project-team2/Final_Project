@@ -1,4 +1,4 @@
-import { TEMP_CAMERAS } from '../../lib/cameras.ts'
+import { useCameras } from '../../hooks/useCameras.ts'
 import { reviewStatusDisplay, typeLabel } from '../../lib/eventDisplay.ts'
 import {
   ALL_TYPES,
@@ -8,6 +8,7 @@ import {
   type ListSort,
   type Tab,
 } from '../../lib/eventListParams.ts'
+import type { Camera } from '../../types/camera.ts'
 import type { ReviewStatus } from '../../types/event.ts'
 import DateRangeDropdown from '../DateRangeDropdown.tsx'
 import Dropdown, { MultiDropdown, type DropdownOption } from '../Dropdown.tsx'
@@ -20,10 +21,20 @@ const SORT_OPTIONS: DropdownOption<ListSort>[] = [
   { value: 'asc', label: '과거순' },
 ]
 
-const CAMERA_OPTIONS: DropdownOption<string>[] = [
-  { value: ALL, label: '전체' },
-  ...TEMP_CAMERAS.map((c) => ({ value: c.camera_id, label: c.name })),
-]
+/**
+ * 카메라 필터 선택지: 전체 + C-01 카메라 이름. 불러오기 전·실패면 전체만
+ * 선택한 camera_id(주소창 등)가 목록에 없으면 그 id를 이름 대신 보여 "전체"로 잘못 보이지 않게 한다
+ */
+function cameraOptions(cameras: readonly Camera[], selected: string | null): DropdownOption<string>[] {
+  const options = [
+    { value: ALL, label: '전체' },
+    ...cameras.map((c) => ({ value: c.camera_id, label: c.name })),
+  ]
+  if (selected != null && !cameras.some((c) => c.camera_id === selected)) {
+    options.push({ value: selected, label: selected })
+  }
+  return options
+}
 
 const TYPE_OPTIONS = ALL_TYPES.map((t) => ({ value: t, label: typeLabel(t) }))
 
@@ -46,6 +57,8 @@ function EventFilterBar({
   onSortChange,
   onReset,
 }: EventFilterBarProps) {
+  const cameras = useCameras()
+  const cameraItems = cameras.data?.items ?? []
   const reviewOptions: DropdownOption<ReviewStatus | typeof ALL>[] = [
     { value: ALL, label: '전체' },
     ...reviewStatusOptionsFor(tab).map((s) => ({
@@ -65,7 +78,7 @@ function EventFilterBar({
       <Dropdown
         label="카메라"
         value={filters.cameraId ?? ALL}
-        options={CAMERA_OPTIONS}
+        options={cameraOptions(cameraItems, filters.cameraId)}
         onChange={(v) => onFiltersChange({ cameraId: v === ALL ? null : v })}
       />
       <MultiDropdown

@@ -1,0 +1,20 @@
+// 404 오류 안내 문구 (API 설계서 2.3 오류 본문 {"error":{"code","message"}})
+// 같은 404라도 code로 나눈다
+// - EVENT_NOT_FOUND 등: 대상 이벤트가 없음
+// - NOT_FOUND: 경로가 없음(백엔드가 아직 구현하지 않은 API)
+import { ApiError } from '../api/client.ts'
+
+/** TODO(임시 문구, #134): 백엔드 미구현 API 안내는 화면설계서에 없다 */
+export const UNSUPPORTED_MESSAGE = '아직 지원되지 않는 기능입니다.'
+export const EVENT_NOT_FOUND_MESSAGE = '해당 이벤트가 없습니다.'
+
+/** 백엔드에 경로가 없는 API(404 NOT_FOUND)인지 */
+export function isUnsupportedApi(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.code === 'NOT_FOUND'
+}
+
+/** 404면 안내 문구, 404가 아니면 null (다시 시도할 수 있는 오류) */
+export function notFoundMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 404) return null
+  return isUnsupportedApi(error) ? UNSUPPORTED_MESSAGE : EVENT_NOT_FOUND_MESSAGE
+}

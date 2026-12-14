@@ -1,6 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { eventClipUrl } from '../../api/events.ts'
+import { notFoundMessage } from '../../lib/apiErrorMessage.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
 import VideoFrame from './VideoFrame.tsx'
 
@@ -56,6 +57,9 @@ function ClipView({ query }: ClipViewProps) {
 
   if (detail == null) {
     if (query.isPending) return <VideoFrame message="불러오는 중입니다." />
+    // 404는 다시 시도해도 같으므로 문구만 보인다 (이벤트 없음 / 백엔드 미구현)
+    const notFound = notFoundMessage(query.error)
+    if (notFound != null) return <VideoFrame message={notFound} />
     // TODO(임시 문구, #85)
     return (
       <VideoFrame message="영상을 불러오지 못했습니다." action={{ label: '다시 시도', onClick: () => void refetch() }} />

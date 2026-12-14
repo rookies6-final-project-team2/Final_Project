@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { ApiError } from '../../api/client.ts'
+import { notFoundMessage } from '../../lib/apiErrorMessage.ts'
 import { vlmVerdict } from '../../lib/vlmVerdict.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
 import StatusChip from '../StatusChip.tsx'
@@ -44,9 +44,9 @@ function VlmVerdictPanel({ query }: VlmVerdictPanelProps) {
 function QueryStatus({ query }: VlmVerdictPanelProps): ReactNode {
   if (query.isPending) return <p className="text-sm text-mute">불러오는 중입니다.</p>
 
-  if (query.error instanceof ApiError && query.error.status === 404) {
-    return <p className="text-sm text-mute">해당 이벤트가 없습니다.</p>
-  }
+  // 404는 다시 시도해도 같으므로 문구만 보인다 (이벤트 없음 / 백엔드 미구현)
+  const notFound = notFoundMessage(query.error)
+  if (notFound != null) return <p className="text-sm text-mute">{notFound}</p>
 
   return (
     <div className="flex flex-col items-start gap-2">
