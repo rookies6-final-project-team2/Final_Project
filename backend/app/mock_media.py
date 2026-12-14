@@ -101,6 +101,57 @@ def detections(detail, tracks, step: int, *, simulate_gap: bool):
     return {**result, "frames": frames[::step], "gaps": gaps}
 
 
+def prepare_clips(directory: Path, output: Path, details):
+    """E-02 연속 구간마다 독립적으로 탐색 가능한 MP4를 한 번만 만든다."""
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    clips = {}
+    for event in details:
+        clip = event["clip"]
+        if clip["status"] != "ready":
+            continue
+        origin = event["entered_at"] - frame_ms(TRACKS[event["track_id"]][1])
+        for segment in clip["segments"]:
+            start, end = segment["start_at"], segment["end_at"]
+            first = round((start - origin) * FPS / 1000)
+            stop = round((end - origin) * FPS / 1000)
+            path = output / f"{first}-{stop}.mp4"
+            if not path.exists():
+                # 마지막 빈 프레임만 필요한 만큼 복제한다. 각 파일의 PTS는 0부터 시작한다.
+                filters = (
+                    f"tpad=stop_mode=clone:stop={max(0, stop - FRAME_COUNT)},"
+                    f"trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS"
+                )
+                subprocess.run(
+                    [
+                        get_ffmpeg_exe(),
+                        "-nostdin",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(directory / "dataset-test.mp4"),
+                        "-an",
+                        "-vf",
+                        filters,
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-g",
+                        str(FPS),
+                        "-movflags",
+                        "+faststart",
+                        str(path),
+                    ],
+                    check=True,
+                    timeout=45,
+                )
+            clips[event["event_id"], start] = path
+    return clips
+
+
 def load_snapshots(directory: Path, min_ms: int, tracks):
     """서버 시작 시에만 침입 시작 프레임 2장을 추출한다. 외부 파일 경로는 요청으로 받지 않는다."""
     from imageio_ffmpeg import get_ffmpeg_exe

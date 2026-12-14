@@ -163,7 +163,9 @@ def _intrusions():
                 appearance=(
                     {"source": "appearance", "description": clothing} if status == "COMPLETED" else None
                 ),
-                recording_end=origin + frame_ms(FRAME_COUNT),
+                # 처리 완료 샘플은 원본의 마지막 빈 프레임을 종료 10초 뒤까지 연장한다.
+                recording_end=origin
+                + (frame_ms(outside) + 10_000 if status == "COMPLETED" else frame_ms(FRAME_COUNT)),
             )
 
 

@@ -14,11 +14,11 @@ BASE = "/api/v1/events"
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/interface/mock/api"
 
 
-def get(path):
+def get(path, **kwargs):
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.get(path)
+            return await client.get(path, **kwargs)
 
     return asyncio.run(run())
 
@@ -204,3 +204,48 @@ def test_external_keyframes_are_interpolated_by_track(tmp_path, monkeypatch):
     path.write_text(json.dumps(labels), encoding="utf-8")
     with pytest.raises(ValueError):
         load_tracks(tmp_path)
+
+
+@pytest.mark.parametrize("number", [1, 2, 3, 13, 4, 14])
+def test_clip_single_segment_and_range(number, tmp_path, monkeypatch):
+    event = sample(number)
+    clip = event["clip"]
+    (segment,) = clip["segments"]
+    start = segment["start_at"]
+    assert start == clip["start_at"]
+    full = number in (4, 14)
+    if full:
+        assert clip["gaps"] == []
+        assert segment["end_at"] == event["ended_at"] + 10_000
+    else:
+        assert clip["gaps"] == [{"start_at": segment["end_at"], "end_at": clip["end_at"]}]
+    path = tmp_path / "test.mp4"
+    path.write_bytes(b"0123456789")
+    monkeypatch.setattr(app.state, "clips", {(event["event_id"], start): path})
+    url = f"{BASE}/{event['event_id']}/clip"
+    direct = sample(number)["clip"]["url"]
+    assert bool(direct) == full
+    for route in [url, f"{url}?segment_start_at={start}"] + ([direct] if full else []):
+        assert get(route).content == path.read_bytes()
+        partial = get(route, headers={"Range": "bytes=3-5"})
+        assert partial.status_code == 206 and partial.content == b"345"
+        assert partial.headers["content-range"] == "bytes 3-5/10"
+        assert partial.headers["content-type"] == "video/mp4"
+    assert get(url, headers={"Range": "bytes=100-"}).status_code == 416
+
+
+@pytest.mark.parametrize(
+    "suffix, status, code",
+    [
+        ("14500000-0000-4000-8000-000000000001/clip", 502, "UPSTREAM_ERROR"),
+        ("14500000-0000-4000-8000-000000000001/clip?segment_start_at=0", 404, "CLIP_SEGMENT_NOT_FOUND"),
+        ("14500000-0000-4000-8000-000000000005/clip", 404, "CLIP_UNAVAILABLE"),
+        ("c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45/clip", 409, "CLIP_RECORDING"),
+        ("3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11/clip", 404, "CLIP_EXPIRED"),
+        ("missing/clip", 404, "EVENT_NOT_FOUND"),
+    ],
+)
+def test_clip_error(suffix, status, code):
+    response = get(f"{BASE}/{suffix}")
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code

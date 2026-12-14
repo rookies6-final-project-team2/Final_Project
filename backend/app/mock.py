@@ -3,35 +3,45 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import FastAPI, Path as PathParam, Query, Response
+from fastapi.responses import FileResponse
 
 from app.api import events
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, install_error_handlers, invalid_parameter
 from app.db.seed import ROI_FULL, default_roi_config
 from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LOITERING, list_item
-from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks
+from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks, prepare_clips
 from app.query.events import SORTS
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     directory = os.getenv("W03_SAMPLE_DIR")
-    if directory:
-        path = Path(directory)
-        app.state.tracks = load_tracks(path)
-        app.state.snapshots = load_snapshots(path, INTRUSION["min_ms"], app.state.tracks)
-    try:
+    if not directory:
         yield
-    finally:
-        app.state.tracks = DEMO_TRACKS
-        app.state.snapshots = {}
+        return
+    with TemporaryDirectory(prefix="w03-") as output:
+        path = Path(directory)
+        tracks = load_tracks(path)
+        snapshots = load_snapshots(path, INTRUSION["min_ms"], tracks)
+        app.state.clips = prepare_clips(path, Path(output), DETAILS.values())
+        app.state.tracks = tracks
+        app.state.snapshots = snapshots
+        try:
+            yield
+        finally:
+            app.state.tracks = DEMO_TRACKS
+            app.state.snapshots = {}
+            app.state.clips = {}
 
 
 app = FastAPI(title="AIVIS W-03 mock", lifespan=lifespan)
 app.state.tracks = DEMO_TRACKS
 app.state.snapshots = {}
+app.state.clips = {}
 install_error_handlers(app)
 
 # dataset-test.mp4에서 화면 아래로 들어온 대상의 발이 왼쪽으로 빠져나가는 구역.
@@ -83,10 +93,52 @@ async def get_detections(event_id: str, step: int = Query(default=1, ge=1)):
     return detections(_event(event_id), app.state.tracks, step, simulate_gap=event_id == DETECTION_GAP_EVENT)
 
 
+CLIP_ERRORS = {
+    "recording": (409, "CLIP_RECORDING", "녹화를 반영하는 중입니다."),
+    "expired": (404, "CLIP_EXPIRED", "보관 기간이 지났습니다."),
+    "unavailable": (404, "CLIP_UNAVAILABLE", "이 구간의 녹화가 없습니다."),
+}
+
+
+@app.get("/api/v1/events/{event_id}/clip", response_class=FileResponse)
+async def get_clip(event_id: str, segment_start_at: int | None = None):
+    """E-04. segment_start_at은 상대 재생 시간이 아닌 E-02 구간의 시작 시각(ms)이다."""
+    clip = _event(event_id)["clip"]
+    if clip["status"] in CLIP_ERRORS:
+        raise ApiError(*CLIP_ERRORS[clip["status"]])
+    starts = [segment["start_at"] for segment in clip["segments"]]
+    start = starts[0] if segment_start_at is None else segment_start_at
+    if start not in starts:
+        raise ApiError(404, "CLIP_SEGMENT_NOT_FOUND", "구간 목록을 다시 조회하세요.")
+    path = app.state.clips.get((event_id, start))
+    if not path or not path.is_file():
+        raise ApiError(502, "UPSTREAM_ERROR", "샘플 영상을 불러올 수 없습니다.")
+    return FileResponse(path, media_type="video/mp4")
+
+
+@app.get("/api/v1/mock/clips/{event_id}.mp4", response_class=FileResponse)
+async def direct_clip(event_id: str):
+    """완료된 출동의 전체 클립 URL을 로컬에서 재현한다."""
+    if not _has_direct_clip(_event(event_id)):
+        raise ApiError(404, "NOT_FOUND", "직접 재생할 클립이 없습니다.")
+    return await get_clip(event_id)
+
+
+def _has_direct_clip(detail):
+    clip = detail["clip"]
+    return (
+        clip["status"] == "ready"
+        and not clip["gaps"]
+        and (detail["event_id"], clip["start_at"]) in app.state.clips
+    )
+
+
 @app.get("/api/v1/events/{event_id}")
 async def get_event_detail(event_id: str):
     """E-02 이벤트 상세. 경로의 ID만으로 같은 화면 상태를 다시 조회한다."""
     detail = _event(event_id)
+    if _has_direct_clip(detail):
+        detail = {**detail, "clip": {**detail["clip"], "url": f"/api/v1/mock/clips/{event_id}.mp4"}}
     # 같은 track_id를 쓰는 과거 목록 예시에는 이 영상의 스냅샷을 붙이지 않는다.
     track_id = detail["track_id"]
     snapshots = app.state.snapshots
