@@ -1,11 +1,10 @@
 import { Link } from 'react-router'
 import type { CameraEventCounts } from '../../hooks/useCameraEventCounts.ts'
-import { isCameraOffline } from '../../lib/cameraDisplay.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { Camera } from '../../types/camera.ts'
 import StatusChip from '../StatusChip.tsx'
 import CameraNameChip from './CameraNameChip.tsx'
-import CameraOfflineNotice from './CameraOfflineNotice.tsx'
+import LiveStreamVideo from './LiveStreamVideo.tsx'
 import { tileBadge } from './tileBadge.ts'
 
 interface CameraTileProps {
@@ -31,15 +30,8 @@ function CameraTile({ camera, counts }: CameraTileProps) {
         hasOpenEvent ? 'border-red' : 'border-line2'
       }`}
     >
-      {/* 영상 자리. 영상을 넣을 때 object-fit: contain으로 비율을 지킨다
-          TODO(#85): WHEP 실시간 영상(webrtc_url) 연결. webrtc_url이 null이면 연결하지 않는다 */}
-      {isCameraOffline(camera.status) ? (
-        <CameraOfflineNotice status={camera.status} />
-      ) : (
-        <div className="flex size-full items-center justify-center text-sm text-faint">
-          영상 연결 전입니다.
-        </div>
-      )}
+      {/* 영상 자리. WHEP 실시간 영상(webrtc_url), 연결 끊김이면 가운데에 알린다 */}
+      <LiveStreamVideo camera={camera} idleText="영상 연결 전입니다." showRetry />
 
       <div className="absolute inset-x-2 top-2 flex items-center gap-2">
         <CameraNameChip camera={camera} />
