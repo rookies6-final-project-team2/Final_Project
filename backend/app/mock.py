@@ -13,7 +13,7 @@ from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, install_error_handlers, invalid_parameter
 from app.db.seed import ROI_FULL, default_roi_config
 from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LEAVING, LOITERING, list_item
-from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks, prepare_clips
+from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks, prepare_clips, verify_samples
 from app.query.events import SORTS
 
 
@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI):
         return
     with TemporaryDirectory(prefix="w03-") as output:
         path = Path(directory)
+        verify_samples(path)
         tracks = load_tracks(path)
         snapshots = load_snapshots(path, INTRUSION["min_ms"], tracks)
         app.state.clips = prepare_clips(path, Path(output), DETAILS.values())

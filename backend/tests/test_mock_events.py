@@ -1,6 +1,7 @@
 """W-03 목록 → 상세 → ROI. DB, 영상 원본, FFmpeg 없이 실행한다."""
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 
@@ -8,10 +9,33 @@ import httpx
 import pytest
 
 from app.mock import app
+from app import mock_media
 from app.mock_media import bbox_at, load_tracks
 
 BASE = "/api/v1/events"
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/interface/mock/api"
+
+
+@pytest.mark.parametrize("filename", ["dataset-test.mp4", "dataset-bbox-keyframes.json"])
+def test_sample_pair_checked_before_decoding(filename, tmp_path, monkeypatch):
+    for name in mock_media.SAMPLE_SHA256:
+        data = name.encode()
+        (tmp_path / name).write_bytes(data)
+        monkeypatch.setitem(mock_media.SAMPLE_SHA256, name, hashlib.sha256(data).hexdigest())
+    mock_media.verify_samples(tmp_path)
+    monkeypatch.setenv("W03_SAMPLE_DIR", str(tmp_path))
+
+    async def start():
+        async with app.router.lifespan_context(app):
+            pytest.fail("검증 실패 시 서버를 시작하면 안 됩니다.")
+
+    path = tmp_path / filename
+    path.write_bytes(b"wrong version")
+    with pytest.raises(ValueError, match=f"{filename} SHA-256"):
+        asyncio.run(start())
+    path.unlink()
+    with pytest.raises(ValueError, match=f"{filename}.*W03_SAMPLE_DIR"):
+        asyncio.run(start())
 
 
 def get(path, **kwargs):

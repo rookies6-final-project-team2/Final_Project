@@ -1,5 +1,6 @@
 """선택 사항인 W-03 샘플 영상과 수동 키프레임. 영상·좌표 원본은 저장소 밖에 둔다."""
 
+import hashlib
 import json
 import subprocess
 from itertools import pairwise
@@ -10,6 +11,27 @@ FRAME_COUNT = 288
 WIDTH, HEIGHT = 768, 432
 # track_id → (person_tracks 인덱스, roi-store 진입 프레임, 최초 이탈 프레임)
 TRACKS = {7: (2, 198, 232), 8: (1, 202, 223)}
+
+# 03·13의 프레임 번호와 ROI는 이 원본 한 쌍을 기준으로 정했다.
+SAMPLE_SHA256 = {
+    "dataset-test.mp4": "5e993caa1f5a5f07e26a6e03a8369e8f73092ab3679d3513fa15835e9bfae536",
+    "dataset-bbox-keyframes.json": "5cd64d9da43b66eebbb2a76ff616ad174b99dbe1ea4639ea974deb0b7906403d",
+}
+
+
+def verify_samples(directory: Path) -> None:
+    """원본이 바뀌면 스냅샷이나 구간 영상을 만들기 전에 중단한다."""
+    for name, expected in SAMPLE_SHA256.items():
+        try:
+            with (directory / name).open("rb") as source:
+                actual = hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError as exc:
+            raise ValueError(f"{name}을 읽을 수 없습니다. W03_SAMPLE_DIR과 파일을 확인하세요.") from exc
+        if actual != expected:
+            raise ValueError(
+                f"{name} SHA-256 불일치. W-03 원본 파일을 사용하세요. "
+                f"기대값 {expected}, 실제값 {actual}"
+            )
 
 # 원본이 없는 개발 환경에서만 쓰는 가상 경로. 발 중심이 진입·이탈 프레임에
 # roi-store 경계를 넘도록 구성한다. 원본 키프레임은 저장소에 포함하지 않는다.

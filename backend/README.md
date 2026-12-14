@@ -53,9 +53,20 @@ DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 �
 python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
 ```
 
-다른 터미널에서 아래 순서로 호출한다. 웹 개발 서버를 사용할 때는 `VITE_ENABLE_MOCK=false`,
-`API_PROXY_TARGET=http://127.0.0.1:8001`로 설정한다. 이 서버는 목록·상세·구간 검출·ROI와 스냅샷 및 MP4 조회를 지원한다.
-실제 DB 이벤트, SSE, 출동 처리는 제공하지 않는다.
+웹에서 연결하려면 별도 PowerShell 창에서 저장소 루트 기준으로 실행한다.
+
+```powershell
+Set-Location web
+npm ci
+$env:VITE_ENABLE_MOCK = 'false'
+$env:API_PROXY_TARGET = 'http://127.0.0.1:8001'
+npm run dev
+```
+
+이 설정은 MSW를 끄고 모든 API 요청을 조회 서버로 보낸다. 실제 DB 이벤트와 출동 처리는 지원하지 않는다.
+C-01(`GET /api/v1/cameras`)과 S-01(`GET /api/v1/stream`)은 404를 반환한다.
+카메라 필터 목록이 비고 헤더에 연결 끊김이 표시되며 SSE는 5초마다 재연결을 시도한다.
+목록·상세·ROI만 확인하려면 웹 실행 없이 아래 요청을 사용한다.
 
 ```bash
 curl "http://127.0.0.1:8001/api/v1/events?type=intrusion&review_status=WAITING"
@@ -94,14 +105,25 @@ curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois
 대상 8은 각각 202, 214, 223이다(프레임 번호는 0부터 시작). 재생 요청 범위는 진입 10초 전부터
 종료 10초 후까지다. 배회·쓰러짐은 판정 카드용 예시로 영상이 없다.
 
-기본 응답은 `snapshot=null`이다. 영상과 스냅샷을 보려면 저장소 밖에서 `dataset-test.mp4`와
-`dataset-bbox-keyframes.json`을 같은 폴더에 준비하고 아래처럼 실행한다(PowerShell).
+폴더를 지정하지 않으면 03·13은 가상 좌표를 사용한다. `clip.status`가 `ready`여도
+`snapshot`과 `clip.url`은 null이며 E-04는 502를 반환한다.
+
+재생하려면 [#145](https://github.com/rookies6-final-project-team2/Final_Project/issues/145) 작성자에게
+팀 내부 채널로 원본 두 파일을 요청한다. 저장소 밖의 같은 폴더에 저장하고 기존 mock 서버를 중지한 뒤
+`backend/`에서 실행한다. 폴더 경로는 따옴표 없이 입력한다.
 
 ```powershell
 python -m pip install imageio-ffmpeg
-$env:W03_SAMPLE_DIR = (Resolve-Path ..\..\..\stream-test).Path  # 로컬 샘플 폴더에 맞춰 변경
+$env:W03_SAMPLE_DIR = (Resolve-Path -LiteralPath (Read-Host '샘플 폴더 경로')).Path
+Get-FileHash "$env:W03_SAMPLE_DIR\dataset-test.mp4", "$env:W03_SAMPLE_DIR\dataset-bbox-keyframes.json" | Format-List Path,Hash
 python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
 ```
+
+서버는 영상 처리 전에 두 파일의 SHA-256을 확인한다. 파일이 없거나 아래 값과 다르면 파일명을 표시하고
+시작을 중단한다. JSON 줄바꿈만 바뀌어도 해시가 달라지므로 원본을 그대로 사용한다.
+
+- `dataset-test.mp4` · `5E993CAA1F5A5F07E26A6E03A8369E8F73092AB3679D3513FA15835E9BFAE536`
+- `dataset-bbox-keyframes.json` · `5CD64D9DA43B66EEBBB2A76FF616AD174B99DBE1EA4639EA974DEB0B7906403D`
 
 서버는 시작할 때 두 대상의 발생 프레임을 JPEG로 추출해 메모리에만 보관한다.
 `snapshot.url`은 같은 서버의 상대 경로이며 `snapshot.bbox`는 해당 프레임의 정규화 좌표다.
@@ -120,14 +142,36 @@ python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
 03의 검출 공백 중에는 영상이 계속 재생된다. 연장한 빈 화면에는 추가 검출이 없다.
 박스를 그릴 때는 `segments[0].start_at + video.currentTime * 1000`으로 E-03의 시각을 찾는다.
 
-```bash
-curl -i -r 0-31 http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/clip
+다른 PowerShell 창에서 아래 명령을 차례로 실행한다. Range 요청은 206, 전체 영상 요청은 200이다.
+`segment_start_at`은 생략하거나 E-02의 `segments[0].start_at`을 사용한다.
+
+```powershell
+$hostUrl = 'http://127.0.0.1:8001'
+$events = "$hostUrl/api/v1/events"
+$a = "$events/14500000-0000-4000-8000-000000000003"
+$b = "$events/14500000-0000-4000-8000-000000000013"
+Invoke-RestMethod "${events}?include_total=true"
+Invoke-RestMethod "$hostUrl/api/v1/cameras/cam1/rois"
+$detail = Invoke-RestMethod $a
+Invoke-RestMethod "$a/detections?step=5"
+$start = $detail.clip.segments[0].start_at
+curl.exe -s -D - -o NUL -r 0-99 "$a/clip?segment_start_at=$start"
+"$a/clip"
+"$a/clip?segment_start_at=$start"
+$hostUrl + (Invoke-RestMethod $b).clip.url
 ```
 
-일반 요청은 200, 유효한 Range 요청은 206이다. `segment_start_at`을 생략하거나 E-02의
-`segments[0].start_at`을 지정한다. 일치하지 않으면 404 `CLIP_SEGMENT_NOT_FOUND`다.
-영상 폴더 미설정 시 재생용 샘플은 502 `UPSTREAM_ERROR`, 01·02·04·14·05~08은 404 `CLIP_UNAVAILABLE`,
-기존 예시 중 진행 중인 두 건은 409 `CLIP_RECORDING`, 만료된 침입은 404 `CLIP_EXPIRED`다.
+마지막 세 주소를 브라우저에서 열어 재생·탐색합니다. A는 17.50초 후 녹화가 끝납니다. B는 마지막 빈 프레임을 연장해 21.75초 동안 재생됩니다.
+
+```powershell
+curl.exe -i "$events/c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45/clip" # 409 CLIP_RECORDING
+curl.exe -i "$events/3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11/clip" # 404 CLIP_EXPIRED
+curl.exe -i "$events/14500000-0000-4000-8000-000000000005/clip" # 404 CLIP_UNAVAILABLE
+curl.exe -i "$a/clip?segment_start_at=0" # 404 CLIP_SEGMENT_NOT_FOUND
+# 서버 창에서 Ctrl+C로 중지하고 $env:W03_SAMPLE_DIR = $null 설정 후 서버를 재시작한다.
+# 아래 요청은 이 창에서 실행한다.
+curl.exe -i "$a/clip" # 502 UPSTREAM_ERROR
+```
 
 ### E-03 구간 검출 조회
 
