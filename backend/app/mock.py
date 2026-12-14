@@ -118,7 +118,7 @@ async def get_clip(event_id: str, segment_start_at: int | None = None):
 
 @app.get("/api/v1/mock/clips/{event_id}.mp4", response_class=FileResponse)
 async def direct_clip(event_id: str):
-    """완료된 출동의 전체 클립 URL을 로컬에서 재현한다."""
+    """녹화 공백이 없는 이벤트의 전체 클립 URL을 로컬에서 재현한다."""
     if not _has_direct_clip(_event(event_id)):
         raise ApiError(404, "NOT_FOUND", "직접 재생할 클립이 없습니다.")
     return await get_clip(event_id)

@@ -55,6 +55,7 @@ def test_intrusion_time_and_recording_gap():
     event = sample(1)
     assert event["review"] == {"status": "WAITING", "reviewed_at": None, "reviewed_by": None}
     assert event["dispatch"] is event["clip_assessment"] is None
+    event = sample(3)
     origin = event["entered_at"] - 16_500
     assert event["started_at"] == origin + 17_500
     assert event["ended_at"] == origin + 19_333
@@ -120,7 +121,7 @@ def test_snapshot_links_to_its_start_frame_only(monkeypatch):
     bbox = bbox_at([[1, 0, 0, 0.5, 0.5], [3, 0.5, 0.5, 1, 1]], 2)
     assert bbox == [0.25, 0.25, 0.75, 0.75]
     monkeypatch.setattr(app.state, "snapshots", {7: (bbox, b"jpeg")}, raising=False)
-    event = sample(1)
+    event = sample(3)
     snap = event["snapshot"]
     assert snap["track_id"] == 7 and snap["bbox"] == bbox and snap["ts"] == event["started_at"]
     assert get(snap["url"]).content == b"jpeg"
@@ -153,7 +154,7 @@ def test_detections_single_target_and_time_range():
 
 
 def test_detection_gaps_are_independent_of_step_and_recording_gaps():
-    event = sample(2)
+    event = sample(3)
     result = detections_for(event)
     gap, tail = result["gaps"]
     start = event["started_at"] + 500
@@ -206,14 +207,14 @@ def test_external_keyframes_are_interpolated_by_track(tmp_path, monkeypatch):
         load_tracks(tmp_path)
 
 
-@pytest.mark.parametrize("number", [1, 2, 3, 13, 4, 14])
+@pytest.mark.parametrize("number", [3, 13])
 def test_clip_single_segment_and_range(number, tmp_path, monkeypatch):
     event = sample(number)
     clip = event["clip"]
     (segment,) = clip["segments"]
     start = segment["start_at"]
     assert start == clip["start_at"]
-    full = number in (4, 14)
+    full = number == 13
     if full:
         assert clip["gaps"] == []
         assert segment["end_at"] == event["ended_at"] + 10_000
@@ -237,8 +238,8 @@ def test_clip_single_segment_and_range(number, tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "suffix, status, code",
     [
-        ("14500000-0000-4000-8000-000000000001/clip", 502, "UPSTREAM_ERROR"),
-        ("14500000-0000-4000-8000-000000000001/clip?segment_start_at=0", 404, "CLIP_SEGMENT_NOT_FOUND"),
+        ("14500000-0000-4000-8000-000000000003/clip", 502, "UPSTREAM_ERROR"),
+        ("14500000-0000-4000-8000-000000000003/clip?segment_start_at=0", 404, "CLIP_SEGMENT_NOT_FOUND"),
         ("14500000-0000-4000-8000-000000000005/clip", 404, "CLIP_UNAVAILABLE"),
         ("c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45/clip", 409, "CLIP_RECORDING"),
         ("3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11/clip", 404, "CLIP_EXPIRED"),
@@ -249,3 +250,22 @@ def test_clip_error(suffix, status, code):
     response = get(f"{BASE}/{suffix}")
     assert response.status_code == status
     assert response.json()["error"]["code"] == code
+
+
+def test_only_two_people_have_media(monkeypatch):
+    monkeypatch.setattr(app.state, "snapshots", {n: ([0, 0, 1, 1], b"jpeg") for n in (7, 8)})
+    linked = {}
+    for row in get(BASE).json()["items"]:
+        url = f"{BASE}/{row['event_id']}"
+        event = get(url).json()
+        clip = event["clip"]
+        if clip["segments"]:
+            assert event["snapshot"] and detections_for(event)["frames"]
+            linked[event["event_id"]] = event["track_id"]
+        else:
+            assert clip["status"] != "ready"
+            assert clip["url"] is event["snapshot"] is None
+            assert detections_for(event)["frames"] == []
+            assert get(url + "/clip").status_code in (404, 409)
+            assert get(f"/api/v1/mock/clips/{row['event_id']}.mp4").status_code == 404
+    assert linked == {sample(3)["event_id"]: 7, sample(13)["event_id"]: 8}

@@ -122,7 +122,7 @@ def _id(number):
     return f"14500000-0000-4000-8000-{number:012d}"
 
 
-DETECTION_GAP_EVENT = _id(2)
+DETECTION_GAP_EVENT = _id(3)
 
 
 def _intrusions():
@@ -147,7 +147,30 @@ def _intrusions():
                 "completed_at": updated if done else None,
                 "appearance_status": "DONE" if done else "PENDING",
             }
-        for index, track in enumerate((7, 8) if dispatch else (7,)):
+        # 상태 카드용 이벤트는 샘플 영상의 대상·시각·검출을 재사용하지 않는다.
+        if status != "SENT":
+            for index in range(2 if dispatch else 1):
+                entered = origin + 5000 + index * 1000
+                yield _detail(
+                    _id(number + index * 10),
+                    "intrusion",
+                    100 + number + index * 10,
+                    entered,
+                    entered + 12000,
+                    updated=updated,
+                    reviewed=reviewed,
+                    dispatch=dispatch,
+                    quick_summary="매장 안쪽으로 사람이 들어옴",
+                    appearance=(
+                        {"source": "appearance", "description": ("남색 외투", "흰색 상의")[index]}
+                        if dispatch
+                        else None
+                    ),
+                )
+            continue
+
+        # 같은 출동의 03(A)과 13(B)에만 원본 영상을 연결한다.
+        for index, track in enumerate((7, 8)):
             _, first, outside = TRACKS[track]
             clothing = clothes[track]
             yield _detail(
@@ -160,12 +183,7 @@ def _intrusions():
                 reviewed=reviewed,
                 dispatch=dispatch,
                 quick_summary=f"{clothing}를 입은 사람이 매장 안쪽으로 이동함",
-                appearance=(
-                    {"source": "appearance", "description": clothing} if status == "COMPLETED" else None
-                ),
-                # 처리 완료 샘플은 원본의 마지막 빈 프레임을 종료 10초 뒤까지 연장한다.
-                recording_end=origin
-                + (frame_ms(outside) + 10_000 if status == "COMPLETED" else frame_ms(FRAME_COUNT)),
+                recording_end=origin + (frame_ms(outside) + 10_000 if track == 8 else frame_ms(FRAME_COUNT)),
             )
 
 
