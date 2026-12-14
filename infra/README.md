@@ -386,10 +386,10 @@ python infra/scripts/check_playback_lag.py --host http://localhost:9996 --path c
 >
 > | 워크플로 | 실행 시점 | 결과 |
 > |---|---|---|
-> | `ci.yml` | PR 생성·수정 | compose 설정 검사, engine 빌드 검사 (push 안 함) |
-> | `image-develop.yml` | `engine/` 변경이 develop에 머지 | `rookies6-engine:develop` push |
-> | `image-release.yml` | release 브랜치에서 Actions 탭 → Run workflow (rc 번호 입력) | `rookies6-engine:vX.Y.Z-rc.N` push (이미 있으면 중단) |
-> | `image-promote.yml` | main에 Git 태그 `vX.Y.Z` push | 마지막 rc에 정식 태그 추가 (rc가 없으면 hotfix로 보고 새로 빌드) |
+> | `ci.yml` | PR 생성·수정 | compose 설정 검사, engine · backend 빌드 검사, backend 테스트(DB 없이) (push 안 함) |
+> | `image-develop.yml` | `engine/`·`backend/` 변경이 develop에 머지, 또는 Actions 탭 → Run workflow | `rookies6-engine:develop`·`rookies6-backend:develop` 둘 다 push (안 바뀐 쪽은 캐시로 금방 끝남) |
+> | `image-release.yml` | release 브랜치에서 Actions 탭 → Run workflow (rc 번호 입력) | engine · backend 모두 `vX.Y.Z-rc.N` push (이미 있으면 그 이미지만 중단) |
+> | `image-promote.yml` | main에 Git 태그 `vX.Y.Z` push | engine · backend 각각 마지막 rc에 정식 태그 추가 (rc가 없으면 hotfix로 보고 새로 빌드) |
 
 ### 5-1. 로그인
 

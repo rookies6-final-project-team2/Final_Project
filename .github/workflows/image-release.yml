@@ -1,4 +1,4 @@
-# release/vX.Y.Z 브랜치에서 수동 실행 → vX.Y.Z-rc.N 이미지 빌드·push
+# release/vX.Y.Z 브랜치에서 수동 실행 → engine · backend 의 vX.Y.Z-rc.N 이미지 빌드·push
 # (rc 태그는 덮어쓰지 않음. 버그를 고칠 때마다 rc 번호를 올려 다시 실행)
 name: Image release rc
 
@@ -13,12 +13,15 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE: ${{ vars.DOCKERHUB_USER || 'ekrong01' }}/rookies6-engine
-
 jobs:
-  engine:
+  image:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # 한쪽이 실패해도 다른 쪽은 끝까지 실행
+      matrix:
+        component: [engine, backend]
+    env:
+      IMAGE: ${{ vars.DOCKERHUB_USER || 'ekrong01' }}/rookies6-${{ matrix.component }}
     steps:
       - name: release 브랜치 확인 및 rc 태그 계산
         id: ver
@@ -53,7 +56,7 @@ jobs:
       - name: rc 이미지 빌드·push
         uses: docker/build-push-action@v6
         with:
-          context: ./engine
+          context: ./${{ matrix.component }}
           platforms: linux/amd64
           push: true
           tags: ${{ env.IMAGE }}:${{ steps.ver.outputs.tag }}
@@ -61,5 +64,5 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.ver.outputs.tag }}
-          cache-from: type=gha,scope=engine
-          cache-to: type=gha,mode=max,scope=engine
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
