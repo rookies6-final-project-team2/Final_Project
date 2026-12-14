@@ -60,10 +60,10 @@ function EventCard({
   return (
     <div className="relative pl-3">
       {inBundle && (
-        // 묶음 대괄호 가로 틱 (세로선은 BundleBracket이 그림). 선 2px, ivory는 W-02와 같다
+        // 묶음 대괄호 가로 틱 (세로선은 BundleBracket이 그림). 선 1px, 반투명 ivory(50%) (W-02는 2px ivory)
         <span
           aria-hidden
-          className="pointer-events-none absolute top-[calc(50%-1px)] left-0 h-[2px] w-2 bg-ivory"
+          className="pointer-events-none absolute top-1/2 left-0 h-px w-2 bg-ivory/50"
         />
       )}
       {/* 높이 72px 고정: BundleBracket의 세로선 위치(top·bottom 35px)가 이 값을 기준으로 한다 */}
