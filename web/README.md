@@ -36,7 +36,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 |---|---|---|
 | `VITE_API_BASE_URL` | `/api/v1` | 백엔드 API 주소 (API 설계서 2.1 Base URL) |
 | `VITE_ENABLE_MOCK` | `true` | 개발 모드에서 MSW mock 사용 여부. `false`면 실제 백엔드로 요청 |
-| `API_PROXY_TARGET` | `http://localhost:8000` | 개발 서버가 `/api` 요청을 넘길 백엔드 주소. `VITE_ENABLE_MOCK=false`일 때만 사용. `vite.config.ts`에서만 읽으므로 `VITE_` 접두어를 붙이지 않음 |
+| `API_PROXY_TARGET` | `http://127.0.0.1:8000` | 개발 서버가 `/api` 요청을 넘길 백엔드 주소. `VITE_ENABLE_MOCK=false`일 때만 사용. `vite.config.ts`에서만 읽으므로 `VITE_` 접두어를 붙이지 않음. Windows에서 `localhost`가 `::1`로 풀리면 `127.0.0.1`에만 열린 백엔드에 붙지 못하므로 `127.0.0.1`로 씀 |
 
 ## 의존성 설치
 의존성 파일(`package.json`, `package-lock.json`)은 이 폴더 안에 둡니다.
