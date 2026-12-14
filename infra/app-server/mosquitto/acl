@@ -1,0 +1,25 @@
+# Mosquitto 토픽 ACL (MQTT 메시지 규격서 2.1 · 3장, 인프라 구성도 3.2 #2)
+# 계정: engine-cam1 · engine-cam2 · backend. 엔진은 자기 카메라 토픽만 발행 (점검표 B2: 다른 카메라 토픽 발행 거부)
+# 여기 없는 토픽은 모두 거부됨. 계정 비밀번호는 passwd 파일. 이 파일을 바꾸면 scripts/setup-mosquitto.sh 를 다시 실행 (runtime/acl 로 복사)
+
+# ---------- 엔진 cam1 ----------
+user engine-cam1
+topic write cctv/cam1/detections
+topic write cctv/cam1/events
+topic write cctv/cam1/status
+topic read cctv/cam1/config/roi
+
+# ---------- 엔진 cam2 ----------
+user engine-cam2
+topic write cctv/cam2/detections
+topic write cctv/cam2/events
+topic write cctv/cam2/status
+topic read cctv/cam2/config/roi
+
+# ---------- backend ----------
+# 모든 카메라의 detections · events · status 구독, ROI 설정 발행(웹에서 저장할 때, 규격서 3.4)
+user backend
+topic read cctv/+/detections
+topic read cctv/+/events
+topic read cctv/+/status
+topic readwrite cctv/+/config/roi

@@ -1,0 +1,6 @@
+# app-server 비밀 파일 (서버에서만 만듦)
+certs/
+ca-private/
+ca-check/
+mosquitto/runtime/
+web-dist/

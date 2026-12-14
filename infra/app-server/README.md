@@ -1,0 +1,226 @@
+# app-server 배포 (AWS EC2)
+
+인프라 구성도 v0.9 보완 3장 기준으로 AWS app-server(EC2 t3.large, Ubuntu 24.04)에 올리는 compose입니다. 저장소 루트 `compose.yaml`(PC 개발용)과 따로 씁니다. 모든 명령은 **이 폴더(`infra/app-server/`)에서** 실행합니다.
+
+```
+브라우저 ──80/443──▶ nginx ─┬─ /         웹 정적 파일 (web-dist/)
+                            ├─ /api/     backend:8000 (REST · SSE)
+                            └─ /webrtc/  mediamtx:8889 (WHEP) ─ 미디어 8189/udp ─▶ 브라우저
+팀 GPU 서버 ══WireGuard 51820/udp══▶ 호스트 wg0 10.8.0.1 (wg-quick, compose 밖)
+   gst-engine ──10.8.0.1:8883 TLS──▶ mosquitto ◀──mosquitto:8883 TLS── backend ──5432 SSL──▶ RDS
+   수집 mediamtx ◀──rtsp://10.8.0.2:8554/camN (보는 사람이 있을 때만)── 송출 mediamtx
+```
+
+| 파일 | 내용 |
+|---|---|
+| `compose.yaml` | nginx · backend · mediamtx(송출) · mosquitto |
+| `.env.example` | 복사해서 `.env` (RDS 주소, MQTT 비밀번호, Elastic IP 등) |
+| `nginx/default.conf` | 웹 · `/api/`(SSE 포함) · `/webrtc/` 프록시, 요청 제한(limit_req) |
+| `mosquitto/mosquitto.conf` | 8883 TLS만, 익명 금지, persistence (로컬 설정과 같은 세션 규칙) |
+| `mosquitto/acl` | 계정별 토픽 권한 (engine-cam1 · engine-cam2 · backend) |
+| `mediamtx/mediamtx.yml` | WebRTC 송출 전용, cam1 · cam2 를 터널로 끌어옴 (sourceOnDemand) |
+| `scripts/make-certs.sh` | MQTT 자체 CA · 서버 인증서 만들기 (PC에서) |
+| `scripts/setup-mosquitto.sh` | MQTT 계정 파일 만들기, 파일 권한 정리 (서버에서) |
+| `compose.local-check.yaml` | PC에서 미리 확인할 때만 덧붙임 (RDS 대신 postgres 컨테이너) |
+
+Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-check/`, `mosquitto/runtime/`, `web-dist/`
+
+## 포트
+
+| 호스트에 여는 포트 | 서비스 | 보안 그룹(app-sg) |
+|---|---|---|
+| 80, 443/tcp | nginx | **아직 없음.** 웹을 열 때 실습실 IP/32로 추가 (로그인 적용 후 전체) |
+| 8189/udp | mediamtx WebRTC 미디어 | 0.0.0.0/0 |
+| 8883/tcp | mosquitto (TLS), **`10.8.0.1`에만 바인딩** | 열지 않음. 팀 GPU 서버는 터널 안에서 접속 |
+| 51820/udp | 호스트 WireGuard (compose 밖) | 0.0.0.0/0 |
+
+backend 8000, mediamtx 8889 · 9997, mosquitto 1883은 호스트에 열지 않습니다(3.3). 8883은 1차 테스트와 같이 터널 주소 `10.8.0.1`에만 바인딩합니다(`.env`의 `MQTT_BIND_IP`). 그래서 wg0가 docker보다 먼저 떠 있어야 하고, 처음 배포 4단계에서 그 순서를 고정합니다. 1차 테스트와 같이 SSM으로 접속하므로 22번도 열지 않습니다.
+
+## PC에서 미리 확인 (Docker Desktop, Git Bash)
+
+EC2 없이 compose · Nginx · MQTT TLS · 계정 · ACL이 맞는지 PC에서 먼저 봅니다. RDS 대신 `compose.local-check.yaml`의 postgres 컨테이너를 쓰고, WireGuard 터널과 영상 중계는 확인하지 않습니다. 컨테이너 이름(mosquitto · backend · mediamtx)이 루트 compose 와 같으므로, 루트 compose 가 떠 있으면 저장소 루트에서 `docker compose --profile local down` 으로 먼저 내립니다. PC의 80번 포트를 쓰는 프로그램도 먼저 끕니다.
+
+```bash
+# 저장소 루트에서: backend 이미지를 직접 빌드 (Docker Hub 에 rookies6-backend:develop 이 생기기 전)
+docker build -t ekrong01/rookies6-backend:develop ./backend
+
+cd infra/app-server
+CA_DIR=ca-check bash scripts/make-certs.sh     # 확인용 임시 CA (실제 CA 키 ca-private/ 와 섞이지 않게)
+cp .env.example .env
+# .env 에 아래 값만 넣기
+#   PUBLIC_IP=127.0.0.1
+#   MQTT_BIND_IP=127.0.0.1      (PC에는 10.8.0.1 이 없음)
+#   DATABASE_URL=postgresql+asyncpg://app:app-local-check@db:5432/app
+#   MQTT_BACKEND_PASSWORD=test-backend
+#   MQTT_ENGINE_CAM1_PASSWORD=test-cam1
+#   MQTT_ENGINE_CAM2_PASSWORD=test-cam2
+bash scripts/setup-mosquitto.sh
+
+C="docker compose -f compose.yaml -f compose.local-check.yaml"
+$C up -d db mosquitto
+sleep 5
+$C run --rm backend alembic upgrade head
+$C run --rm backend python -m app.db.seed
+$C up -d backend nginx mediamtx
+$C ps                                             # backend (healthy)
+curl -s http://localhost/api/v1/health             # {"status":"ok"}
+$C logs backend | grep "MQTT 구독 시작"             # mosquitto:8883 client_id=backend-1
+```
+
+엔진 대신 샘플 이벤트를 발행해 DB까지 들어가는지 봅니다(저장소 루트의 `docs/interface/samples` 사용).
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network team2-app_default \
+  -v "$(pwd -W)/certs/ca.crt:/ca.crt:ro" -v "$(cd ../../docs/interface/samples && pwd -W):/s:ro" \
+  eclipse-mosquitto:2.1.2-alpine mosquitto_pub -h mosquitto -p 8883 --cafile /ca.crt \
+  -u engine-cam1 -P test-cam1 -t cctv/cam1/events -q 1 -f /s/event_start.json
+curl -s http://localhost/api/v1/events             # items 에 cam1 intrusion 1건
+```
+
+같은 명령에서 `-P wrong`(틀린 비밀번호)으로 바꾸면 `not authorised`로 거부됩니다. 끝나면 정리합니다.
+
+```bash
+$C down -v
+rm -rf certs ca-check mosquitto/runtime .env      # PC 확인용으로 만든 파일. ca-private/(실제 CA 키)는 지우지 않음
+```
+
+## 처음 배포
+
+EC2에는 SSM Session Manager로 접속하고, 1차 테스트와 같이 root로 작업합니다(`sudo -i`).
+
+### 0. 1차 테스트 컨테이너 내리기
+
+1차 테스트의 `mosquitto-tls`(10.8.0.1:8883)와 `mediamtx-send`(8189/udp)가 떠 있으면 포트가 겹칩니다. 먼저 내립니다. WireGuard(`wg-quick@wg0`)와 `~/team02-ca`는 그대로 둡니다.
+
+```bash
+docker ps --format '{{.Names}}\t{{.Ports}}'
+cd ~/team02-test && docker compose down     # mosquitto-tls
+docker rm -f mediamtx-send                  # 없으면 "No such container" (괜찮음)
+```
+
+### 1. 서버에 받기
+
+```bash
+git clone https://github.com/rookies6-final-project-team2/final_project.git ~/final_project
+cd ~/final_project/infra/app-server
+```
+
+### 2. MQTT 인증서 (1차 테스트 CA 재사용)
+
+1차 테스트에서 만든 `~/team02-ca`의 CA와 서버 인증서를 그대로 씁니다. SAN이 `10.8.0.1` · `10.0.1.10` · `mosquitto`로 이 compose와 같고, PC · 엔진이 이미 그 `ca.crt`를 갖고 있어서 다시 나눠 줄 필요가 없습니다.
+
+```bash
+mkdir -p certs
+cp ~/team02-ca/ca.crt ~/team02-ca/server.crt ~/team02-ca/server.key certs/
+openssl x509 -in certs/server.crt -noout -enddate -ext subjectAltName   # 만료일, SAN 확인
+```
+
+- `cp`로 가져온 파일은 root 600이라 mosquitto(uid 1883)가 `ca.crt`를 읽지 못합니다. 5단계 `setup-mosquitto.sh`가 `ca.crt` · `server.crt`를 644, `server.key`를 1883 · 600으로 맞춥니다
+- CA 개인 키 `ca.key`는 `certs/`나 저장소에 넣지 않습니다. 서버는 인터넷에 열려 있으니 **PC로 옮기고 서버에서는 지우는 것을 권장**합니다
+  1. 서버(SSM)에서 `sudo cat /root/team02-ca/ca.key` → `-----BEGIN`부터 `-----END ... KEY-----`까지 전체를 PC 저장소의 `infra/app-server/ca-private/ca.key`에 붙여 넣어 저장 (`ca-private/`는 `.gitignore`)
+  2. PC(`infra/app-server` 폴더)에서 `openssl pkey -in ca-private/ca.key -noout`이 오류 없이 끝나면 OK (키 종류와 상관없이 확인됨)
+  3. 2번이 OK일 때만 서버에서 `sudo shred -u /root/team02-ca/ca.key`
+- 서버 인증서는 90일짜리입니다. 만료가 가까우면 PC의 `infra/app-server/certs/ca.crt`에 서버 `certs/ca.crt` 내용을 붙여 넣고 `bash scripts/make-certs.sh 10.0.1.10`으로 다시 서명해(같은 CA 재사용) 새 `server.crt` · `server.key`를 서버 `certs/`로 옮긴 뒤 `bash scripts/setup-mosquitto.sh && docker compose restart mosquitto`
+- `scripts/make-certs.sh`는 위처럼 같은 CA로 서버 인증서를 다시 서명할 때와 CA를 새로 만들 때 씁니다. `ca-private/ca.key`가 없으면 CA를 새로 만들고, 그때는 새 `ca.crt`를 PC · 팀 GPU 서버에 다시 나눠 줘야 합니다
+
+### 3. `.env` 채우기
+
+```bash
+cp .env.example .env && chmod 600 .env
+nano .env
+```
+
+| 이름 | 값 |
+|---|---|
+| `APP_VERSION` | 배포할 이미지 태그 (`develop`, 시연·테스트는 `v0.1.0` 같은 정식 버전) |
+| `PUBLIC_IP` | Elastic IP (EC2 콘솔 → 인스턴스 → 퍼블릭 IPv4 주소와 같은지 확인) |
+| `DATABASE_URL` | `postgresql+asyncpg://사용자:비밀번호@<RDS 엔드포인트>:5432/DB이름?ssl=require` |
+| `WEBRTC_BASE_URL` | `http://<Elastic IP>/webrtc` (HTTPS 적용 후 `https://`) |
+| `MQTT_BACKEND_PASSWORD` 등 3개 | `openssl rand -hex 16` 으로 만든 값. 엔진 비밀번호는 팀 GPU 서버 `.env`와 같게 |
+
+### 4. WireGuard 확인, docker 기동 순서
+
+WireGuard 서버는 1차 테스트 때 호스트에 직접 설치한 것(`wg-quick@wg0`, `/etc/wireguard/wg0.conf`, 10.8.0.1)을 그대로 씁니다. compose에는 넣지 않습니다(같은 wg0를 두 번 만들면 충돌).
+
+```bash
+systemctl is-enabled wg-quick@wg0     # enabled
+ip -4 addr show wg0                   # inet 10.8.0.1/24
+wg show                               # peer 목록
+```
+
+mosquitto가 `10.8.0.1`에 바인딩하므로 부팅 때 docker가 wg0보다 늦게 떠야 합니다. 1차 가이드 4-7을 했다면 이미 있습니다(`cat`으로 확인).
+
+```bash
+cat /etc/systemd/system/docker.service.d/after-wg.conf 2>/dev/null || {
+  mkdir -p /etc/systemd/system/docker.service.d
+  printf '[Unit]\nAfter=wg-quick@wg0.service\nWants=wg-quick@wg0.service\n' > /etc/systemd/system/docker.service.d/after-wg.conf
+  systemctl daemon-reload
+}
+```
+
+1차 테스트 때 `10.8.0.2`로 넣은 개인 PC peer는 `10.8.0.3`으로 옮기고, `10.8.0.2`에는 팀 GPU 서버를 등록합니다(송출 MediaMTX가 `rtsp://10.8.0.2:8554/camN`을 끌어오기 때문). EC2에서 `wg0.conf`를 백업한 뒤 개인 PC peer의 `AllowedIPs`를 `10.8.0.3/32`로 바꾸고, GPU 서버 `[Peer]`(공개 키, `AllowedIPs = 10.8.0.2/32`)를 추가해 `wg syncconf wg0 <(wg-quick strip wg0)`로 적용합니다. 개인 PC WireGuard 앱의 Address도 `10.8.0.3/24`로 바꿉니다.
+
+### 5. MQTT 계정 · 권한
+
+```bash
+bash scripts/setup-mosquitto.sh
+```
+
+### 6. 웹 파일 (웹을 함께 올릴 때)
+
+PC에서 `cd web && npm ci && npm run build` 후 `web/dist/` 안의 파일을 서버의 `infra/app-server/web-dist/`로 옮깁니다. 없으면 `/`는 404이고 `/api/`·`/webrtc/`는 동작합니다.
+
+### 7. 기동
+
+```bash
+docker compose pull
+docker compose up -d mosquitto
+docker compose run --rm backend alembic upgrade head      # DB 마이그레이션 (기동 때 자동으로 하지 않음)
+docker compose run --rm backend python -m app.db.seed     # cam1 · cam2 등록 (여러 번 실행해도 같음)
+docker compose up -d
+docker compose ps                                         # backend (healthy), 나머지 Up
+```
+
+웹 화면을 브라우저로 열려면 보안 그룹에 TCP 80을 실습실 IP/32로 추가합니다(지금은 51820/udp · 8189/udp만 열려 있음).
+
+마이그레이션 전에 backend를 띄우면 MQTT 구독 작업이 바로 끝나는데 healthcheck는 healthy로 보입니다. 그때는 마이그레이션 후 `docker compose restart backend`.
+
+## 확인
+
+```bash
+curl -s http://127.0.0.1/api/v1/health                    # {"status":"ok"}
+docker compose logs backend | grep "MQTT 구독 시작"         # mosquitto:8883 client_id=backend-1
+docker compose logs mosquitto | grep backend-1             # negotiated TLS..., u'backend'
+wg show                                                    # 팀 GPU 서버 접속 후 latest handshake 가 보이면 터널 OK
+```
+
+MQTT 발행 시험 (터널 안, 팀 GPU 서버에서. `ca.crt`와 엔진 계정 필요):
+
+```bash
+docker run --rm --network host -v $PWD/ca.crt:/ca.crt:ro eclipse-mosquitto:2.1.2-alpine \
+  mosquitto_pub -h 10.8.0.1 -p 8883 --cafile /ca.crt -u engine-cam1 -P '<비밀번호>' \
+  -t cctv/cam1/status -q 1 -r -m '{"schema_version":"1.0","camera_id":"cam1","state":"online"}'
+```
+
+점검표 B2(서비스 인증) 확인: 틀린 비밀번호와 익명 접속은 `not authorised`로 끊깁니다. 다른 카메라 토픽 발행(`engine-cam1` → `cctv/cam2/...`)은 MQTT 3.1.1이 발행 거부를 알려 주지 않아 명령은 성공처럼 끝나지만, backend로 전달되지 않습니다(`mosquitto_sub -u backend -t 'cctv/+/events'`로 확인).
+
+## 매일 아침 (EC2 18:00 자동 중지 후)
+
+모든 서비스가 `restart: unless-stopped`라 EC2가 켜지면 자동으로 올라옵니다. RDS 기동에 몇 분 걸리는 동안 backend는 DB 연결을 3초마다 재시도합니다.
+
+Elastic IP라 공인 IP는 바뀌지 않습니다. `.env`와 WireGuard 클라이언트의 Endpoint는 처음 한 번만 맞추면 됩니다.
+
+## 업데이트
+
+```bash
+git pull
+docker compose pull && docker compose up -d
+bash scripts/setup-mosquitto.sh && docker compose restart mosquitto   # acl · 스크립트 · 인증서가 바뀌었을 때만
+docker compose restart nginx                                          # nginx/default.conf 가 바뀌었을 때만 (파일 마운트라 up -d 로는 반영 안 됨)
+```
+
+## 아직 남은 것
+
+- HTTPS(443): Let's Encrypt IP 인증서를 받은 뒤 `nginx/default.conf`에 443 server 블록 추가 (3.5, 기동할 때마다 certbot 갱신)
+- WHEP 로그인 연동(`authMethod: http`, 6장 #19, 12/28 전), 팀 GPU 서버 MediaMTX 읽기 계정이 생기면 `.env`의 `CAM1_SOURCE` · `CAM2_SOURCE`
+- cam2는 B-frame이 있어 WebRTC로 재생되지 않음 (팀 GPU 서버 README)

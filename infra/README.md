@@ -24,6 +24,7 @@
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
 │  ├─ README.md                 # 이 문서
+│  ├─ app-server/               # AWS app-server 배포 compose (nginx · backend · 송출 mediamtx · mosquitto TLS). app-server/README.md
 │  ├─ demo/
 │  │  └─ trespass03_blur.json   # 시연 영상 전용 블러 위치 (번호판 · 오검출 자리 좌표, 2-5)
 │  ├─ mediamtx/
