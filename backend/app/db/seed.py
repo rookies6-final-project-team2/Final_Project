@@ -22,7 +22,9 @@ log = logging.getLogger(__name__)
 
 CAMERAS = [
     {"camera_id": "cam1", "name": "가상 카메라 1", "site": "본관 앞 광장", "is_ir": False},
-    {"camera_id": "cam2", "name": "실습실 테스트 카메라", "site": "실습실", "is_ir": False},
+    # 12/14: 중간 발표 시연에서 cam2는 야간 IR 쓰러짐 데이터셋 영상을 반복 송출한다(compose.demo.yaml).
+    # 실습실 테스트 카메라로 되돌릴 때는 name "실습실 테스트 카메라", site "실습실", is_ir False
+    {"camera_id": "cam2", "name": "가상 카메라 2", "site": "야간 거리(IR)", "is_ir": True},
 ]
 
 ROI_FULL = {

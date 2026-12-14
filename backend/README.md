@@ -84,6 +84,13 @@ python -m app.db.seed               # cam1·cam2 등록 (여러 번 돌려도 �
 
 시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
 
+**이미 등록된 cam2를 시연용으로 바꾸기 (12/14)**: 중간 발표 시연에서 cam2는 실습실 카메라 대신 야간 IR 쓰러짐 데이터셋 영상을 송출합니다(`compose.demo.yaml`). 시드는 이미 있는 카메라를 바꾸지 않으므로, 12/14 이전에 시드를 돌린 DB는 한 번 직접 고칩니다. 관제 웹의 카메라 이름과 VLM 요청의 `is_ir`가 이 값을 씁니다.
+```bash
+# 로컬 postgres 컨테이너 (RDS는 같은 SQL을 psql로 실행)
+docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE cameras SET name = '\''가상 카메라 2'\'', site = '\''야간 거리(IR)'\'', is_ir = true WHERE camera_id = '\''cam2'\'';"'
+```
+실습실 카메라로 되돌릴 때는 `name = '실습실 테스트 카메라', site = '실습실', is_ir = false`로 같은 SQL을 실행합니다.
+
 모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
 
 ### 백엔드 실행 (MQTT 구독·저장)
