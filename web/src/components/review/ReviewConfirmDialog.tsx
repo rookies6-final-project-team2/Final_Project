@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { useReviewDecision, type ReviewKind } from '../../hooks/useReviewDecision.ts'
+import { UNSUPPORTED_MESSAGE } from '../../lib/apiErrorMessage.ts'
 import { summarizeTargets, type ReviewTarget } from '../../lib/reviewTargets.ts'
 import ReviewTargetSummary from './ReviewTargetSummary.tsx'
 
@@ -40,7 +41,7 @@ const FAILED_MESSAGE = '처리하지 못했습니다. 다시 시도하십시오.
  * - Enter 확인, Esc 취소. 처리 중에는 버튼·Enter·Esc를 막는다
  * - 실패하면 닫지 않고 팝업 안에 안내한다
  *   TODO(임시 규칙, #85): 네트워크·5xx면 확인 버튼이 [다시 시도]로 바뀐다(6장 [다시 시도]).
- *   409면 다시 시도할 수 없으므로 확인 버튼을 숨기고 [취소]를 [닫기]로 바꾼다
+ *   409나 백엔드 미구현(404 NOT_FOUND)이면 다시 시도할 수 없으므로 확인 버튼을 숨기고 [취소]를 [닫기]로 바꾼다
  * - 브라우저 <dialog> 모달: 바깥 클릭·포커스 이동을 막고, 닫으면 연 버튼으로 포커스가 돌아간다
  * Figma 디자인 v0.3 "W-01_대시보드_안A_출동확정"·"출동안함확인": 폭 400, 안쪽 여백 약 28, 버튼 높이 44(취소 96 · 확인 120)
  */
@@ -53,7 +54,9 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
   const copy = COPY[kind]
   const summary = useMemo(() => summarizeTargets(targets), [targets])
   const eventIds = useMemo(() => targets.map((t) => t.event_id), [targets])
-  const canConfirm = !isPending && failure !== 'conflict' && eventIds.length > 0
+  /** 다시 시도해도 같은 결과라 [닫기]만 남기는 실패 (409, 백엔드 미구현) */
+  const closeOnly = failure === 'conflict' || failure === 'unsupported'
+  const canConfirm = !isPending && !closeOnly && eventIds.length > 0
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -63,10 +66,10 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
     return () => dialog.close()
   }, [])
 
-  // 409로 확인 버튼이 사라지면 포커스를 [닫기]로 옮긴다 (팝업 안에 포커스를 둔다)
+  // 409·미구현으로 확인 버튼이 사라지면 포커스를 [닫기]로 옮긴다 (팝업 안에 포커스를 둔다)
   useEffect(() => {
-    if (failure === 'conflict') cancelRef.current?.focus()
-  }, [failure])
+    if (closeOnly) cancelRef.current?.focus()
+  }, [closeOnly])
 
   const confirm = () => {
     if (!canConfirm) return
@@ -100,7 +103,13 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
   }
 
   const message =
-    failure === 'conflict' ? CONFLICT_MESSAGE : failure === 'failed' ? FAILED_MESSAGE : null
+    failure === 'conflict'
+      ? CONFLICT_MESSAGE
+      : failure === 'unsupported'
+        ? UNSUPPORTED_MESSAGE
+        : failure === 'failed'
+          ? FAILED_MESSAGE
+          : null
   const confirmLabel = isPending ? '처리 중…' : failure === 'failed' ? '다시 시도' : copy.confirm
   const confirmClass =
     kind === 'dispatch'
@@ -144,9 +153,9 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
           onClick={cancel}
           className="h-11 w-24 rounded-full border border-line2 text-sm font-bold text-ivory hover:bg-line aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
         >
-          {failure === 'conflict' ? '닫기' : '취소'}
+          {closeOnly ? '닫기' : '취소'}
         </button>
-        {failure !== 'conflict' && (
+        {!closeOnly && (
           <button
             ref={confirmRef}
             type="button"

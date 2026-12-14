@@ -1,12 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client.ts'
 import { createDispatch, rejectEvents } from '../api/dispatches.ts'
+import { isUnsupportedApi } from '../lib/apiErrorMessage.ts'
 
 /** dispatch = [출동](D-01), reject = [출동 안 함](D-02) */
 export type ReviewKind = 'dispatch' | 'reject'
 
-/** conflict = 다른 관제 요원이 이미 처리(409), failed = 네트워크·5xx 등 그 밖의 실패 */
-export type ReviewFailure = 'conflict' | 'failed'
+/**
+ * conflict = 다른 관제 요원이 이미 처리(409), unsupported = 백엔드에 아직 없는 API(404 NOT_FOUND),
+ * failed = 네트워크·5xx 등 그 밖의 실패
+ */
+export type ReviewFailure = 'conflict' | 'unsupported' | 'failed'
 
 /** 이미 판단된 이벤트가 섞였을 때의 오류 코드 (API 설계서 2.3·8장, 화면설계서 6장 "이미 판단됨") */
 const CONFLICT_CODES = ['ALREADY_DISPATCHED', 'ALREADY_REVIEWED']
@@ -44,7 +48,13 @@ export function useReviewDecision(kind: ReviewKind) {
   })
 
   const failure: ReviewFailure | null =
-    mutation.error == null ? null : isConflict(mutation.error) ? 'conflict' : 'failed'
+    mutation.error == null
+      ? null
+      : isConflict(mutation.error)
+        ? 'conflict'
+        : isUnsupportedApi(mutation.error)
+          ? 'unsupported'
+          : 'failed'
 
   return {
     submit: mutation.mutate,
