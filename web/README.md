@@ -2,7 +2,7 @@
 
 실시간 대시보드(WebRTC), SSE 기반 이벤트 알림, 이벤트 페이지(구간 영상 · 바운딩 박스 · VLM 판정 결과), 모바일 출동 알림 화면.
 
-- 실시간 영상 테스트: `docker compose up mediamtx` 후 `http://localhost:8889/cam1` (WebRTC)
+- 실시간 영상 테스트: 아래 "실시간 영상(WHEP) 로컬 시험" 참고
 - 녹화 구간 재생: MediaMTX Playback API (`:9996`)
 - 백엔드 API 규격: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM/edit?usp=sharing) (응답 예시: `docs/interface/mock/api/`)
 - 프론트엔드 프레임워크: React 19 + Vite 8 + TypeScript 6 (ESLint 10)
@@ -37,6 +37,17 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 | `VITE_API_BASE_URL` | `/api/v1` | 백엔드 API 주소 (API 설계서 2.1 Base URL) |
 | `VITE_ENABLE_MOCK` | `true` | 개발 모드에서 MSW mock 사용 여부. `false`면 실제 백엔드로 요청 |
 | `API_PROXY_TARGET` | `http://127.0.0.1:8000` | 개발 서버가 `/api` 요청을 넘길 백엔드 주소. `VITE_ENABLE_MOCK=false`일 때만 사용. `vite.config.ts`에서만 읽으므로 `VITE_` 접두어를 붙이지 않음. Windows에서 `localhost`가 `::1`로 풀리면 `127.0.0.1`에만 열린 백엔드에 붙지 못하므로 `127.0.0.1`로 씀 |
+
+## 실시간 영상(WHEP) 로컬 시험
+대시보드는 C-01의 `webrtc_url`(WHEP 주소)로 MediaMTX에 연결합니다. 값이 `null`이면 연결하지 않고 "영상 연결 전입니다."를 보입니다.
+
+1. 저장소 루트에서 MediaMTX를 켭니다: `docker compose up -d mediamtx`. 브라우저에서 `http://localhost:8889/cam1`이 재생되면 정상입니다 (cam1은 반복 영상. 로컬 cam2는 송출이 없어 "영상을 불러오지 못했습니다."로 보입니다)
+2. mock 모드(`VITE_ENABLE_MOCK=true`)는 mock 카메라의 `webrtc_url`이 `http://localhost:8889/cam1/whep`이라 그대로 재생됩니다
+3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다
+
+- 같은 카메라는 타일·썸네일·크게 보기에 함께 보여도 연결 하나를 같이 씁니다
+- 연결에 실패하면 2초부터 최대 30초까지 간격을 늘려 가며 다시 연결합니다. 카메라가 연결 끊김(offline)이면 연결하지 않습니다
+- 연결 상태는 Chrome `chrome://webrtc-internals`에서 볼 수 있습니다
 
 ## 의존성 설치
 의존성 파일(`package.json`, `package-lock.json`)은 이 폴더 안에 둡니다.
