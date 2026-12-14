@@ -1,6 +1,6 @@
 import { cameraStatusDisplay, isCameraOffline } from '../../lib/cameraDisplay.ts'
 import type { Camera } from '../../types/camera.ts'
-import CameraOfflineNotice from './CameraOfflineNotice.tsx'
+import LiveStreamVideo from './LiveStreamVideo.tsx'
 import VideoFrame from './VideoFrame.tsx'
 
 interface LiveVideoProps {
@@ -16,9 +16,9 @@ function LiveVideo({ camera }: LiveVideoProps) {
   const offline = isCameraOffline(camera?.status)
 
   return (
-    <VideoFrame message={offline ? undefined : '영상 연결 전입니다.'}>
-      {/* TODO(#85): WHEP 실시간 영상(webrtc_url) 연결, object-fit: contain. webrtc_url이 null이면 연결하지 않는다 */}
-      {offline && <CameraOfflineNotice status={camera?.status ?? null} />}
+    <VideoFrame>
+      {/* WHEP 실시간 영상(webrtc_url). 썸네일과 같은 카메라면 연결 하나를 같이 쓴다 */}
+      <LiveStreamVideo camera={camera} idleText="영상 연결 전입니다." showRetry />
       <span
         className={`absolute top-2 left-2 flex h-[26px] items-center gap-1.5 rounded-full border border-line2 bg-night/75 px-2.5 text-xs font-bold backdrop-blur-sm ${
           offline ? 'text-red' : 'text-ivory'
