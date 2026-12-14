@@ -122,6 +122,9 @@ def _id(number):
     return f"14500000-0000-4000-8000-{number:012d}"
 
 
+DETECTION_GAP_EVENT = _id(2)
+
+
 def _intrusions():
     # dataset-test.mp4 (12 fps). 두 대상의 발이 roi-store에 처음 들어온 프레임과
     # 처음 벗어난 프레임. clear_ms는 종료 확정 지연이며 ended_at에는 더하지 않는다.

@@ -10,20 +10,28 @@ from app.api import events
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, install_error_handlers, invalid_parameter
 from app.db.seed import ROI_FULL, default_roi_config
-from app.mock_events import COMMON, DETAILS, INTRUSION, LOITERING, list_item
-from app.mock_media import load_snapshots
+from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LOITERING, list_item
+from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks
 from app.query.events import SORTS
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     directory = os.getenv("W03_SAMPLE_DIR")
-    app.state.snapshots = load_snapshots(Path(directory), INTRUSION["min_ms"]) if directory else {}
-    yield
-    app.state.snapshots.clear()
+    if directory:
+        path = Path(directory)
+        app.state.tracks = load_tracks(path)
+        app.state.snapshots = load_snapshots(path, INTRUSION["min_ms"], app.state.tracks)
+    try:
+        yield
+    finally:
+        app.state.tracks = DEMO_TRACKS
+        app.state.snapshots = {}
 
 
 app = FastAPI(title="AIVIS W-03 mock", lifespan=lifespan)
+app.state.tracks = DEMO_TRACKS
+app.state.snapshots = {}
 install_error_handlers(app)
 
 # dataset-test.mp4에서 화면 아래로 들어온 대상의 발이 왼쪽으로 빠져나가는 구역.
@@ -63,15 +71,25 @@ async def get_rois(camera_id: str = PathParam(pattern=r"^[a-z0-9-]+$")):
     raise ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
 
 
+def _event(event_id: str):
+    if event_id not in DETAILS:
+        raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+    return DETAILS[event_id]
+
+
+@app.get("/api/v1/events/{event_id}/detections")
+async def get_detections(event_id: str, step: int = Query(default=1, ge=1)):
+    """E-03 이벤트 대상 한 명의 검출 프레임과 검출 공백 (API 설계서 7.3)."""
+    return detections(_event(event_id), app.state.tracks, step, simulate_gap=event_id == DETECTION_GAP_EVENT)
+
+
 @app.get("/api/v1/events/{event_id}")
 async def get_event_detail(event_id: str):
     """E-02 이벤트 상세. 경로의 ID만으로 같은 화면 상태를 다시 조회한다."""
-    if event_id not in DETAILS:
-        raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
-    detail = DETAILS[event_id]
+    detail = _event(event_id)
     # 같은 track_id를 쓰는 과거 목록 예시에는 이 영상의 스냅샷을 붙이지 않는다.
     track_id = detail["track_id"]
-    snapshots = getattr(app.state, "snapshots", {})
+    snapshots = app.state.snapshots
     if detail["clip"]["status"] == "ready" and track_id in snapshots:
         bbox, _ = snapshots[track_id]
         return {
@@ -89,7 +107,7 @@ async def get_event_detail(event_id: str):
 @app.get("/api/v1/mock/snapshots/{track_id}.jpg", response_class=Response)
 async def get_snapshot(track_id: int):
     """E-02에서 참조하는 시작 프레임 JPEG만 반환한다."""
-    snapshots = getattr(app.state, "snapshots", {})
+    snapshots = app.state.snapshots
     if track_id not in snapshots:
         raise ApiError(404, "NOT_FOUND", "근거 프레임이 없습니다.")
     return Response(snapshots[track_id][1], media_type="image/jpeg")

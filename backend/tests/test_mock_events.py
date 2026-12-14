@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.mock import app
-from app.mock_media import bbox_at
+from app.mock_media import bbox_at, load_tracks
 
 BASE = "/api/v1/events"
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/interface/mock/api"
@@ -126,3 +126,81 @@ def test_snapshot_links_to_its_start_frame_only(monkeypatch):
     assert get(snap["url"]).content == b"jpeg"
     assert get("/api/v1/mock/snapshots/8.jpg").status_code == 404
     assert get(f"{BASE}/3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11").json()["snapshot"] is None
+
+
+def detections_for(event, query=""):
+    response = get(f"{BASE}/{event['event_id']}/detections{query}")
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_detections_single_target_and_time_range():
+    first, second = sample(3), sample(13)
+    boxes = []
+    for event in (first, second):
+        result = detections_for(event)
+        assert result["event_id"] == event["event_id"]
+        assert (result["width"], result["height"]) == (768, 432)
+        frames = result["frames"]
+        assert frames[0] == {"ts": event["clip"]["start_at"], "bbox": None, "conf": None}
+        times = [f["ts"] for f in frames]
+        assert times == sorted(set(times))
+        assert times[-1] < event["clip"]["end_at"]
+        assert all(set(f) == {"ts", "bbox", "conf"} for f in frames)
+        assert all(f["conf"] == 0.9 for f in frames if f["bbox"] is not None)
+        boxes.append(next(f["bbox"] for f in frames if f["ts"] == first["started_at"]))
+    assert all(boxes) and boxes[0] != boxes[1]
+
+
+def test_detection_gaps_are_independent_of_step_and_recording_gaps():
+    event = sample(2)
+    result = detections_for(event)
+    gap, tail = result["gaps"]
+    start = event["started_at"] + 500
+    assert gap == {"start_ts": start, "end_ts": start + 500}
+    assert tail == {"start_ts": event["clip"]["segments"][0]["end_at"], "end_ts": event["clip"]["end_at"]}
+    frames = result["frames"]
+    assert len(frames) == 288 - 78 - 6
+    assert not any(start <= f["ts"] < start + 500 for f in frames)
+    assert any(f["ts"] == start + 500 and f["bbox"] for f in frames)
+    for step in (1, 5, 1000):
+        assert detections_for(event, f"?step={step}") == {**result, "frames": frames[::step]}
+
+
+def test_missing_detections_and_errors():
+    event = sample(5)
+    result = detections_for(event)
+    assert result["frames"] == []
+    assert result["gaps"] == [{"start_ts": event["clip"]["start_at"], "end_ts": event["clip"]["end_at"]}]
+    missing = get(f"{BASE}/missing/detections")
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "EVENT_NOT_FOUND"
+    for step in ("0", "-1", "1.5", "abc"):
+        response = get(f"{BASE}/{event['event_id']}/detections?step={step}")
+        assert response.status_code == 400 and response.json()["error"]["code"] == "INVALID_PARAMETER"
+
+
+def test_external_keyframes_are_interpolated_by_track(tmp_path, monkeypatch):
+    labels = {
+        "source_video": "dataset-test.mp4",
+        "fps": 12,
+        "frame_count": 288,
+        "width": 768,
+        "height": 432,
+        "coordinate_format": "normalized_xyxy",
+        "person_tracks": [
+            [],
+            [[210, 0, 0, 0.2, 0.2], [218, 0.2, 0.2, 0.4, 0.4]],
+            [[209, 0.4, 0.4, 0.6, 0.6], [211, 0.6, 0.6, 0.8, 0.8]],
+        ],
+    }
+    path = tmp_path / "dataset-bbox-keyframes.json"
+    path.write_text(json.dumps(labels), encoding="utf-8")
+    monkeypatch.setattr(app.state, "tracks", load_tracks(tmp_path))
+    for number, expected in [(3, [0.5, 0.5, 0.7, 0.7]), (13, [0.1, 0.1, 0.3, 0.3])]:
+        event = sample(number)
+        frames = detections_for(event)["frames"]
+        assert next(f["bbox"] for f in frames if f["ts"] == event["started_at"]) == pytest.approx(expected)
+    labels["person_tracks"][2][0][1] = -1
+    path.write_text(json.dumps(labels), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_tracks(tmp_path)
