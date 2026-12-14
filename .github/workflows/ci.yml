@@ -51,6 +51,19 @@ jobs:
       - name: Python 문법 검사
         run: python3 -m compileall -q backend/app backend/alembic
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      # DB가 필요한 테스트는 DATABASE_URL이 없으면 건너뜀 (MQTT 스키마 · SSE · API 오류 처리 등만 실행)
+      - name: backend 테스트 (DB 없이)
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+
       - uses: docker/setup-buildx-action@v3
 
       - name: backend 이미지 빌드 (push 안 함)
