@@ -4,6 +4,7 @@
 #   2. mosquitto/acl 을 mosquitto/runtime/acl 로 복사 (저장소 파일은 그대로 두어 git pull 이 막히지 않게)
 #   3. runtime/passwd · runtime/acl · certs/server.key 의 주인을 mosquitto 컨테이너 사용자(uid 1883)로, 권한을 600 으로
 #      (Mosquitto 2.1 은 다른 사용자 소유이거나 누구나 읽을 수 있는 파일에 경고를 내고, 개인 키를 못 읽으면 기동 실패)
+#   4. certs/ca.crt · server.crt 는 644 (root 600 으로 복사돼 오면 mosquitto 가 못 읽고 재시작 반복)
 #   sudo 없이 docker 로 처리. 끝나면 docker compose up -d mosquitto (이미 떠 있으면 restart)
 # 사용: bash scripts/setup-mosquitto.sh
 set -euo pipefail
@@ -34,6 +35,7 @@ docker run --rm -v "$HERE/mosquitto:/work" -v "$HERE/certs:/certs" \
     mosquitto_passwd -b /work/runtime/passwd engine-cam2 "$P3"
     cp /work/acl /work/runtime/acl
     chown 1883:1883 /work/runtime/passwd /work/runtime/acl /certs/server.key
-    chmod 600 /work/runtime/passwd /work/runtime/acl /certs/server.key'
+    chmod 600 /work/runtime/passwd /work/runtime/acl /certs/server.key
+    chmod 644 /certs/ca.crt /certs/server.crt'
 echo "완료: mosquitto/runtime/passwd · runtime/acl 생성, 파일 권한 정리"
 echo "acl 을 바꿨으면(git pull 포함) 이 스크립트를 다시 실행하고 docker compose restart mosquitto"

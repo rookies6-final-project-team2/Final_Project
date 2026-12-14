@@ -23,7 +23,7 @@
 | `scripts/setup-mosquitto.sh` | MQTT 계정 파일 만들기, 파일 권한 정리 (서버에서) |
 | `compose.local-check.yaml` | PC에서 미리 확인할 때만 덧붙임 (RDS 대신 postgres 컨테이너) |
 
-Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `mosquitto/runtime/`, `web-dist/`
+Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-check/`, `mosquitto/runtime/`, `web-dist/`
 
 ## 포트
 
@@ -45,7 +45,7 @@ EC2 없이 compose · Nginx · MQTT TLS · 계정 · ACL이 맞는지 PC에서 �
 docker build -t ekrong01/rookies6-backend:develop ./backend
 
 cd infra/app-server
-bash scripts/make-certs.sh
+CA_DIR=ca-check bash scripts/make-certs.sh     # 확인용 임시 CA (실제 CA 키 ca-private/ 와 섞이지 않게)
 cp .env.example .env
 # .env 에 아래 값만 넣기
 #   PUBLIC_IP=127.0.0.1
@@ -81,7 +81,7 @@ curl -s http://localhost/api/v1/events             # items 에 cam1 intrusion 1�
 
 ```bash
 $C down -v
-rm -rf certs ca-private mosquitto/runtime .env     # PC 확인용으로 만든 파일 (서버용은 서버에서 다시 만듦)
+rm -rf certs ca-check mosquitto/runtime .env      # PC 확인용으로 만든 파일. ca-private/(실제 CA 키)는 지우지 않음
 ```
 
 ## 처음 배포
@@ -115,9 +115,13 @@ cp ~/team02-ca/ca.crt ~/team02-ca/server.crt ~/team02-ca/server.key certs/
 openssl x509 -in certs/server.crt -noout -enddate -ext subjectAltName   # 만료일, SAN 확인
 ```
 
-- `ca.key`는 `~/team02-ca`에만 둡니다(`certs/`나 저장소에 넣지 않음)
-- 서버 인증서는 90일짜리입니다. 만료가 가까우면 1차 가이드와 같은 방법으로 `~/team02-ca`에서 다시 서명하고 위 `cp`를 다시 합니다
-- `scripts/make-certs.sh`는 CA를 새로 만들 때만 씁니다. 그러면 새 `ca.crt`를 PC · 팀 GPU 서버에 다시 나눠 줘야 합니다
+- `cp`로 가져온 파일은 root 600이라 mosquitto(uid 1883)가 `ca.crt`를 읽지 못합니다. 5단계 `setup-mosquitto.sh`가 `ca.crt` · `server.crt`를 644, `server.key`를 1883 · 600으로 맞춥니다
+- CA 개인 키 `ca.key`는 `certs/`나 저장소에 넣지 않습니다. 서버는 인터넷에 열려 있으니 **PC로 옮기고 서버에서는 지우는 것을 권장**합니다
+  1. 서버(SSM)에서 `sudo cat /root/team02-ca/ca.key` → `-----BEGIN`부터 `-----END ... KEY-----`까지 전체를 PC 저장소의 `infra/app-server/ca-private/ca.key`에 붙여 넣어 저장 (`ca-private/`는 `.gitignore`)
+  2. PC(`infra/app-server` 폴더)에서 `openssl pkey -in ca-private/ca.key -noout`이 오류 없이 끝나면 OK (키 종류와 상관없이 확인됨)
+  3. 2번이 OK일 때만 서버에서 `sudo shred -u /root/team02-ca/ca.key`
+- 서버 인증서는 90일짜리입니다. 만료가 가까우면 PC의 `infra/app-server/certs/ca.crt`에 서버 `certs/ca.crt` 내용을 붙여 넣고 `bash scripts/make-certs.sh 10.0.1.10`으로 다시 서명해(같은 CA 재사용) 새 `server.crt` · `server.key`를 서버 `certs/`로 옮긴 뒤 `bash scripts/setup-mosquitto.sh && docker compose restart mosquitto`
+- `scripts/make-certs.sh`는 위처럼 같은 CA로 서버 인증서를 다시 서명할 때와 CA를 새로 만들 때 씁니다. `ca-private/ca.key`가 없으면 CA를 새로 만들고, 그때는 새 `ca.crt`를 PC · 팀 GPU 서버에 다시 나눠 줘야 합니다
 
 ### 3. `.env` 채우기
 
@@ -154,7 +158,7 @@ cat /etc/systemd/system/docker.service.d/after-wg.conf 2>/dev/null || {
 }
 ```
 
-지금 wg0의 peer `10.8.0.2`는 1차 테스트 때 넣은 다영 PC입니다. 팀 GPU 서버를 붙일 때는 GPU 서버를 `10.8.0.2`로 쓰고 PC는 다른 주소(예: `10.8.0.3`)로 바꾸거나 빼야 합니다. 송출 MediaMTX가 `rtsp://10.8.0.2:8554/camN`을 끌어오기 때문입니다.
+1차 테스트 때 `10.8.0.2`로 넣은 개인 PC peer는 `10.8.0.3`으로 옮기고, `10.8.0.2`에는 팀 GPU 서버를 등록합니다(송출 MediaMTX가 `rtsp://10.8.0.2:8554/camN`을 끌어오기 때문). EC2에서 `wg0.conf`를 백업한 뒤 개인 PC peer의 `AllowedIPs`를 `10.8.0.3/32`로 바꾸고, GPU 서버 `[Peer]`(공개 키, `AllowedIPs = 10.8.0.2/32`)를 추가해 `wg syncconf wg0 <(wg-quick strip wg0)`로 적용합니다. 개인 PC WireGuard 앱의 Address도 `10.8.0.3/24`로 바꿉니다.
 
 ### 5. MQTT 계정 · 권한
 
@@ -211,7 +215,8 @@ Elastic IP라 공인 IP는 바뀌지 않습니다. `.env`와 WireGuard 클라이
 ```bash
 git pull
 docker compose pull && docker compose up -d
-bash scripts/setup-mosquitto.sh && docker compose restart mosquitto   # acl 이 바뀌었을 때만
+bash scripts/setup-mosquitto.sh && docker compose restart mosquitto   # acl · 스크립트 · 인증서가 바뀌었을 때만
+docker compose restart nginx                                          # nginx/default.conf 가 바뀌었을 때만 (파일 마운트라 up -d 로는 반영 안 됨)
 ```
 
 ## 아직 남은 것
