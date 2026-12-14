@@ -78,6 +78,11 @@ curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois
 | 05 | 배회, 구간 판정 요약·행동·출동 권고 |
 | 06 | 쓰러짐 확인, 출동 권고 |
 | 07 | 쓰러짐 오탐 의심. 즉시 판정은 사람, 구간 판정은 오탐으로 우선순위 LOW |
+| 08 | 이탈. 01의 대상 101이 출입구에서 사라져 발생과 동시에 종료(`instant`). 관제 판단은 대기 |
+
+이벤트 유형(`type`)과 탐지 진행 상태(`state`)는 별개다. 관제 판단은 목록의 `review_status`와
+상세의 `review.status`, 출동 단계는 `dispatch_status`와 `dispatch.status`로 확인한다.
+오탐 의심(`suspected_false_positive`)과 사람이 입력한 라벨(`operator_label`)도 독립적이다.
 
 [기존 목록 예시](../docs/interface/mock/api/events_list.json) 3건도 포함한다.
 진행 중 판정 대기, 즉시 판정 오탐 의심, 영상 보관 만료를 확인할 수 있다.
@@ -105,7 +110,7 @@ python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
 ### E-04 구간 영상 재생
 
 서버 시작 시 원본을 변경하지 않고 임시 폴더에 H.264 MP4를 만든다. 정상 종료 시 임시 파일을 정리한다.
-영상·스냅샷·검출 좌표는 03과 13 두 건에만 연결한다. 나머지 10건에는 재생 구간이 없다. 녹화 중간 단절은 제외했다.
+영상·스냅샷·검출 좌표는 03과 13 두 건에만 연결한다. 나머지 11건에는 재생 구간이 없다. 녹화 중간 단절은 제외했다.
 
 | ID 끝 두 자리 | 재생 방법 | 영상 범위 |
 | --- | --- | --- |
@@ -121,7 +126,7 @@ curl -i -r 0-31 http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-0000
 
 일반 요청은 200, 유효한 Range 요청은 206이다. `segment_start_at`을 생략하거나 E-02의
 `segments[0].start_at`을 지정한다. 일치하지 않으면 404 `CLIP_SEGMENT_NOT_FOUND`다.
-영상 폴더 미설정 시 재생용 샘플은 502 `UPSTREAM_ERROR`, 01·02·04·14·05~07은 404 `CLIP_UNAVAILABLE`,
+영상 폴더 미설정 시 재생용 샘플은 502 `UPSTREAM_ERROR`, 01·02·04·14·05~08은 404 `CLIP_UNAVAILABLE`,
 기존 예시 중 진행 중인 두 건은 409 `CLIP_RECORDING`, 만료된 침입은 404 `CLIP_EXPIRED`다.
 
 ### E-03 구간 검출 조회

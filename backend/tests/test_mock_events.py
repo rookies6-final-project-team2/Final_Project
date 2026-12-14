@@ -32,7 +32,8 @@ def sample(number):
 def test_list_and_details_match_original_examples_and_rois():
     rows = get(BASE).json()["items"]
     by_id = {row["event_id"]: row for row in rows}
-    assert len(rows) == len(by_id) == 12
+    assert len(rows) == len(by_id) == 13
+    assert {row["type"] for row in rows} == {"intrusion", "loitering", "leaving", "fall"}
     for row in json.loads((FIXTURES / "events_list.json").read_text(encoding="utf-8"))["items"]:
         assert by_id[row["event_id"]] == row
     rois = get("/api/v1/cameras/cam1/rois").json()["rois"]
@@ -42,6 +43,12 @@ def test_list_and_details_match_original_examples_and_rois():
             assert event[key] == row[key]
         assert event["roi_id"] in {r["roi_id"] for r in rois}
         assert event["review"]["status"] == row["review_status"]
+        assert event["review"]["reviewed_at"] == row["reviewed_at"]
+        dispatch = event["dispatch"] or {}
+        assert dispatch.get("status") == row["dispatch_status"]
+        assert dispatch.get("dispatch_id") == row["dispatch_id"]
+        assert (row["review_status"] == "DISPATCHED") == bool(dispatch)
+        assert (event["operator_label"] or {}).get("label") == row["operator_label"]
         assert event["quick"]["status"] == row["quick_status"]
         assert event["snapshot"] is None
         assert event["clip"]["start_at"] == event["entered_at"] - 10_000
@@ -49,6 +56,18 @@ def test_list_and_details_match_original_examples_and_rois():
         if event["ended_at"] is None:
             assert event["clip_assessment"]["last_success"] is None
             assert event["suspected_false_positive"] == (row["quick_status"] == "NOT_PERSON")
+
+
+def test_leaving_is_closed_but_waiting_for_review():
+    prior, event = sample(1), sample(8)
+    assert prior["track_id"] == event["track_id"]
+    assert 0 < event["started_at"] - prior["ended_at"] < event["rule"]["lookback_ms"]
+    assert event["end_reason"] == "instant" and event["started_at"] == event["ended_at"]
+    assert event["clip_assessment"] is event["dispatch"] is None
+    assert event["roi_id"] == "roi-entrance"
+    rows = get(f"{BASE}?type=leaving&state=closed&review_status=WAITING").json()["items"]
+    assert [row["event_id"] for row in rows] == [event["event_id"]]
+    assert not get(f"{BASE}?type=leaving&review_status=DISPATCHED").json()["items"]
 
 
 def test_intrusion_time_and_recording_gap():

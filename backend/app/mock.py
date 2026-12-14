@@ -12,7 +12,7 @@ from app.api import events
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, install_error_handlers, invalid_parameter
 from app.db.seed import ROI_FULL, default_roi_config
-from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LOITERING, list_item
+from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LEAVING, LOITERING, list_item
 from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks, prepare_clips
 from app.query.events import SORTS
 
@@ -60,7 +60,7 @@ ENTRANCE = {
     "name": "출입구",
     "polygon": [[0.05, 0.4], [0.25, 0.4], [0.25, 0.95], [0.05, 0.95]],
     "enabled": True,
-    "rules": [LOITERING],
+    "rules": [LOITERING, LEAVING],
 }
 
 

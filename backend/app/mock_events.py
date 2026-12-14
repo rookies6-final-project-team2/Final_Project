@@ -1,14 +1,17 @@
 """W-03 고정 시나리오. E-02에서 목록을 만들어 두 응답이 같은 상태를 보여 준다."""
 
 from app.api.events import EventListItem
+from app.ingest.events import review_status_of
 from app.mock_media import FRAME_COUNT, TRACKS, frame_ms
 
 COMMON = {"track_lost_ms": 1500, "cooldown_ms": 10000}
+LEAVING = {"type": "leaving", "requires": "intrusion", "lookback_ms": 600_000, "schedule": None}
 INTRUSION = {"type": "intrusion", "min_ms": 1000, "clear_ms": 2000, "schedule": None}
 LOITERING = {"type": "loitering", "dwell_ms": 30000, "clear_ms": 3000, "schedule": None}
 FALL = {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
 # 시나리오별 ROI, 적용 규칙, 진입 후 발생까지 걸리는 시간.
 RULES = {
+    "leaving": ("roi-entrance", LEAVING, COMMON["track_lost_ms"]),
     "intrusion": ("roi-store", INTRUSION, INTRUSION["min_ms"]),
     "loitering": ("roi-entrance", LOITERING, LOITERING["dwell_ms"]),
     "fall": ("roi-full", FALL, FALL["hold_ms"]),
@@ -59,7 +62,9 @@ def _detail(
 ):
     roi_id, rule, delay = RULES[kind]
     started = entered + delay
-    review_status = "DISPATCHED" if dispatch else "REJECTED" if reviewed is not None else "WAITING"
+    review_status = review_status_of(reviewed, dispatch["dispatch_id"] if dispatch else None)
+    if kind == "leaving":
+        ended = started
     clip_assessment = None
     if kind in ("loitering", "fall"):
         clip_assessment = _assessment(started, entered, assessment, action, false_positive, appearance)
@@ -88,7 +93,7 @@ def _detail(
         "entered_at": entered,
         "started_at": started,
         "ended_at": ended,
-        "end_reason": "condition_cleared" if ended is not None else None,
+        "end_reason": "instant" if kind == "leaving" else ("condition_cleared" if ended is not None else None),
         "updated_at": updated,
         "priority": "LOW" if suspected else "NORMAL",
         "quick": {
@@ -189,6 +194,11 @@ def _intrusions():
 
 def _samples():
     yield from _intrusions()
+    # 01과 같은 대상이 출입구 진입 직후 사라진 예시. 추적 유실 확인 시 즉시 종료한다.
+    yield _detail(
+        _id(8), "leaving", 101, 1795446150000, None, updated=1795446152000,
+        quick_summary="출입구 밖으로 한 사람이 나감",
+    )
     # 화면 설계서 W-03의 판정 카드 변형. 해당 장면의 녹화본은 없다.
     yield _detail(
         _id(5),
