@@ -308,3 +308,16 @@ def test_trespass03_demo_roi_loads():
     ]})
     roi_ids = {o["track_id"]: o["roi_ids"] for o in out["objects"]}
     assert roi_ids[1] == ["roi-gate", "roi-full"] and roi_ids[2] == ["roi-full"]
+
+
+def test_cam2_fall_night_demo_roi_loads():
+    """cam2 시연 영상용 ROI(roi_cam2_fall_night.json)가 cam2에서 읽히고, 누운 사람이 2초 넘게 이어지면 fall start."""
+    setup = load_roi_setup("cam2", SAMPLES / "roi_cam2_fall_night.json")
+    assert setup.rule_engine is not None and setup.config_source == "file" and setup.config_version == 1
+    lying = [0.40, 0.55, 0.52, 0.62]  # 1280x720 기준 가로 153.6px · 세로 50.4px, 비율 약 3.0
+    starts = []
+    for i in range(0, 31):  # 15fps, 0~2000ms
+        out = setup.rule_engine.process({"ts": 1000 + i * 1000 // 15, "ts_source": "ntp", "width": 1280, "height": 720,
+                                         "objects": [{"track_id": 1, "class": "person", "conf": 0.9, "bbox": lying}]})
+        starts += [e for e in out.get("events", []) if e["type"] == "fall" and e["state"] == "start"]
+    assert len(starts) == 1 and starts[0]["roi_id"] == "roi-full"

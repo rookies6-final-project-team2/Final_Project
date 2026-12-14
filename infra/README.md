@@ -19,7 +19,7 @@
 ```
 (저장소 루트)/
 ├─ compose.yaml                 # mediamtx + gst-engine + mosquitto 함께 실행
-├─ compose.demo.yaml            # cam1 을 시연용 송출 영상으로 바꿔 띄울 때 덧붙임 (2-5)
+├─ compose.demo.yaml            # cam1 · cam2 를 시연용 송출 영상으로 바꿔 띄울 때 덧붙임 (2-5)
 ├─ compose.gpu.yaml             # 엔진을 NVIDIA GPU로 추론할 때 덧붙임 (ENGINE_GPU_ID)
 ├─ .env.example                 # 복사해서 .env 로 사용 (Docker Hub ID, 태그 등)
 ├─ infra/
@@ -175,11 +175,18 @@ ffprobe -v error -rtsp_transport tcp -read_intervals "%+320" -select_streams v -
 ```
 원래 영상으로 되돌릴 때는 `docker compose up -d --force-recreate mediamtx`입니다.
 
+**5) cam2 야간 IR 쓰러짐 (12/14)**: `compose.demo.yaml`은 cam2도 파일 반복 송출로 바꿉니다(실물 카메라 `CAM2_RTSP_SOURCE` 대신 `videos/demo/demo_fall_night.mp4`, 경로 이름 `DEMO_CAM2_VIDEO`). 엔진은 cam2를 `rtsp://mediamtx:8554/cam2`로 받고 ROI `roi_cam2_fall_night.json`(화면 전체 · 쓰러짐)을 씁니다. 두 파일이 모두 있어야 송출됩니다.
+```bash
+docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx gst-engine
+ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,profile,width,height,r_frame_rate,has_b_frames -of default=nw=1 rtsp://localhost:8554/cam2
+```
+
 **송출 파일 기록**
 
 | 파일 | 원본 · 구간 | 길이 | 코덱 · 프로파일 | B-frame | 해상도 · fps | 키프레임 | 비트레이트 | 경계 사람 수 | 블러 | 날짜 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `demo_cam1.mp4` (시연용 침입 · 배회) | AI Hub 이상행동 CCTV `146-5_cam02_trespass03_place01_day_summer.mp4` (3840x2160, 29.97fps, High, B-frame 있음) 150~301.5초 | 151.533s · 2273프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1806 kbps | 첫 0 · 끝 0 (짐 더미 오검출은 `ignore_person`으로 제외) | 얼굴(자세 추정 눈 · 코 · 귀) · 번호판(`infra/demo/trespass03_blur.json`) | 12/12 |
+| `demo_fall_night.mp4` (시연용 쓰러짐, cam2) | AI Hub 야간 사건 사고 대응 IR 데이터셋 사건사고데이터이미지 val `R00006` 카메라2 2021-09-23 03시 클립 004, 프레임 4~229 (1920x1080 JPEG 15fps 연속 프레임) | 15.067s · 226프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1879 kbps | 첫 1 · 끝 1 (원본 클립이 모두 처음부터 끝까지 사람 1명. 반복 경계에서 누운 사람이 사라지고 선 사람이 나타남) | 없음(작은 IR 뒷모습, 번호판은 원본에서 가려짐) | 12/14 |
 | (샘플) cam1 기본 영상 변환 | 디폴트 이미지 `/windows/videos/cam1.mp4` 20~50초 | 30.000s · 450프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1837 kbps | 첫 8 · 끝 5 (NG) | 얼굴(자세 추정) | 12/13 |
 
 - trespass03 장면: 0~9초 사람 없음, 12초 등장, 약 62~133초 대문 앞 체류(배회), 133~137초 대문 진입(침입), 141~145초 담 안쪽 마당, 146~151.5초 사람 없음. 담 너머 파란 천 짐 더미(x 0.347~0.384, y 0.199~0.321)는 사람으로 잘못 잡혀 블러 위치 파일 `ignore_person`으로 제외했고, 침입 ROI에서도 빼야 함
