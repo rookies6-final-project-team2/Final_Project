@@ -63,7 +63,7 @@ function EventVideoArea({ event, viewCamera, detailQuery, tab, onTabChange }: Ev
         </div>
         <div role="tabpanel" aria-label="영상">
           {tab === 'live' ? (
-            <LiveVideo />
+            <LiveVideo camera={viewCamera} />
           ) : tab === 'snapshot' ? (
             <SnapshotView query={detailQuery} />
           ) : (

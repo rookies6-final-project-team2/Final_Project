@@ -1,7 +1,9 @@
 import type { CameraEventCounts } from '../../hooks/useCameraEventCounts.ts'
+import { isCameraOffline } from '../../lib/cameraDisplay.ts'
 import type { Camera } from '../../types/camera.ts'
 import StatusChip from '../StatusChip.tsx'
 import CameraNameChip from './CameraNameChip.tsx'
+import CameraOfflineNotice from './CameraOfflineNotice.tsx'
 import { tileBadge } from './tileBadge.ts'
 
 interface CameraThumbnailProps {
@@ -28,10 +30,14 @@ function CameraThumbnail({ camera, counts, active, onClick }: CameraThumbnailPro
       onClick={() => onClick(camera.camera_id)}
       className={`relative aspect-video overflow-hidden rounded-lg border bg-night text-left hover:border-mute ${border}`}
     >
-      {/* 영상 자리. TODO(#85): WHEP 실시간 영상 */}
-      <span className="absolute inset-0 flex items-center justify-center text-xs text-faint">
-        {camera.camera_id}
-      </span>
+      {/* 영상 자리. TODO(#85): WHEP 실시간 영상. 연결 끊김이면 배지와 별도로 가운데에 알린다 */}
+      {isCameraOffline(camera.status) ? (
+        <CameraOfflineNotice status={camera.status} size="xs" />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center text-xs text-faint">
+          {camera.camera_id}
+        </span>
+      )}
       <span className="absolute inset-x-1.5 top-1.5 flex items-center gap-1.5">
         <CameraNameChip camera={camera} />
       </span>

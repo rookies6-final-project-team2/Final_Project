@@ -3,9 +3,14 @@
 import type { StatusDisplay } from './eventDisplay.ts'
 
 const CAMERA_STATUS: Record<string, StatusDisplay> = {
-  online: { label: '수신 중', tone: 'gray' },
+  online: { label: '수신 중', tone: 'green' },
   reconnecting: { label: '재연결 중', tone: 'amber' },
   offline: { label: '연결 끊김', tone: 'red' },
+}
+
+/** 연결 끊김(offline)인지. 이벤트 배지가 있어도 영상 자리에 따로 알린다 (CameraOfflineNotice) */
+export function isCameraOffline(value: string | null | undefined): boolean {
+  return value === 'offline'
 }
 
 /** 첫 상태를 받기 전(null)은 "상태 확인 중" */
