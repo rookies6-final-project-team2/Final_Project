@@ -385,6 +385,7 @@ python infra/scripts/check_playback_lag.py --host http://localhost:9996 --path c
 - 스크립트가 받은 영상은 `infra/scripts/out/`에 저장되며, `.gitignore`(`*.mp4`)로 커밋되지 않음
 - cam2는 카메라 영상이 들어올 때만 녹화 파일이 생김 (카메라가 꺼져 있거나 실습실 망이 아니면 파일 없음). 조회는 `path=cam2`
 - 특정 경로만 녹화를 끄려면 그 경로에 `record: false`를 추가 (예: `webcam`)
+- 녹화본 시각과 엔진 ts가 같은 시간축인지(5.1)와 연속 수신 · 지연(5.3)은 시험 전용 경로 `timetest`와 [`infra/scripts/timing/`](scripts/timing/README.md) 도구로 측정
 
 ---
 

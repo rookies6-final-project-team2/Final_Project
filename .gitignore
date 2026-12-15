@@ -53,3 +53,6 @@ out/
 Thumbs.db
 desktop.ini
 
+
+# ===== 시험 결과 (infra/scripts/timing) =====
+timing_out/

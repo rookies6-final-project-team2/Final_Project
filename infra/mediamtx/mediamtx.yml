@@ -36,3 +36,8 @@ paths:
   cam2:
     source: publisher
     rtspTransport: tcp
+  # 시간축·지연 시험(5.1·5.3) 전용 경로. 송출기(ffmpeg, send_live.py)가 직접 게시할 때만 영상이 들어옴
+  # 녹화는 pathDefaults 공통 설정(fmp4, part 1초, segment 1시간)을 그대로 써서 cam1 · cam2와 같은 조건으로 시험
+  # 사용법: infra/scripts/timing/README.md
+  timetest:
+    source: publisher
