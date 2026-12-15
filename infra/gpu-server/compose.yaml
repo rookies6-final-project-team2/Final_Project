@@ -15,8 +15,7 @@ services:
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - ${RECORD_DIR:-./recordings}:/recordings   # 녹화 파일 (호스트에 남김)
-      # 시연 영상으로 cam1 을 바꿀 때만 주석 해제 (README 9-1). 기본은 이미지 안 강사 영상
-      # - ./videos/demo_cam1.mp4:/videos/cam1.mp4:ro
+      # 기본은 이미지 안 강사 영상. 시연(12/18~19) 영상은 compose.demo.yaml 을 덧붙임 (README 9-3)
     environment:
       MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:?.env 에 CAM2_RTSP_SOURCE 를 넣으세요}
       MTX_AUTHINTERNALUSERS_1_PASS: ${MTX_API_PASS:?.env 에 MTX_API_PASS 를 넣으세요}
@@ -29,7 +28,7 @@ services:
 
   # 엔진: 수신 → 탐지 → 판정 → MQTT 발행 (PR #103, 이미지 CMD python3 /app/engine_main.py)
   # 저장소 루트 compose.yaml 의 gst-engine 과 같은 설정. 다른 점은 MQTT 를 터널 안 app-server(10.8.0.1:8883, TLS)로 보냄
-  # GPU 는 여기에 넣지 않음 (12/15 이주혁). 정해지면 compose.gpu.yaml 을 덧붙임 (README 9-4)
+  # GPU 는 compose.gpu.yaml 을 덧붙임 (RTX 4060 Ti, .env ENGINE_GPU_ID, README 9-4). 없으면 CPU 추론
   gst-engine:
     image: ${DOCKERHUB_USER:-ekrong01}/rookies6-engine:${ENGINE_VERSION:-develop}
     container_name: team2-gst-engine
@@ -56,7 +55,7 @@ services:
       ENGINE_VERSION: ${ENGINE_VERSION:-develop}
       MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v4.pt}   # 컨테이너 안 가중치 경로 (루트 compose 와 같음)
       # ROI 설정(컨테이너 안 경로). 기본 roi_cam1.json = 침입 22:00~07:00 만 판정
-      #   낮 시험 · 시연(12/18~19): .env 에 ROI_CONFIG_PATH=/config/roi/roi_cam1_demo.json
+      #   낮 배포 테스트: .env 에 ROI_CONFIG_PATH=/config/roi/roi_cam1_demo.json. 시연은 compose.demo.yaml 이 덮어씀
       ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1.json}
       ROI_CONFIG_PATH_CAM2: ${ROI_CONFIG_PATH_CAM2:-}   # 비우면 cam2 는 판정 없이 detections · status 만 발행
     # 엔진 값(.env)이 비어 있어도 compose 는 오류를 내지 않음 → mediamtx 만 먼저 띄울 수 있음 (docker compose up -d mediamtx)

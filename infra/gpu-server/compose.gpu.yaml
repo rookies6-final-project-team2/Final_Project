@@ -1,0 +1,14 @@
+# 엔진(gst-engine)을 NVIDIA GPU로 추론할 때 덧붙이는 설정 (저장소 루트 compose.gpu.yaml 과 같은 내용, 서버 폴더용 사본)
+#   docker compose -f compose.yaml -f compose.wg.yaml -f compose.gpu.yaml up -d
+# 엔진 이미지의 pip torch 에 CUDA 가 들어 있어 베이스 이미지는 바꾸지 않음. 컨테이너가 GPU 를 보면 YOLO 가 cuda:0 을 씀
+# 서버 GPU 2장(RTX 5080 = VLM, RTX 4060 Ti = 엔진, 12/14 장착): .env 의 ENGINE_GPU_ID 에 4060 Ti 의 nvidia-smi 번호
+# rootless docker 는 NVIDIA 런타임 설정이 먼저 필요 (README 9-4)
+services:
+  gst-engine:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${ENGINE_GPU_ID:-0}"]
+              capabilities: [gpu]
