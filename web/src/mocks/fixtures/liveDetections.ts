@@ -3,14 +3,14 @@ import type { LiveDetectionObject, LiveDetectionsEventData } from '../../types/s
 // S-02 실시간 검출 mock (API 설계서 4.1 event: detections). 화면 확인용 추가 데이터
 // 시작 값은 docs/interface/samples/detections.json (cam1, track 7, bbox). S-02는 conf·class·roi_ids를 보내지 않는다
 // mock 이벤트(fixtures/events.ts)와 track_id를 맞춰 강조 규칙을 확인한다
-//  - cam1 track 7: 침입 이벤트가 끝남 → 흰색 "#7"
-//  - cam1 track 12: 진행 중 쓰러짐 → 빨강 "대상 #12". 10번에 1번 메시지에서 빠진다(깜빡임 확인)
+//  - cam1 track 7: 침입 이벤트가 끝남 → 흰색 박스
+//  - cam1 track 12: 진행 중 쓰러짐 → 빨강 박스. 10번에 1번 메시지에서 빠진다(깜빡임 확인)
 //  - cam1 track 15: 진행 중 배회. 주기 앞 12초만 나오고 사라진다(1초 뒤 지워짐 확인)
-//  - cam1 track 21: 주기 20초부터 등장. S-01 mock이 약 30초에 이 track의 새 침입을 보내면 빨강으로 바뀐다
+//  - cam1 track 21: 주기 20초부터 등장. S-01 mock이 약 30초에 이 track의 새 침입을 보내면 빨강 박스로 바뀐다
 //  - cam1 번호 없음(null) 1개: 그려지지 않아야 한다 (추적 안 붙은 낮은 conf 탐지 흉내, 오른쪽 끝 0.86~0.93)
-//  - cam1 가장자리 track 31: 왼쪽 위 끝에 붙은 박스 (라벨 위치·잘림 확인)
+//  - cam1 가장자리 track 31: 왼쪽 위 끝에 붙은 박스 (박스가 영상 끝에서 잘리지 않는지 확인. 라벨 위치는 SHOW_BOX_LABELS를 켰을 때)
 //  - 주기 끝 2초는 objects 빈 목록 (그 카메라 박스를 바로 모두 지움)
-//  - cam2 track 4(진행 중 침입, 빨강)·3(흰색). mock에서는 cam2 영상이 재생되지 않아 보이지 않는다
+//  - cam2 track 4(진행 중 침입, 빨강)·3(흰색). 시연 영상 구성(compose.demo.yaml)으로 MediaMTX를 띄웠을 때만 cam2 영상이 보여 박스도 보인다
 // objects 순서는 메시지마다 섞는다 (실제 엔진처럼 순서가 매번 다름)
 
 /** 한 주기 길이. 이 주기로 같은 장면을 되풀이한다 */
