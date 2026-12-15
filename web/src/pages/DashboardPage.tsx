@@ -6,6 +6,7 @@ import PendingEventPanel from '../components/dashboard/PendingEventPanel.tsx'
 import SelectedEventView from '../components/dashboard/SelectedEventView.tsx'
 import { useCameras } from '../hooks/useCameras.ts'
 import { useDashboardSelection } from '../hooks/useDashboardSelection.ts'
+import { useLiveDetectionsStream } from '../hooks/useLiveDetections.ts'
 import { usePendingEvents } from '../hooks/usePendingEvents.ts'
 import type { ListSort } from '../lib/eventListParams.ts'
 
@@ -30,6 +31,9 @@ function DashboardPage() {
   const selection = useDashboardSelection(pending)
   const cameras = useCameras()
   const cameraItems = cameras.data?.items ?? []
+  // S-02 실시간 검출: 대시보드당 연결 하나, C-01 카메라를 camera_id 반복 쿼리로 (API 설계서 4.1)
+  // 페이지를 떠나면 연결을 닫고 박스를 지운다
+  useLiveDetectionsStream(cameraItems.map((c) => c.camera_id))
 
   const { selected, move, clear } = selection
 

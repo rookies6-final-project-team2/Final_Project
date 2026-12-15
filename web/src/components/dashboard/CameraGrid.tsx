@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useCameraEventCounts } from '../../hooks/useCameraEventCounts.ts'
 import { useCameras } from '../../hooks/useCameras.ts'
+import { NO_HIGHLIGHT, useHighlightTracks } from '../../hooks/useHighlightTracks.ts'
 import { toCameraSlots } from '../../lib/cameraSlots.ts'
 import CameraTile from './CameraTile.tsx'
 import EmptyCameraTile from './EmptyCameraTile.tsx'
@@ -28,6 +29,8 @@ function CameraGrid() {
   const counts = useCameraEventCounts(
     slots.flatMap((camera) => (camera ? [camera.camera_id] : [])),
   )
+  // 실시간 박스 강조: 카메라별 진행 중 이벤트 대상 (화면설계서 W-01 #4)
+  const highlightTracks = useHighlightTracks()
 
   return (
     <LivePanel
@@ -71,6 +74,7 @@ function CameraGrid() {
                   key={camera.camera_id}
                   camera={camera}
                   counts={counts[camera.camera_id] ?? {}}
+                  highlightTracks={highlightTracks.get(camera.camera_id) ?? NO_HIGHLIGHT}
                 />
               ) : (
                 <EmptyCameraTile key={`empty-${i}`} />
