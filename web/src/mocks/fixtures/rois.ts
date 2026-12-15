@@ -1,0 +1,85 @@
+import type { Roi, RoiConfig } from '../../types/roi.ts'
+
+// R-01 mock (API 설계서 6장)
+// cam1의 roi-store·roi-entrance·roi-full 좌표와 규칙은 backend/app/mock.py(W-03 개발용 조회 서버)와 같게 둔다
+// 화면 확인용 추가 데이터 (원본 mock 아님): cam2의 roi-display. 이벤트 mock(fixtures/events.ts)이 이 ROI를 쓴다
+// common은 화면설계서 W-04 "저장 전 초기값"의 판정 정의서 기본값(최소 신뢰도 0.10, 추적 유지 1.5초, 재알림 대기 10초)
+
+const COMMON = { min_conf: 0.1, track_lost_ms: 1500, cooldown_ms: 10000 }
+
+const INTRUSION = { type: 'intrusion', min_ms: 1000, clear_ms: 2000, schedule: null }
+const LOITERING = { type: 'loitering', dwell_ms: 30000, clear_ms: 3000, schedule: null }
+const LEAVING = { type: 'leaving', requires: 'intrusion', lookback_ms: 600_000, schedule: null }
+
+/** 카메라 등록 시 백엔드가 만드는 화면 전체 ROI (API 설계서 6장) */
+const ROI_FULL: Roi = {
+  roi_id: 'roi-full',
+  name: '화면 전체',
+  polygon: [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ],
+  enabled: true,
+  rules: [{ type: 'fall', schedule: null }],
+}
+
+export const mockRoiConfigs: Record<string, RoiConfig> = {
+  cam1: {
+    camera_id: 'cam1',
+    config_version: 1,
+    updated_at: 1795440000000,
+    common: COMMON,
+    rois: [
+      {
+        roi_id: 'roi-store',
+        name: '매장 내부',
+        polygon: [
+          [0.15, 0.52],
+          [0.64, 0.52],
+          [0.72, 0.88],
+          [0.15, 0.88],
+        ],
+        enabled: true,
+        rules: [INTRUSION, LOITERING],
+      },
+      {
+        roi_id: 'roi-entrance',
+        name: '출입구',
+        polygon: [
+          [0.05, 0.4],
+          [0.25, 0.4],
+          [0.25, 0.95],
+          [0.05, 0.95],
+        ],
+        enabled: true,
+        rules: [LOITERING, LEAVING],
+      },
+      ROI_FULL,
+    ],
+    applied: null,
+  },
+  cam2: {
+    camera_id: 'cam2',
+    config_version: 1,
+    updated_at: 1795440000000,
+    common: COMMON,
+    rois: [
+      {
+        roi_id: 'roi-display',
+        name: '진열대 앞',
+        polygon: [
+          [0.35, 0.45],
+          [0.8, 0.45],
+          [0.85, 0.9],
+          [0.3, 0.9],
+        ],
+        enabled: true,
+        rules: [INTRUSION, LOITERING, LEAVING],
+      },
+      ROI_FULL,
+    ],
+    applied: null,
+  },
+}

@@ -1,41 +1,13 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { eventClipUrl } from '../../api/events.ts'
 import { notFoundMessage } from '../../lib/apiErrorMessage.ts'
+import { clipSource, RECORDING_POLL_MS } from '../../lib/clipSource.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
 import VideoFrame from './VideoFrame.tsx'
-
-/** 녹화 반영 대기(clip.status=recording) 중 E-02 재조회 간격. TODO(임시 규칙, #85) */
-const RECORDING_POLL_MS = 5000
 
 interface ClipViewProps {
   /** E-02 조회 결과 (useEventDetail) */
   query: UseQueryResult<EventDetail>
-}
-
-type ClipSource = { kind: 'play'; src: string } | { kind: 'message'; text: string }
-
-/**
- * 재생 경로 (화면설계서 8장 #3, 12/10 결정): E-02 clip.url(S3 이벤트 클립)이 있으면 그것, 없을 때만 E-04(Playback)
- * 상태 문구는 화면설계서 6장. TODO(임시 문구, #85): clip이 없을 때 "재생할 구간이 없습니다."는 문서에 없다
- */
-function clipSource(detail: EventDetail): ClipSource {
-  const clip = detail.clip
-  if (clip == null) return { kind: 'message', text: '재생할 구간이 없습니다.' }
-  if (clip.url) return { kind: 'play', src: clip.url }
-  switch (clip.status) {
-    case 'ready':
-      // TODO(#85): 여러 연속 구간 선택과 공백 시간축은 W-03 범위. 지금은 첫 구간
-      return { kind: 'play', src: eventClipUrl(detail.event_id, clip.segments[0]?.start_at) }
-    case 'expired':
-      return { kind: 'message', text: '보관 기간이 지나 영상이 없습니다' }
-    case 'unavailable':
-      return { kind: 'message', text: '이 구간의 녹화가 없습니다' }
-    case 'recording':
-      return { kind: 'message', text: '녹화를 반영하는 중입니다' }
-    default:
-      return { kind: 'message', text: '재생할 구간이 없습니다.' }
-  }
 }
 
 // 구간 재생 탭 (화면설계서 W-01 #13, API 설계서 7.2 clip · 7.4 E-04)

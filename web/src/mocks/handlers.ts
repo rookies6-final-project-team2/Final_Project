@@ -4,6 +4,7 @@ import { cameraHandlers } from './handlers/cameras.ts'
 import { dispatchHandlers } from './handlers/dispatches.ts'
 import { eventHandlers } from './handlers/events.ts'
 import { liveDetectionHandlers } from './handlers/liveDetections.ts'
+import { roiHandlers } from './handlers/rois.ts'
 import { streamHandlers } from './handlers/stream.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
@@ -11,6 +12,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 // API mock handler 목록. 형식은 API 설계서를 그대로 따른다
 export const handlers: RequestHandler[] = [
   ...cameraHandlers,
+  ...roiHandlers,
   ...eventHandlers,
   ...dispatchHandlers,
   ...streamHandlers,

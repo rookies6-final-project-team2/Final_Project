@@ -30,22 +30,39 @@ function toSearchParams(params: QueryParams): URLSearchParams {
   return search
 }
 
+/** 실패 응답의 오류 본문(API 설계서 2.3)을 읽어 ApiError로 만든다 */
+async function toApiError(res: Response): Promise<ApiError> {
+  let code = 'UNKNOWN'
+  let message = `요청에 실패했습니다. (HTTP ${res.status})`
+  try {
+    const body = (await res.json()) as Partial<ApiErrorBody>
+    if (body.error?.code) code = body.error.code
+    if (body.error?.message) message = body.error.message
+  } catch {
+    // 본문이 JSON이 아니면 기본 문구를 쓴다
+  }
+  return new ApiError(res.status, code, message)
+}
+
 /** 응답이 실패면 오류 본문(API 설계서 2.3)을 읽어 ApiError로 던지고, 성공이면 JSON 본문을 돌려준다 */
 async function readResponse<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    let code = 'UNKNOWN'
-    let message = `요청에 실패했습니다. (HTTP ${res.status})`
-    try {
-      const body = (await res.json()) as Partial<ApiErrorBody>
-      if (body.error?.code) code = body.error.code
-      if (body.error?.message) message = body.error.message
-    } catch {
-      // 본문이 JSON이 아니면 기본 문구를 쓴다
-    }
-    throw new ApiError(res.status, code, message)
-  }
-
+  if (!res.ok) throw await toApiError(res)
   return (await res.json()) as T
+}
+
+/**
+ * 주소를 첫 1바이트만 요청해 실패 이유를 읽는다. 성공(200·206)이면 null, 실패면 ApiError
+ * <video>는 응답 코드를 알려 주지 않아, 재생이 실패한 뒤 같은 주소의 오류 코드를 확인할 때 쓴다
+ * 네트워크·CORS 오류는 fetch의 TypeError가 그대로 올라간다
+ */
+export async function probeError(url: string, signal?: AbortSignal): Promise<ApiError | null> {
+  const res = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal })
+  if (res.ok) {
+    // 본문은 쓰지 않는다
+    void res.body?.cancel()
+    return null
+  }
+  return toApiError(res)
 }
 
 export async function apiGet<T>(

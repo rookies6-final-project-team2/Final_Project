@@ -1,5 +1,6 @@
 import type { EventListQuery, EventListResponse } from '../types/event.ts'
 import type { EventDetail } from '../types/eventDetail.ts'
+import type { EventDetections } from '../types/eventDetections.ts'
 import { apiGet } from './client.ts'
 
 /**
@@ -16,6 +17,14 @@ export function eventClipUrl(eventId: string, segmentStartAt?: number) {
 /** E-02 GET /events/{event_id} (API 설계서 7.2). 없으면 404 EVENT_NOT_FOUND */
 export function fetchEventDetail(eventId: string, signal?: AbortSignal) {
   return apiGet<EventDetail>(`/events/${encodeURIComponent(eventId)}`, {}, signal)
+}
+
+/**
+ * E-03 GET /events/{event_id}/detections (API 설계서 7.3). 이벤트 대상 한 명의 재생 범위 bbox와 검출 공백
+ * step(기본 1)은 보내지 않는다
+ */
+export function fetchEventDetections(eventId: string, signal?: AbortSignal) {
+  return apiGet<EventDetections>(`/events/${encodeURIComponent(eventId)}/detections`, {}, signal)
 }
 
 /** E-01 GET /events (API 설계서 7.1). 배열 값은 같은 키를 반복한다 */
