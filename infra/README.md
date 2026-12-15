@@ -186,12 +186,13 @@ ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,profile,wid
 | 파일 | 원본 · 구간 | 길이 | 코덱 · 프로파일 | B-frame | 해상도 · fps | 키프레임 | 비트레이트 | 경계 사람 수 | 블러 | 날짜 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `demo_cam1.mp4` (시연용 침입 · 배회) | AI Hub 이상행동 CCTV `146-5_cam02_trespass03_place01_day_summer.mp4` (3840x2160, 29.97fps, High, B-frame 있음) 150~301.5초 | 151.533s · 2273프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1806 kbps | 첫 0 · 끝 0 (짐 더미 오검출은 `ignore_person`으로 제외) | 얼굴(자세 추정 눈 · 코 · 귀) · 번호판(`infra/demo/trespass03_blur.json`) | 12/12 |
-| `demo_fall_night.mp4` (시연용 쓰러짐, cam2) | AI Hub 야간 사건 사고 대응 IR 데이터셋 사건사고데이터이미지 val `R00006` 카메라2 2021-09-23 03시 클립 004, 프레임 4~229 (1920x1080 JPEG 15fps 연속 프레임) | 15.067s · 226프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1879 kbps | 첫 1 · 끝 1 (원본 클립이 모두 처음부터 끝까지 사람 1명. 반복 경계에서 누운 사람이 사라지고 선 사람이 나타남) | 없음(작은 IR 뒷모습, 번호판은 원본에서 가려짐) | 12/14 |
+| `demo_fall_night.mp4` (시연용 쓰러짐, cam2) | 앞 45초: 같은 클립 프레임으로 만든 사람 없는 합성 배경(정지 화면). 뒤 15.067초: AI Hub 야간 사건 사고 대응 IR 데이터셋 사건사고데이터이미지 val `R00006` 카메라2 2021-09-23 03시 클립 004, 프레임 4~229 (1920x1080 JPEG 15fps 연속 프레임). 12/14 첫 판은 클립 15.067초만 반복 | 약 60초(배경 45초 + 클립 15.067초) | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | - | 첫 0 · 끝 1 (배경에는 사람 없음. 45초에 누운 사람이 나타나고, 반복 경계에서 사라짐) | 없음(작은 IR 뒷모습, 번호판은 원본에서 가려짐) | 12/15 |
 | (샘플) cam1 기본 영상 변환 | 디폴트 이미지 `/windows/videos/cam1.mp4` 20~50초 | 30.000s · 450프레임 | H.264 Constrained Baseline | 0 | 1280x720 · 15 | 1.0초 | 1837 kbps | 첫 8 · 끝 5 (NG) | 얼굴(자세 추정) | 12/13 |
 
 - trespass03 장면: 0~9초 사람 없음, 12초 등장, 약 62~133초 대문 앞 체류(배회), 133~137초 대문 진입(침입), 141~145초 담 안쪽 마당, 146~151.5초 사람 없음. 담 너머 파란 천 짐 더미(x 0.347~0.384, y 0.199~0.321)는 사람으로 잘못 잡혀 블러 위치 파일 `ignore_person`으로 제외했고, 침입 ROI에서도 빼야 함
 - trespass03 번호판: 택배 트럭 35.67~36.0초, 검정 승용차 72.2~79.8초를 블러 위치 파일로 가림. 주차된 흰 차 · 왼쪽 검은 차와 트럭 36.07초 이후는 원본(AI Hub)에 이미 블러가 있음
 - trespass03 cam1 송출 확인 (12/13, 로컬 compose + `compose.demo.yaml`): RTSP ffprobe h264 Constrained Baseline · 1280x720 · has_b_frames 0 · 15/1. 320초(반복 경계 2회) 수신 4796프레임, 간격 0.067초 일정, 끊김 0, 시각 역전 0
+- demo_fall_night 장면(12/15 60초 판): 0~45초 사람 없음(합성 배경, v4 conf 0.05까지 낮춰도 검출 0), 45초 누운 사람 등장, 약 47초 fall start(조건 만족 2초 뒤), 반복 경계(60초)에서 사람이 사라져 약 1.5초 뒤 track_lost end → 바퀴(60초)당 fall 1건. 12/14 첫 판(15초 반복)은 15초마다 fall 1건이 나와 카드가 계속 쌓여 배경 구간을 붙임
 - 샘플 행은 스크립트 동작 확인용입니다. 기본 영상(79.5초, High, 키프레임 2초)은 모든 구간에 사람이 2명 이상 있어 반복 경계 조건을 맞출 수 없습니다 (12/13 확인)
 - 디폴트 영상 꺼내기: `docker create --name tmpcam dockisig/mediamtx-cam1:1.1.0` → `MSYS_NO_PATHCONV=1 docker cp tmpcam:/windows/videos/cam1.mp4 videos/demo/cam1_default.mp4` → `docker rm tmpcam` (`/videos/cam1.mp4`는 이 파일을 가리키는 링크라 Windows에서 바로 복사되지 않음)
 

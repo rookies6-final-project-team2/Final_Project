@@ -3,7 +3,7 @@
 #   (GPU PC 는 -f compose.gpu.yaml 도 덧붙임)
 # 영상 파일은 저장소에 올리지 않음 (.gitignore 의 videos/ · *.mp4). 만드는 법은 infra/README.md 2-5
 #   cam1: 주간 침입 · 배회 (AI Hub 이상행동 CCTV trespass03, 151.5초)  → videos/demo/demo_cam1.mp4
-#   cam2: 야간 IR 쓰러짐 (AI Hub 야간 사건사고 IR, val R00006, 15.07초) → videos/demo/demo_fall_night.mp4
+#   cam2: 야간 IR 쓰러짐 (AI Hub 야간 사건사고 IR val R00006 클립 15초 앞에 사람 없는 배경 45초, 60초 반복, 12/15) → videos/demo/demo_fall_night.mp4
 # 실습실 IP 카메라(cam2, CAM2_RTSP_SOURCE)는 시연 중에는 쓰지 않음. 실물 카메라로 돌아가려면 이 파일 없이 띄움
 services:
   mediamtx:
