@@ -63,7 +63,11 @@ function EventVideoArea({ event, viewCamera, detailQuery, tab, onTabChange }: Ev
         </div>
         <div role="tabpanel" aria-label="영상">
           {tab === 'live' ? (
-            <LiveVideo camera={viewCamera} />
+            <LiveVideo
+              camera={viewCamera}
+              // 선택한 이벤트 대상만 빨강. 썸네일로 다른 카메라를 보고 있으면 강조하지 않는다
+              targetTrackId={viewCamera?.camera_id === event.camera_id ? event.track_id : null}
+            />
           ) : tab === 'snapshot' ? (
             <SnapshotView query={detailQuery} />
           ) : (

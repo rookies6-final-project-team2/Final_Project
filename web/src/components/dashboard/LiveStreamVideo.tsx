@@ -4,6 +4,7 @@ import { isCameraOffline } from '../../lib/cameraDisplay.ts'
 import { reportLiveStreamFrame } from '../../lib/liveStreams.ts'
 import type { Camera } from '../../types/camera.ts'
 import CameraOfflineNotice from './CameraOfflineNotice.tsx'
+import LiveBoxOverlay from './LiveBoxOverlay.tsx'
 
 interface LiveStreamVideoProps {
   /** 보여 줄 카메라. C-01에 없으면 null (연결하지 않음) */
@@ -14,7 +15,15 @@ interface LiveStreamVideoProps {
   idleText: string
   /** 실패 시 [다시 연결] 버튼. 썸네일은 칸 전체가 버튼이라 문구만 둔다 */
   showRetry?: boolean
+  /**
+   * 실시간 검출 박스(S-02)를 그릴 때. highlight는 빨강 "대상 #n"으로 보일 track_id
+   * 영상이 실제로 보일 때만 그린다 (연결 중·실패·연결 끊김에는 그리지 않음). 썸네일은 넘기지 않는다
+   */
+  liveBoxes?: { highlight: ReadonlySet<number> }
 }
+
+/** 첫 프레임 전 영상 크기를 모를 때 쓰는 비율 (16:9) */
+const DEFAULT_VIDEO_SIZE = { width: 16, height: 9 }
 
 // 카메라 실시간 영상 자리 (화면설계서 W-01 #2·#13·#17, 6장 영상 연결 실패)
 // 부모의 relative 상자를 가득 채운다. 칩·배지 등 오버레이는 부모가 이 위에 올린다
@@ -26,7 +35,7 @@ interface LiveStreamVideoProps {
 //  - 연결을 같이 써도 새로 붙은 <video>(화면 전환, 다른 페이지에서 돌아옴)는 첫 프레임 전까지 검은 화면이라
 //    그동안은 "영상을 연결하는 중입니다."를 보인다
 //  - 첫 프레임을 그리면 연결에도 알려(reportLiveStreamFrame) 연결 단위의 재생 중·10초 실패 판단에 쓴다
-function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false }: LiveStreamVideoProps) {
+function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false, liveBoxes }: LiveStreamVideoProps) {
   const offline = isCameraOffline(camera?.status)
   const webrtcUrl = camera?.webrtc_url ?? null
   const { state, stream, retry } = useLiveStream(webrtcUrl, !offline)
@@ -63,6 +72,27 @@ function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false }: L
     }
   }, [stream, webrtcUrl])
 
+  // 영상 원본 크기 (박스 오버레이의 object-contain 여백 맞춤용). 해상도가 바뀌면 resize 이벤트로 다시 읽는다
+  // 연결 상태 판단에는 쓰지 않는다
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
+  useEffect(() => {
+    const video = videoRef.current
+    if (video == null) return
+    const read = () => {
+      const { videoWidth: width, videoHeight: height } = video
+      if (width <= 0 || height <= 0) return
+      setVideoSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }))
+    }
+    // 새 <video>는 스트림을 붙인 뒤 loadedmetadata가 오므로 처음 값도 이벤트로 읽는다
+    video.addEventListener('loadedmetadata', read)
+    video.addEventListener('resize', read)
+    return () => {
+      video.removeEventListener('loadedmetadata', read)
+      video.removeEventListener('resize', read)
+    }
+    // <video>는 offline이 아닐 때만 있으므로 offline이 바뀌면 다시 붙인다
+  }, [offline])
+
   if (offline) return <CameraOfflineNotice status={camera?.status ?? null} size={size} />
 
   const message =
@@ -85,6 +115,13 @@ function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false }: L
         aria-hidden={!rendered}
         className={`absolute inset-0 size-full object-contain ${rendered ? '' : 'opacity-0'}`}
       />
+      {liveBoxes != null && camera != null && rendered && (
+        <LiveBoxOverlay
+          cameraId={camera.camera_id}
+          highlight={liveBoxes.highlight}
+          videoSize={videoSize ?? DEFAULT_VIDEO_SIZE}
+        />
+      )}
       {message != null && (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center">
           <span className={`text-faint ${size === 'sm' ? 'text-sm' : 'text-xs'}`}>{message}</span>
