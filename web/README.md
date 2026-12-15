@@ -50,6 +50,8 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 - 연결에 실패하면 2초부터 최대 30초까지 간격을 늘려 가며 다시 연결합니다. 카메라가 연결 끊김(offline)이면 연결하지 않습니다
 - 연결 상태는 Chrome `chrome://webrtc-internals`에서 볼 수 있습니다
 - 영상이 보이면 실시간 검출 박스(S-02 `/stream/detections`)를 겹쳐 그립니다. mock 모드는 MSW가 움직이는 박스를 보내므로, MediaMTX를 켜서 cam1 영상이 보이면 박스도 보입니다. 실제 박스는 엔진(`gst-engine`)과 백엔드를 띄우고 `VITE_ENABLE_MOCK=false`로 확인합니다
+  - 사람은 흰색, 진행 중 이벤트 대상은 빨강 박스입니다. 박스 위 번호 라벨("#n", "대상 #n")은 현재 숨김입니다(팀 결정)
+  - 엔진이 추적 번호를 붙이지 못한 박스(`track_id`가 `null`)는 그리지 않습니다
 
 ## 의존성 설치
 의존성 파일(`package.json`, `package-lock.json`)은 이 폴더 안에 둡니다.
