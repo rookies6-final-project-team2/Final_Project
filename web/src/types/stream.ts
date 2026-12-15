@@ -39,3 +39,20 @@ export interface EventReviewedEventData {
   dispatch_id: string | null
   updated_at: number
 }
+
+// S-02 GET /stream/detections SSE data 타입 (API 설계서 4.1)
+
+/** S-02 검출 한 명. track_id는 엔진이 추적 번호를 붙이지 못하면 null로 올 수 있다 */
+export interface LiveDetectionObject {
+  track_id: number | null
+  /** [x1, y1, x2, y2], 원본 영상 크기 대비 0~1 */
+  bbox: [number, number, number, number]
+}
+
+/** event: detections. 카메라별 최신 검출. objects가 빈 목록이면 그 카메라의 박스를 모두 지운다 */
+export interface LiveDetectionsEventData {
+  camera_id: string
+  /** 프레임 시각 (UTC epoch 밀리초) */
+  ts: number
+  objects: LiveDetectionObject[]
+}
