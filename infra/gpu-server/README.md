@@ -237,18 +237,23 @@ team2-mediamtx ─ cam1(이미지 안 영상 반복) ─┬─▶ gst-engine ═
 
 서버에서 폴더를 먼저 만듭니다.
 ```bash
-mkdir -p ~/team2-cctv/{roi,models,certs}
+mkdir -p ~/team2-cctv/{roi,models,certs,videos}
 ```
 
 PC(저장소 루트)에서 올립니다.
 ```powershell
-scp docs\interface\samples\roi_cam1.json docs\interface\samples\roi_cam1_demo.json docs\interface\samples\roi_cam1_trespass03.json team2@<서버 주소>:~/team2-cctv/roi/
+scp docs\interface\samples\roi_cam1.json docs\interface\samples\roi_cam1_demo.json docs\interface\samples\roi_cam1_trespass03.json docs\interface\samples\roi_cam2_fall_night.json team2@<서버 주소>:~/team2-cctv/roi/
 scp engine\app\weight\yolo26s-person-v4.pt team2@<서버 주소>:~/team2-cctv/models/
 scp ca.crt team2@<서버 주소>:~/team2-cctv/certs/      # app-server ~/team02-ca/ca.crt 와 같은 파일
 ```
 
 - ROI 파일을 저장소에서 고치면 위 `scp`를 다시 하고 `docker compose restart gst-engine` (엔진은 시작할 때 1번 읽음)
-- 시연 영상을 cam1으로 쓸 때만: 영상을 `~/team2-cctv/videos/demo_cam1.mp4`로 올리고, `compose.yaml` mediamtx의 주석 한 줄을 풀고, `.env`에 `ROI_CONFIG_PATH=/config/roi/roi_cam1_trespass03.json`
+- 시연(12/18~19)용 영상 두 개를 올립니다(공유 드라이브, Git에 올리지 않음). 시연 때 `compose.demo.yaml`을 덧붙이면 cam1 · cam2가 이 영상으로 바뀝니다(9-3)
+```powershell
+scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주소>:~/team2-cctv/videos/
+```
+  - cam1 `demo_cam1.mp4`: 주간 침입 · 배회(trespass03) → ROI `roi_cam1_trespass03.json`(대문 앞 배회, 대문 문턱 침입)
+  - cam2 `demo_fall_night.mp4`: 야간 IR 쓰러짐 → ROI `roi_cam2_fall_night.json`(화면 전체 쓰러짐). 시연 중에는 실습실 카메라를 받지 않음
 
 ### 9-2. `.env`에 엔진 값 넣기
 
@@ -259,19 +264,30 @@ scp ca.crt team2@<서버 주소>:~/team2-cctv/certs/      # app-server ~/team02-
 | `ENGINE_VERSION` | `develop` (테스트 · 시연은 정식 버전) |
 | `MODEL_HOST_PATH` | `./models/yolo26s-person-v4.pt` (시연 모델, #138) |
 | `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | app-server `.env`의 `MQTT_ENGINE_CAM1_PASSWORD` · `MQTT_ENGINE_CAM2_PASSWORD`와 같은 값 |
-| `ROI_CONFIG_PATH` | 비우면 `roi_cam1.json`(침입 22:00~07:00만). 낮 시험 · 시연(12/18~19)은 `/config/roi/roi_cam1_demo.json` |
-| `ROI_CONFIG_PATH_CAM2` | 비우면 cam2는 판정 없이 detections · status만 |
+| `ROI_CONFIG_PATH` | 비우면 `roi_cam1.json`(침입 22:00~07:00만). 낮 배포 테스트(강사 기본 영상)는 `/config/roi/roi_cam1_demo.json`. 시연은 `compose.demo.yaml`이 `roi_cam1_trespass03.json`으로 덮어써서 이 값과 상관없음 |
+| `ROI_CONFIG_PATH_CAM2` | 비우면 cam2는 판정 없이 detections · status만(실습실 카메라). 시연은 `compose.demo.yaml`이 `roi_cam2_fall_night.json`으로 덮어씀 |
+| `ENGINE_GPU_ID` | 엔진이 쓸 GPU의 `nvidia-smi` 번호(RTX 4060 Ti). `compose.gpu.yaml`을 덧붙일 때만 씀(9-4) |
 
 ### 9-3. 기동 · 확인
 
-wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다.
+wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다. GPU로 돌리려면 **9-4 GPU 런타임 설정을 먼저 끝낸 뒤** 실행합니다.
 
 ```bash
 cd ~/team2-cctv
-docker compose -f compose.yaml -f compose.wg.yaml pull gst-engine
-docker compose -f compose.yaml -f compose.wg.yaml up -d
-docker compose logs --tail 50 gst-engine     # 가중치 로드, cam1 · cam2 수신, MQTT 연결
+DC="docker compose -f compose.yaml -f compose.wg.yaml -f compose.gpu.yaml"   # GPU 연결 전(9-4)이면 -f compose.gpu.yaml 을 뺌
+$DC pull gst-engine
+$DC up -d
+$DC logs --tail 50 gst-engine     # 가중치 로드, cam1 · cam2 수신, MQTT 연결
 ```
+
+시연(12/18~19)은 `compose.demo.yaml`을 마지막에 덧붙입니다. 영상 · ROI가 바뀌므로 mediamtx와 엔진을 다시 만듭니다.
+```bash
+DC="docker compose -f compose.yaml -f compose.wg.yaml -f compose.gpu.yaml -f compose.demo.yaml"
+$DC up -d --force-recreate mediamtx gst-engine
+$DC logs mediamtx | grep -E "cam2|401"   # [path cam2] stream is available and online, 1 track (H264), 401 없음
+$DC logs gst-engine | grep "ROI 설정"   # cam1 roi_cam1_trespass03.json (config_version 4), cam2 roi_cam2_fall_night.json (config_version 1)
+```
+시연이 끝나면 `compose.demo.yaml` 없이 같은 명령으로 다시 만들면 강사 기본 영상과 실습실 카메라로 돌아갑니다.
 
 | 증상 | 원인 / 해결 |
 |---|---|
@@ -285,4 +301,20 @@ docker compose logs --tail 50 gst-engine     # 가중치 로드, cam1 · cam2 �
 
 ### 9-4. GPU (12/15 이주혁 확정 후)
 
-이 compose에는 GPU 설정을 넣지 않았습니다. 지금 상태로는 엔진이 CPU로 추론합니다. 확정되면 저장소 루트의 `compose.gpu.yaml`(PR #129, `.env`의 `ENGINE_GPU_ID`로 GPU 번호 지정)을 이 폴더에 복사해 `-f compose.gpu.yaml`을 덧붙입니다. rootless docker의 NVIDIA 런타임 설정과, VLM(vLLM)이 GPU 메모리 90%를 쓰고 있어 엔진과 같은 GPU를 쓸 때의 메모리 조정은 그때 정합니다.
+`compose.yaml`만으로 띄우면 엔진이 CPU로 추론합니다. CPU(노트북 2.4~3fps)에서는 추적 ID가 계속 바뀌어 이벤트가 쪼개지고 넘치므로, 배포 테스트 · 시연은 `compose.gpu.yaml`을 덧붙입니다(RTX 4060 Ti에서 cam1 · cam2 15fps 전 프레임 추론, 12/13~14 확인).
+
+GPU 2장(12/14 장착): RTX 5080은 VLM(vLLM), RTX 4060 Ti는 엔진이 씁니다. 엔진과 VLM이 GPU를 나눠 쓰지 않으므로 vLLM 메모리 비율은 바꾸지 않습니다.
+
+1. GPU 번호 확인: `nvidia-smi -L` → 4060 Ti 번호를 `.env`의 `ENGINE_GPU_ID`에. vLLM 컨테이너도 5080 번호로 고정(VLM 담당과 맞춤)
+2. rootless docker의 NVIDIA 런타임 설정(1회, `sudo`가 필요한 줄은 서버 관리자에게 요청). NVIDIA Container Toolkit이 설치돼 있어야 함
+```bash
+nvidia-ctk runtime configure --runtime=docker --config=$HOME/.config/docker/daemon.json
+systemctl --user restart docker
+sudo nvidia-ctk config --set nvidia-container-cli.no-cgroups --in-place   # rootless 에서 필요
+docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi             # GPU 2장이 보이면 OK
+```
+3. 엔진에서 확인
+```bash
+$DC exec gst-engine python3 -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 와 4060 Ti
+nvidia-smi   # 엔진 프로세스가 4060 Ti 에, vLLM 이 5080 에 있는지
+```
