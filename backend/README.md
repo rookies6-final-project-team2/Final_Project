@@ -17,11 +17,11 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
-| `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답 |
+| `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답, E-02 `GET /api/v1/events/{event_id}` 상세 |
 | `app/api/cameras.py` | C-01 `GET /api/v1/cameras` |
 | `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
 | `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
-| `app/query/` | E-01·C-01 SQL (키셋 페이지네이션, 인덱스 사용) |
+| `app/query/` | E-01·E-02·C-01 SQL (키셋 페이지네이션, 인덱스 사용) |
 | `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
 | `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
@@ -31,7 +31,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_mqtt_schemas.py` | MQTT 메시지 검증 테스트 (DB 불필요) |
 | `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
 | `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제, 커밋 뒤 훅 호출) |
-| `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, C-01 (DB 필요) |
+| `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01 (DB 필요) |
 | `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
 | `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
@@ -351,6 +351,7 @@ alembic upgrade head && pytest -q
 |---|---|---|
 | H-01 | `GET /health` | `{"status":"ok"}` |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
+| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |

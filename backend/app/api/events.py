@@ -5,17 +5,20 @@
 - updated_since가 있으면 sort와 상관없이 updated_at·event_id 오름차순(SSE 재연결 후 변경분 조회)
 - from·to는 started_at 범위이고 양 끝을 포함한다.
 - 1차에는 VLM·출동·라벨이 없어 quick_status·clip_status·priority는 저장값, 나머지는 null이다.
+
+E-02 GET /api/v1/events/{event_id} 이벤트 상세 (API 설계서 7.2) 1차 범위: clip·snapshot은 null이고 2차(3.17)에서 채운다.
 """
 
 import re
-from typing import Annotated, Literal
+import uuid
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
 
 from app.api.cursor import decode_cursor, encode_cursor
-from app.api.errors import invalid_parameter
-from app.query.events import SORTS, EventFilters, list_events
+from app.api.errors import ApiError, invalid_parameter
+from app.query.events import SORTS, EventFilters, get_event_detail, list_events
 
 router = APIRouter(prefix="/api/v1", tags=["events"])
 
@@ -115,3 +118,106 @@ async def get_events(
     if include_total:
         body["total_count"] = total
     return body
+
+
+# ---------- E-02 이벤트 상세 ----------
+
+
+class QuickResult(BaseModel):
+    status: str
+    summary: str | None
+    confidence: float | None
+
+
+class TimeRange(BaseModel):
+    start_at: int
+    end_at: int
+
+
+class EventClip(BaseModel):
+    start_at: int
+    end_at: int
+    status: str
+    segments: list[TimeRange]
+    gaps: list[TimeRange]
+    url: str | None
+
+
+class EventSnapshot(BaseModel):
+    ts: int
+    url: str
+    track_id: int
+    bbox: list[float]
+
+
+class ClipAssessment(BaseModel):
+    status: str
+    attempt: int
+    # VLM 결과 객체를 그대로 돌려준다(VLM 입출력 명세가 확정되면 모델로 바꾼다)
+    last_success: dict[str, Any] | None
+
+
+class EventReview(BaseModel):
+    status: ReviewStatus
+    reviewed_by: str | None
+    reviewed_at: int | None
+
+
+class EventDispatch(BaseModel):
+    dispatch_id: str
+    status: str
+    event_ids: list[str]
+    assignee: str | None
+    assigned_at: int | None
+    sent_at: int | None
+    completed_at: int | None
+    appearance_status: str | None
+
+
+class OperatorLabelInfo(BaseModel):
+    label: str
+    false_positive_type: str | None
+    memo: str | None
+    labeled_by: str | None
+    labeled_at: int | None
+
+
+class EventDetail(BaseModel):
+    event_id: str
+    camera_id: str
+    camera_name: str | None
+    is_ir: bool
+    track_id: int
+    roi_id: str
+    type: str
+    state: str
+    rule: Any
+    entered_at: int
+    started_at: int
+    ended_at: int | None
+    end_reason: str | None
+    updated_at: int
+    priority: str
+    quick: QuickResult
+    appearance: Any
+    clip: EventClip | None
+    snapshot: EventSnapshot | None
+    clip_assessment: ClipAssessment | None
+    suspected_false_positive: bool
+    review: EventReview
+    dispatch: EventDispatch | None
+    operator_label: OperatorLabelInfo | None
+
+
+@router.get("/events/{event_id}", response_model=EventDetail)
+async def get_event(request: Request, event_id: str):
+    try:
+        key = uuid.UUID(event_id)
+    except ValueError:
+        raise invalid_parameter("event_id는 UUID 형식이어야 합니다.") from None
+
+    async with request.app.state.engine.connect() as conn:
+        detail = await get_event_detail(conn, key)
+    if detail is None:
+        raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+    return detail
