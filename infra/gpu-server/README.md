@@ -270,7 +270,7 @@ scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주�
 
 ### 9-3. 기동 · 확인
 
-wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다.
+wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다. GPU로 돌리려면 **9-4 GPU 런타임 설정을 먼저 끝낸 뒤** 실행합니다.
 
 ```bash
 cd ~/team2-cctv
@@ -284,6 +284,7 @@ $DC logs --tail 50 gst-engine     # 가중치 로드, cam1 · cam2 수신, MQTT 
 ```bash
 DC="docker compose -f compose.yaml -f compose.wg.yaml -f compose.gpu.yaml -f compose.demo.yaml"
 $DC up -d --force-recreate mediamtx gst-engine
+$DC logs mediamtx | grep -E "cam2|401"   # [path cam2] stream is available and online, 1 track (H264), 401 없음
 $DC logs gst-engine | grep "ROI 설정"   # cam1 roi_cam1_trespass03.json (config_version 4), cam2 roi_cam2_fall_night.json (config_version 1)
 ```
 시연이 끝나면 `compose.demo.yaml` 없이 같은 명령으로 다시 만들면 강사 기본 영상과 실습실 카메라로 돌아갑니다.
