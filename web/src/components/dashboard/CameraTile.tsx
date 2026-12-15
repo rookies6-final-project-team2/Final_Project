@@ -45,8 +45,8 @@ function CameraTile({ camera, counts, highlightTracks }: CameraTileProps) {
 
       <div className="absolute inset-x-2 top-2 flex items-center gap-2">
         <CameraNameChip camera={camera} />
-        {/* 상태 칩은 자체 테두리가 있어 바탕만 깐다 */}
-        <span className="ml-auto shrink-0 rounded-full bg-night/75 backdrop-blur-sm">
+        {/* 상태 칩은 자체 테두리가 있어 바탕만 깐다. flex로 칩 높이(22)에 딱 맞춘다 (줄 높이만큼 위로 튀어나오지 않게) */}
+        <span className="ml-auto flex shrink-0 rounded-full bg-night/75 backdrop-blur-sm">
           <StatusChip label={badge.label} tone={badge.tone} />
         </span>
       </div>

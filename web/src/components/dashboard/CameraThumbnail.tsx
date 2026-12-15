@@ -35,7 +35,7 @@ function CameraThumbnail({ camera, counts, active, onClick }: CameraThumbnailPro
       <span className="absolute inset-x-1.5 top-1.5 flex items-center gap-1.5">
         <CameraNameChip camera={camera} />
       </span>
-      <span className="absolute right-1.5 bottom-1.5 rounded-full bg-night/75 backdrop-blur-sm">
+      <span className="absolute right-1.5 bottom-1.5 flex rounded-full bg-night/75 backdrop-blur-sm">
         <StatusChip label={badge.label} tone={badge.tone} />
       </span>
     </button>
