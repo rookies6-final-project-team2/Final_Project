@@ -20,7 +20,7 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 | `status_offline.json` | `cctv/cam1/status` | QoS 1, retain | LWT 내용 (schema_version · camera_id · state 외 모두 null) |
 | `roi_cam1.json` | `cctv/cam1/config/roi` | QoS 1, retain | 규격서 3.4 (= 엔진 로컬 파일 초기값). 화면 전체 ROI(roi-full)에 쓰러짐 규칙 포함 |
 | `roi_cam1_demo.json` | - (로컬 파일) | - | 낮 시험용. `roi_cam1.json`과 같고 roi-store 침입만 `schedule` null. 엔진 테스트(test_pipeline.py)가 씀. 엔진은 `ROI_CONFIG_PATH`로 지정 |
-| `roi_cam1_trespass03.json` | - (로컬 파일) | - | **시연용**. cam1 시연 영상(AI Hub 이상행동 CCTV trespass03, `compose.demo.yaml`) 장면에 맞춘 ROI. 대문 앞(roi-gate)에 침입(시간대 제한 없음)·배회(30초), 화면 전체(roi-full)에 쓰러짐. 엔진은 `ROI_CONFIG_PATH=/config/roi/roi_cam1_trespass03.json`. config_version은 cam1 로컬 파일 안에서 이어지게 3부터 |
+| `roi_cam1_trespass03.json` | - (로컬 파일) | - | **시연용**. cam1 시연 영상(AI Hub 이상행동 CCTV trespass03, `compose.demo.yaml`) 장면에 맞춘 ROI. 대문 앞(roi-front)에 배회(30초), 대문 문턱(roi-door, 문짝 앞 좁은 칸)에 침입(시간대 제한 없음, min_ms 500), 화면 전체(roi-full)에 쓰러짐. 대문 앞에서 서성이거나 대문을 만지는 것은 침입이 아니고, 대문을 열고 들어갈 때만 침입이 되도록 12/14 나눔(config_version 4, 이전 3은 대문 앞 전체가 침입·배회). 엔진은 `ROI_CONFIG_PATH=/config/roi/roi_cam1_trespass03.json`(compose.demo.yaml 기본값) |
 | `roi_cam2_fall_night.json` | - (로컬 파일) | - | **시연용**. cam2 시연 영상(AI Hub 야간 사건사고 IR 쓰러짐, `compose.demo.yaml`)용. 화면 전체(roi-full)에 쓰러짐만(임시 기준 1.2 · 2000 · 3000). 엔진은 `ROI_CONFIG_PATH_CAM2=/config/roi/roi_cam2_fall_night.json`(compose.demo.yaml 기본값) |
 | `roi_cam2.json` | `cctv/cam2/config/roi` | QoS 1, retain | 테스트 카메라 ROI 정한 뒤 추가 |
 

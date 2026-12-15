@@ -297,17 +297,23 @@ def test_status_not_delayed_by_tick_jitter():
 
 
 def test_trespass03_demo_roi_loads():
-    """시연 영상용 ROI(roi_cam1_trespass03.json)가 엔진에서 그대로 읽히고, 대문 앞 발 위치만 침입 대상이다."""
+    """시연 영상용 ROI(roi_cam1_trespass03.json): 대문 앞은 배회만, 대문 문턱은 침입만, 골목 행인은 어느 쪽도 아니다.
+    발 위치는 12/14 시연 영상 프레임에서 잰 값(대문 앞 서성임 63초·80초, 대문을 열고 들어가는 135.6초)."""
     setup = load_roi_setup("cam1", SAMPLES / "roi_cam1_trespass03.json")
-    assert setup.rule_engine is not None and setup.config_source == "file" and setup.config_version == 3
-    gate = [0.60, 0.45, 0.66, 0.60]  # 70초 무렵 대문 앞 침입자, 기준점 (0.63, 0.60)
+    assert setup.rule_engine is not None and setup.config_source == "file" and setup.config_version == 4
+    front_near_door = [0.585, 0.40, 0.629, 0.614]  # 63초, 대문 옆에 서 있음. 기준점 (0.607, 0.614)
+    front = [0.62, 0.40, 0.68, 0.602]  # 80초, 대문 앞 서성임. 기준점 (0.65, 0.602)
+    door = [0.57, 0.38, 0.616, 0.571]  # 135.6초, 대문을 열고 들어감. 기준점 (0.593, 0.571)
     alley = [0.30, 0.10, 0.34, 0.27]  # 18초 무렵 골목 행인, 기준점 (0.32, 0.27)
     out = setup.rule_engine.process({"ts": 1000, "ts_source": "ntp", "width": 1280, "height": 720, "objects": [
-        {"track_id": 1, "class": "person", "conf": 0.9, "bbox": gate},
-        {"track_id": 2, "class": "person", "conf": 0.9, "bbox": alley},
+        {"track_id": 1, "class": "person", "conf": 0.9, "bbox": front_near_door},
+        {"track_id": 2, "class": "person", "conf": 0.9, "bbox": front},
+        {"track_id": 3, "class": "person", "conf": 0.9, "bbox": door},
+        {"track_id": 4, "class": "person", "conf": 0.9, "bbox": alley},
     ]})
     roi_ids = {o["track_id"]: o["roi_ids"] for o in out["objects"]}
-    assert roi_ids[1] == ["roi-gate", "roi-full"] and roi_ids[2] == ["roi-full"]
+    assert roi_ids[1] == ["roi-front", "roi-full"] and roi_ids[2] == ["roi-front", "roi-full"]
+    assert roi_ids[3] == ["roi-front", "roi-door", "roi-full"] and roi_ids[4] == ["roi-full"]
 
 
 def test_cam2_fall_night_demo_roi_loads():
