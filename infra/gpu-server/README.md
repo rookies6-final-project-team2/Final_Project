@@ -266,11 +266,11 @@ scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주�
 | `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | app-server `.env`의 `MQTT_ENGINE_CAM1_PASSWORD` · `MQTT_ENGINE_CAM2_PASSWORD`와 같은 값 |
 | `ROI_CONFIG_PATH` | 비우면 `roi_cam1.json`(침입 22:00~07:00만). 낮 배포 테스트(강사 기본 영상)는 `/config/roi/roi_cam1_demo.json`. 시연은 `compose.demo.yaml`이 `roi_cam1_trespass03.json`으로 덮어써서 이 값과 상관없음 |
 | `ROI_CONFIG_PATH_CAM2` | 비우면 cam2는 판정 없이 detections · status만(실습실 카메라). 시연은 `compose.demo.yaml`이 `roi_cam2_fall_night.json`으로 덮어씀 |
-| `ENGINE_GPU_ID` | 엔진이 쓸 GPU의 `nvidia-smi` 번호(RTX 4060 Ti). `compose.gpu.yaml`을 덧붙일 때만 씀(9-4) |
+| `ENGINE_GPU_ID` | 엔진이 쓸 GPU의 호스트 `nvidia-smi` 번호(RTX 4060 Ti = `1`) 또는 UUID. `compose.gpu.yaml`을 덧붙일 때만 씀(9-4) |
 
 ### 9-3. 기동 · 확인
 
-wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다. GPU로 돌리려면 **9-4 GPU 런타임 설정을 먼저 끝낸 뒤** 실행합니다.
+wg0(10.8.0.2)과 app-server mosquitto가 떠 있어야 합니다. GPU로 돌리려면 **9-4 CDI 사본을 먼저 만든 뒤** 실행합니다.
 
 ```bash
 cd ~/team2-cctv
@@ -299,22 +299,39 @@ $DC logs gst-engine | grep "ROI 설정"   # cam1 roi_cam1_trespass03.json (confi
 - app-server에서 `docker compose logs mosquitto | grep engine-cam1`로 접속이 보이면 터널 · TLS · 계정 OK
 - 정상 종료: `docker compose stop gst-engine`이 20초 안에 끝나고 웹에서 cam1이 offline으로 바뀜
 
-### 9-4. GPU (12/15 이주혁 확정 후)
+### 9-4. GPU (12/15 설정 완료)
 
 `compose.yaml`만으로 띄우면 엔진이 CPU로 추론합니다. CPU(노트북 2.4~3fps)에서는 추적 ID가 계속 바뀌어 이벤트가 쪼개지고 넘치므로, 배포 테스트 · 시연은 `compose.gpu.yaml`을 덧붙입니다(RTX 4060 Ti에서 cam1 · cam2 15fps 전 프레임 추론, 12/13~14 확인).
 
-GPU 2장(12/14 장착): RTX 5080은 VLM(vLLM), RTX 4060 Ti는 엔진이 씁니다. 엔진과 VLM이 GPU를 나눠 쓰지 않으므로 vLLM 메모리 비율은 바꾸지 않습니다.
+GPU 2장(12/14 장착): RTX 5080(호스트 0번)은 VLM(vLLM), RTX 4060 Ti(호스트 1번)는 엔진이 씁니다. 엔진과 VLM이 GPU를 나눠 쓰지 않으므로 vLLM 메모리 비율은 바꾸지 않습니다.
 
-1. GPU 번호 확인: `nvidia-smi -L` → 4060 Ti 번호를 `.env`의 `ENGINE_GPU_ID`에. vLLM 컨테이너도 5080 번호로 고정(VLM 담당과 맞춤)
-2. rootless docker의 NVIDIA 런타임 설정(1회, `sudo`가 필요한 줄은 서버 관리자에게 요청). NVIDIA Container Toolkit이 설치돼 있어야 함
+rootless docker 에서는 `--gpus`(nvidia 런타임) 방식이 cgroup 권한 오류(`bpf_prog_query(BPF_CGROUP_DEVICE) failed: operation not permitted`)로 실패해 **CDI 방식**(`devices: nvidia.com/gpu=N`)으로 붙입니다(docker 재시작 불필요, 12/15 확인).
+
+1. GPU 번호 확인: `nvidia-smi -L` → 4060 Ti 번호(1)를 `.env`의 `ENGINE_GPU_ID`에. UUID(`GPU-26ef…`)도 됩니다. vLLM은 5080(0번)만 보게 띄웁니다. 직접 실행이면 `CUDA_VISIBLE_DEVICES=0 vllm serve …`, 컨테이너면 `--device nvidia.com/gpu=0`. 지정하지 않으면 4060 Ti까지 잡을 수 있습니다(12/14 E4 실험은 team2 rootless docker 의 `vllm/vllm-openai` 컨테이너로 5080 에서 돌았으나 GPU 지정 옵션은 기록에 없음. 예전 CDI 파일이 5080 만 담고 있어 그동안은 `all` 이어도 5080 만 보였지만, docker 재시작 뒤에는 4060 Ti 도 보임)
+2. CDI 장치 파일 사본 만들기(1회, GPU · 드라이버가 바뀌면 다시)
+   - rootless docker 는 `/etc` · `/var/run` 을 시작 때 복사본으로 봐서, 4060 Ti 장착 뒤 갱신된 `/var/run/cdi/nvidia.yaml`을 못 봅니다(`/etc/cdi/nvidia.yaml`은 장착 전 파일이라 0번만 있음). docker 가 읽는 폴더 중 `~/.config/cdi`에 최신 파일을 둡니다(`docker info --format '{{json .CDISpecDirs}}'`로 확인)
+   - 컨테이너 안에 없는 `/run/nvidia-persistenced/socket` 마운트는 빼야 합니다(없으면 `open /run/nvidia-persistenced/socket: no such file or directory`)
 ```bash
-nvidia-ctk runtime configure --runtime=docker --config=$HOME/.config/docker/daemon.json
-systemctl --user restart docker
-sudo nvidia-ctk config --set nvidia-container-cli.no-cgroups --in-place   # rootless 에서 필요
-docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi             # GPU 2장이 보이면 OK
+mkdir -p ~/.config/cdi && cd ~/.config/cdi
+cp /var/run/cdi/nvidia.yaml nvidia.yaml.bak
+awk '
+/^ *- hostPath: \/run\/nvidia-persistenced\/socket/ { match($0,/^ */); ind=RLENGTH; skip=1; next }
+skip { match($0,/^ */); if (RLENGTH<ind || (RLENGTH==ind && $0 ~ /^ *- /)) skip=0; else next }
+{ print }' nvidia.yaml.bak > nvidia.yaml
+nvidia-ctk cdi list --spec-dir=$HOME/.config/cdi            # gpu=0, gpu=1, UUID 2개, all
+docker run --rm --device nvidia.com/gpu=1 ubuntu nvidia-smi -L  # GPU 0: RTX 4060 Ti (컨테이너 안에서는 0번으로 보임)
 ```
+   - 사본에는 드라이버 버전이 붙은 라이브러리 경로가 들어 있습니다. 드라이버가 바뀐 뒤 엔진 컨테이너가 시작에 실패하거나(`failed to fulfil mount request`, `no such file or directory`) CDI 장치 오류(`unresolvable CDI devices`)가 나면 위 2단계를 다시 실행합니다
 3. 엔진에서 확인
 ```bash
+$DC config | grep -A2 "devices:"   # nvidia.com/gpu=1
 $DC exec gst-engine python3 -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 와 4060 Ti
-nvidia-smi   # 엔진 프로세스가 4060 Ti 에, vLLM 이 5080 에 있는지
+nvidia-smi   # 엔진 프로세스(python3)가 4060 Ti 에, vLLM 이 5080 에 있는지
 ```
+   app-server 에서 cam1 status 의 `fps_infer`가 15 근처, `infer_ms_avg`가 수십 ms 이하면 GPU 추론(12/15: fps_infer 15.0, infer_ms_avg 11.1, model yolo26s-person-v4). 시연 구성(`compose.demo.yaml`, 두 카메라 동시)에서도 cam1·cam2 모두 15fps 유지(cam2 fps_infer 15.0, infer_ms_avg 14.6), 엔진 VRAM 508MiB
+```bash
+# app-server (infra/app-server, .env 불러온 뒤)
+docker compose exec mosquitto mosquitto_sub -h mosquitto -p 8883 --cafile /mosquitto/certs/ca.crt \
+  -u backend -P "$MQTT_BACKEND_PASSWORD" -t 'cctv/cam1/status' -C 1
+```
+4. 엔진 이미지 확인: 로그의 `모델 로드 yolo26s-person-v4`가 v3 이면 예전 이미지입니다. `$DC pull gst-engine && $DC up -d --force-recreate gst-engine`
