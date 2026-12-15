@@ -65,8 +65,9 @@ export function timelineMarkers(
   return markers
 }
 
-/** 영상 시간 표기 "m:ss" (재생 범위 시작부터 지난 시간) */
+/** 영상 시간 표기 "mm:ss" (재생 범위 시작부터 지난 시간, Figma 디자인 v0.3 "00:14 / 00:36") */
 export function formatClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(Math.floor(totalSec / 60))}:${pad(totalSec % 60)}`
 }
