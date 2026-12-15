@@ -11,7 +11,7 @@ import { tileBadge } from './tileBadge.ts'
 interface CameraTileProps {
   camera: Camera
   counts: CameraEventCounts
-  /** 빨강 "대상 #n"으로 보일 track_id (이 카메라의 진행 중 이벤트 대상, useHighlightTracks) */
+  /** 빨강 박스로 보일 track_id (이 카메라의 진행 중 이벤트 대상, useHighlightTracks) */
   highlightTracks: ReadonlySet<number>
 }
 

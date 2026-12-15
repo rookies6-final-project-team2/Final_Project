@@ -2,12 +2,13 @@
 // 대시보드당 S-02 연결 하나(useLiveDetectionsStream)가 받은 값을 카메라별로 모으고,
 // 영상 위 오버레이(LiveBoxOverlay)는 자기 카메라 박스만 구독한다 (초당 약 5회 갱신이 그 타일에만 간다)
 //
+// track_id가 null인 박스는 받을 때 버린다 (#156). 엔진은 conf 0.10 이상을 모두 보내므로, 추적이 붙지 않은
+// 낮은 conf 탐지가 배경·사물 위에 그려지지 않게 한다
+//
 // 깜빡임을 막는 규칙
 //  - track_id가 있는 박스: track별 마지막 수신 시각을 둔다. 메시지에서 한두 번 빠져도 HOLD_MS 동안은
 //    마지막 위치를 유지하고, 그 사이 다시 오면 이어서 그린다. HOLD_MS가 지나면 그 track만 지운다
 //    (문서의 "마지막 수신 1초 뒤 숨김"과 같은 값)
-//  - track_id가 null인 박스: 메시지끼리 같은 사람인지 알 수 없어 최신 메시지의 null 박스로 통째로 바꾼다.
-//    새 메시지 없이 HOLD_MS가 지나면 숨긴다
 //  - objects가 빈 목록이면 그 카메라의 박스를 바로 모두 지운다 (엔진 offline 포함)
 //  - S-02가 끊기면 모든 카메라 박스를 바로 지운다. 다시 연결되면 백엔드가 보내는 최신 값부터 그린다
 // objects 순서는 메시지마다 달라 track_id로 관리하고, 그리는 순서는 track_id 순으로 고정한다
@@ -17,10 +18,10 @@ import type { LiveDetectionsEventData } from '../types/stream.ts'
 export type Bbox = [number, number, number, number]
 
 export interface LiveBox {
-  /** React key. track은 `t<track_id>`, 번호 없는 박스는 `n<순번>` */
+  /** React key. `t<track_id>` */
   key: string
-  /** 추적 번호. 없으면 null (라벨 없음, 강조 대상 아님) */
-  trackId: number | null
+  /** 추적 번호 */
+  trackId: number
   bbox: Bbox
 }
 
@@ -43,8 +44,6 @@ export const EMPTY_BOXES: readonly LiveBox[] = []
 
 interface CameraEntry {
   tracks: Map<number, { bbox: Bbox; lastSeen: number }>
-  /** 최신 메시지의 번호 없는 박스 */
-  anonymous: { boxes: Bbox[]; at: number } | null
   snapshot: readonly LiveBox[]
   listeners: Set<() => void>
   expireTimer: ReturnType<typeof setTimeout> | null
@@ -57,7 +56,7 @@ let generation = 0
 function entryOf(cameraId: string): CameraEntry {
   let entry = cameras.get(cameraId)
   if (entry == null) {
-    entry = { tracks: new Map(), anonymous: null, snapshot: EMPTY_BOXES, listeners: new Set(), expireTimer: null }
+    entry = { tracks: new Map(), snapshot: EMPTY_BOXES, listeners: new Set(), expireTimer: null }
     cameras.set(cameraId, entry)
   }
   return entry
@@ -82,18 +81,10 @@ function refresh(cameraId: string, entry: CameraEntry, now: number) {
     if (expiresAt <= now) entry.tracks.delete(trackId)
     else nextExpiry = Math.min(nextExpiry, expiresAt)
   }
-  if (entry.anonymous != null) {
-    const expiresAt = entry.anonymous.at + HOLD_MS
-    if (expiresAt <= now) entry.anonymous = null
-    else nextExpiry = Math.min(nextExpiry, expiresAt)
-  }
 
-  const boxes: LiveBox[] = [
-    ...(entry.anonymous?.boxes ?? []).map((bbox, i) => ({ key: `n${i}`, trackId: null, bbox })),
-    ...[...entry.tracks.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([trackId, track]) => ({ key: `t${trackId}`, trackId, bbox: track.bbox })),
-  ]
+  const boxes: LiveBox[] = [...entry.tracks.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([trackId, track]) => ({ key: `t${trackId}`, trackId, bbox: track.bbox }))
   entry.snapshot = boxes.length === 0 ? EMPTY_BOXES : boxes
   entry.listeners.forEach((listener) => listener())
 
@@ -112,19 +103,14 @@ function apply(data: LiveDetectionsEventData) {
   if (data.objects.length === 0) {
     // 빈 목록: 그 카메라 박스를 바로 모두 지운다
     entry.tracks.clear()
-    entry.anonymous = null
   } else {
-    const anonymous: Bbox[] = []
     for (const obj of data.objects) {
-      const bbox = toBbox(obj?.bbox)
+      // 추적 번호가 없는 박스(track_id null)는 그리지 않는다
+      if (typeof obj?.track_id !== 'number' || !Number.isFinite(obj.track_id)) continue
+      const bbox = toBbox(obj.bbox)
       if (bbox == null) continue
-      if (typeof obj.track_id === 'number' && Number.isFinite(obj.track_id)) {
-        entry.tracks.set(obj.track_id, { bbox, lastSeen: now })
-      } else {
-        anonymous.push(bbox)
-      }
+      entry.tracks.set(obj.track_id, { bbox, lastSeen: now })
     }
-    entry.anonymous = anonymous.length > 0 ? { boxes: anonymous, at: now } : null
   }
   refresh(data.camera_id, entry, now)
 }
@@ -146,7 +132,6 @@ export function clearAllLiveDetections(): void {
   generation += 1
   cameras.forEach((entry, cameraId) => {
     entry.tracks.clear()
-    entry.anonymous = null
     refresh(cameraId, entry, Date.now())
   })
 }
