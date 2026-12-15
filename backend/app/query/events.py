@@ -1,4 +1,4 @@
-"""E-01 이벤트 목록 조회 (API 설계서 v0.7 보완 2.3·7.1, DB 설계서 v0.7 보완 4장 인덱스).
+"""E-01 이벤트 목록·E-02 이벤트 상세 조회 (API 설계서 v0.7 보완 2.3·7.1·7.2, DB 설계서 v0.7 보완 4장 인덱스).
 
 필터 → 정렬 → 커서(키셋)로 나눈다. OFFSET을 쓰지 않고, 정렬마다 DB 설계서 4장의 인덱스를 쓴다.
 
@@ -14,6 +14,7 @@ priority는 문자열 'NORMAL' > 'LOW'라 DESC가 곧 NORMAL 먼저다(API 7.1).
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -218,3 +219,143 @@ async def list_events(
         total = (await conn.execute(count)).scalar_one()
     return [_to_item(r) for r in rows], next_keys, total
 
+
+
+# ---------- E-02 이벤트 상세 (API 설계서 7.2) ----------
+
+CLIP_ASSESSMENT_TYPES = ("loitering", "fall")
+
+
+def _clip_assessment(row) -> dict[str, Any] | None:
+    """배회·쓰러짐만 객체. 1차는 clip_result가 dict(재판단 꺼짐)이고 DONE일 때만 last_success를 채운다."""
+    if row.type not in CLIP_ASSESSMENT_TYPES:
+        return None
+    status = row.clip_status or "PENDING"
+    result = row.clip_result
+    last_success = result if isinstance(result, dict) and status == "DONE" else None
+    return {"status": status, "attempt": 1, "last_success": last_success}
+
+
+def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
+    quick = row.quick_result if isinstance(row.quick_result, dict) else {}
+    clip_assessment = _clip_assessment(row)
+    success = clip_assessment["last_success"] if clip_assessment else None
+    if success is not None:
+        suspected = bool(success.get("is_false_positive"))
+    else:
+        suspected = row.quick_status == "NOT_PERSON"
+
+    dispatch = None
+    if row.dispatch_id is not None:
+        dispatch = {
+            "dispatch_id": row.dispatch_id,
+            "status": row.dispatch_status,
+            "event_ids": event_ids,
+            "assignee": None,  # 요원 배치 계산은 2차
+            "assigned_at": row.assigned_at,
+            "sent_at": row.sent_at,
+            "completed_at": row.completed_at,
+            "appearance_status": row.appearance_status,
+        }
+
+    operator_label = None
+    if row.operator_label is not None:
+        operator_label = {
+            "label": row.operator_label,
+            "false_positive_type": row.false_positive_type,
+            "memo": row.label_memo,
+            "labeled_by": row.labeled_by,
+            "labeled_at": row.labeled_at,
+        }
+
+    return {
+        "event_id": str(row.event_id),
+        "camera_id": row.camera_id,
+        "camera_name": row.camera_name,
+        "is_ir": row.is_ir,
+        "track_id": row.track_id,
+        "roi_id": row.roi_id,
+        "type": row.type,
+        "state": row.state,
+        "rule": row.rule,
+        "entered_at": row.entered_at,
+        "started_at": row.started_at,
+        "ended_at": row.ended_at,
+        "end_reason": row.end_reason,
+        "updated_at": row.updated_at,
+        "priority": row.priority,
+        "quick": {
+            "status": row.quick_status,
+            "summary": quick.get("summary"),
+            "confidence": quick.get("confidence"),
+        },
+        "appearance": row.appearance,
+        "clip": None,  # Playback·S3 연동은 2차(3.17)
+        "snapshot": None,  # 엔진 1차가 snapshot을 저장하지 않음
+        "clip_assessment": clip_assessment,
+        "suspected_false_positive": suspected,
+        "review": {
+            "status": review_status_of(row.reviewed_at, row.dispatch_id),
+            "reviewed_by": row.reviewed_by,
+            "reviewed_at": row.reviewed_at,
+        },
+        "dispatch": dispatch,
+        "operator_label": operator_label,
+    }
+
+
+async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[str, Any] | None:
+    """E-02 응답 dict. 이벤트가 없으면 None."""
+    stmt = (
+        select(
+            E.c.event_id,
+            E.c.camera_id,
+            C.c.name.label("camera_name"),
+            C.c.is_ir,
+            E.c.track_id,
+            E.c.roi_id,
+            E.c.type,
+            E.c.state,
+            E.c.rule,
+            E.c.entered_at,
+            E.c.started_at,
+            E.c.ended_at,
+            E.c.end_reason,
+            E.c.updated_at,
+            E.c.priority,
+            E.c.quick_status,
+            E.c.quick_result,
+            E.c.appearance,
+            E.c.clip_status,
+            E.c.clip_result,
+            E.c.reviewed_by,
+            E.c.reviewed_at,
+            E.c.dispatch_id,
+            D.c.dispatch_status,
+            D.c.assigned_at,
+            D.c.sent_at,
+            D.c.completed_at,
+            D.c.appearance_status,
+            E.c.operator_label,
+            E.c.false_positive_type,
+            E.c.label_memo,
+            E.c.labeled_by,
+            E.c.labeled_at,
+        )
+        .select_from(
+            E.outerjoin(C, C.c.camera_id == E.c.camera_id).outerjoin(
+                D, D.c.dispatch_id == E.c.dispatch_id
+            )
+        )
+        .where(E.c.event_id == event_id)
+    )
+    row = (await conn.execute(stmt)).first()
+    if row is None:
+        return None
+    event_ids: list[str] = []
+    if row.dispatch_id is not None:
+        ids = await conn.execute(
+            select(E.c.event_id).where(E.c.dispatch_id == row.dispatch_id).order_by(E.c.event_id)
+        )
+        event_ids = [str(i) for i in ids.scalars()]
+    return _to_detail(row, event_ids)

@@ -1,4 +1,5 @@
-"""E-01 GET /api/v1/events·C-01 GET /api/v1/cameras 테스트 (API 설계서 v0.7 보완 2.3·5장·7.1).
+"""E-01 GET /api/v1/events·E-02 GET /api/v1/events/{event_id}·C-01 GET /api/v1/cameras 테스트
+(API 설계서 v0.7 보완 2.3·5장·7.1·7.2).
 
 마이그레이션을 적용한 DB가 필요하다. DATABASE_URL이 없으면 건너뛴다.
 테스트마다 임시 카메라(t-xxxxxxxx)와 그 카메라의 이벤트만 만들고, 조회는 항상 그 camera_id로
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db.models import Camera, Dispatch, Event, Operator
 from app.main import app
+from app.mock_events import DETAILS
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
 
@@ -319,3 +321,102 @@ def test_cameras_with_status_and_webrtc_base(monkeypatch):
         assert (item["status"], item["last_frame_ts"]) == ("online", 1796212800000)
 
     run(fn, engine_status={"state": "online", "last_frame_ts": 1796212800000, "ts": 1})
+
+
+# ---------- E-02 이벤트 상세 ----------
+
+DETAIL_FIELDS = set(next(iter(DETAILS.values())))  # W-03 mock _detail()과 같은 키
+
+
+async def _detail(c: Ctx, event_id: str) -> dict:
+    res = await c.get(f"/api/v1/events/{event_id}")
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_detail_intrusion_fields():
+    async def fn(c: Ctx):
+        event_id = await c.add_event(
+            1, T0 + 1, rule={"type": "intrusion", "min_ms": 1000}, quick_status="PERSON",
+            quick_result={"summary": "사람 1명 진입", "confidence": 0.9, "is_person": True},
+        )  # fmt: skip
+        body = await _detail(c, event_id)
+        assert set(body) == DETAIL_FIELDS
+        assert body["event_id"] == event_id
+        assert (body["camera_id"], body["camera_name"], body["is_ir"]) == (c.cam, "테스트 카메라", False)
+        assert (body["type"], body["state"], body["track_id"], body["roi_id"]) == ("intrusion", "start", 1, "roi-full")
+        assert body["rule"] == {"type": "intrusion", "min_ms": 1000}
+        assert (body["entered_at"], body["started_at"], body["updated_at"]) == (T0 + 1, T0 + 1, T0 + 1)
+        assert (body["ended_at"], body["end_reason"], body["priority"]) == (None, None, "NORMAL")
+        assert body["quick"] == {"status": "PERSON", "summary": "사람 1명 진입", "confidence": 0.9}
+        for key in ("appearance", "clip", "snapshot", "clip_assessment", "dispatch", "operator_label"):
+            assert body[key] is None, key
+        assert body["suspected_false_positive"] is False
+        assert body["review"] == {"status": "WAITING", "reviewed_by": None, "reviewed_at": None}
+
+    run(fn)
+
+
+def test_detail_loitering_clip_done():
+    async def fn(c: Ctx):
+        result = {"attempt": 1, "summary": "배회 아님", "is_false_positive": True, "dispatch_needed": False}
+        event_id = await c.add_event(
+            1, T0 + 1, type="loitering", quick_status="PERSON", clip_status="DONE", clip_result=result
+        )
+        body = await _detail(c, event_id)
+        assert body["clip_assessment"] == {"status": "DONE", "attempt": 1, "last_success": result}
+        assert body["suspected_false_positive"] is True
+
+        pending = await c.add_event(2, T0 + 2, type="fall", quick_status="NOT_PERSON")
+        body = await _detail(c, pending)
+        assert body["clip_assessment"] == {"status": "PENDING", "attempt": 1, "last_success": None}
+        assert body["suspected_false_positive"] is True  # 구간 결과가 없으면 즉시 판정 기준
+
+    run(fn)
+
+
+def test_detail_quick_not_person_without_clip():
+    async def fn(c: Ctx):
+        event_id = await c.add_event(1, T0 + 1, quick_status="NOT_PERSON", quick_result={"summary": "그림자"})
+        body = await _detail(c, event_id)
+        assert body["clip_assessment"] is None
+        assert body["quick"] == {"status": "NOT_PERSON", "summary": "그림자", "confidence": None}
+        assert body["suspected_false_positive"] is True
+
+    run(fn)
+
+
+def test_detail_review_rejected_and_dispatch():
+    async def fn(c: Ctx):
+        rejected = await c.add_event(1, T0 + 1, reviewed_at=T0 + 50)
+        assert (await _detail(c, rejected))["review"] == {
+            "status": "REJECTED", "reviewed_by": None, "reviewed_at": T0 + 50,
+        }  # fmt: skip
+
+        d = await c.add_dispatch("SENT")
+        a = await c.add_event(2, T0 + 2, dispatch_id=d, reviewed_at=T0, reviewed_by=c.user)
+        b = await c.add_event(3, T0 + 3, dispatch_id=d, reviewed_at=T0, reviewed_by=c.user)
+        body = await _detail(c, b)
+        assert body["review"] == {"status": "DISPATCHED", "reviewed_by": c.user, "reviewed_at": T0}
+        assert body["dispatch"] == {
+            "dispatch_id": d, "status": "SENT", "event_ids": [a, b], "assignee": None,
+            "assigned_at": None, "sent_at": None, "completed_at": None, "appearance_status": None,
+        }  # fmt: skip
+
+    run(fn)
+
+
+def test_detail_not_found_and_invalid_id():
+    async def fn(c: Ctx):
+        res = await c.get(f"/api/v1/events/{uuid.uuid4()}")
+        assert res.status_code == 404
+        assert res.json() == {"error": {"code": "EVENT_NOT_FOUND", "message": "해당 이벤트가 없습니다."}}
+
+        res = await c.get("/api/v1/events/not-a-uuid")
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "INVALID_PARAMETER"
+
+        # 목록 경로는 상세 라우트에 가려지지 않는다
+        assert (await c.events())["items"] == []
+
+    run(fn)
