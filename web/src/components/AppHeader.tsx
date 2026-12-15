@@ -55,7 +55,7 @@ function AppHeader({ streamLost = false }: AppHeaderProps) {
         >
           라벨 검토
         </NavLink>
-        {/* TODO: C-01 목록의 첫 카메라로 교체 (지금은 cam1 고정). 밑줄은 /roi/* 전체에서 표시 */}
+        {/* TODO: C-01 연동 후 첫 카메라로 교체. 밑줄은 /roi/* 전체에서 표시 */}
         <NavLink
           to="/roi/cam1"
           className={`${menuBase} ${isRoiActive ? menuActive : menuInactive}`}

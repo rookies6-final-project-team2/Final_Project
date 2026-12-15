@@ -16,7 +16,7 @@ interface LiveStreamVideoProps {
   /** 실패 시 [다시 연결] 버튼. 썸네일은 칸 전체가 버튼이라 문구만 둔다 */
   showRetry?: boolean
   /**
-   * 실시간 검출 박스(S-02)를 그릴 때. highlight는 빨강 박스로 보일 track_id (라벨은 현재 숨김)
+   * 실시간 검출 박스(S-02)를 그릴 때. highlight는 빨강 "대상 #n"으로 보일 track_id
    * 영상이 실제로 보일 때만 그린다 (연결 중·실패·연결 끊김에는 그리지 않음). 썸네일은 넘기지 않는다
    */
   liveBoxes?: { highlight: ReadonlySet<number> }
