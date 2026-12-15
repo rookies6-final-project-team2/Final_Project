@@ -1,6 +1,69 @@
-// W-03 이벤트 상세 (화면설계서 5장). 1차 세팅: 제목만 표시
+import { Link, useParams } from 'react-router'
+import ClipView from '../components/dashboard/ClipView.tsx'
+import VlmVerdictPanel from '../components/dashboard/VlmVerdictPanel.tsx'
+import DetailPageState from '../components/detail/DetailPageState.tsx'
+import DispatchInfoCard from '../components/detail/DispatchInfoCard.tsx'
+import EventDetailHeader from '../components/detail/EventDetailHeader.tsx'
+import EventInfoCard from '../components/detail/EventInfoCard.tsx'
+import ReviewDecisionCard from '../components/detail/ReviewDecisionCard.tsx'
+import { useEventDetail } from '../hooks/useEventDetail.ts'
+import { useRoiConfig } from '../hooks/useRoiConfig.ts'
+import { shortEventId } from '../lib/eventDetailDisplay.ts'
+
+// W-03 이벤트 상세 (화면설계서 W-03 #1~#9, Figma 디자인 v0.3 "W-03_이벤트상세")
+// 왼쪽: 녹화 영상(#3~#5) · 이벤트 정보(#6) / 오른쪽: VLM 판정(#7) · 관제 판단(#8) · 출동 정보(#9, 출동 확정 후)
+// 오른쪽 열 폭은 Figma 1440 기준 420. 화면 폭에 따라 380~520 사이로 늘어나고 왼쪽 열이 나머지를 쓴다. 세로는 스크롤
+// ROI명·감시 구역은 R-01. 불러오지 못하면 roi_id를 그대로 쓴다
+// TODO(#164 3단계): 녹화 영상은 임시로 W-01 구간 재생(ClipView). 시간축·재생 컨트롤·bbox·ROI 표시로 바꾼다
 function EventDetailPage() {
-  return <h1 className="text-xl font-bold">이벤트 상세</h1>
+  const { eventId = '' } = useParams()
+  const query = useEventDetail(eventId)
+  const detail = query.data
+  const rois = useRoiConfig(detail?.camera_id ?? null)
+  const roiName = rois.data?.rois.find((r) => r.roi_id === detail?.roi_id)?.name ?? detail?.roi_id ?? '—'
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        {/* 이동 경로 (화면설계서 W-03 #1) */}
+        <nav aria-label="이동 경로" className="text-xs text-faint">
+          <Link to="/events" className="hover:text-ivory">
+            이벤트 목록
+          </Link>
+          <span aria-hidden> / </span>
+          <span title={eventId} className="tabular-nums">
+            {shortEventId(eventId)}
+          </span>
+        </nav>
+        {detail != null ? (
+          <EventDetailHeader detail={detail} roiName={roiName} />
+        ) : (
+          <h1 className="sr-only">이벤트 상세</h1>
+        )}
+      </div>
+
+      {detail == null ? (
+        <DetailPageState query={query} />
+      ) : (
+        <div className="grid grid-cols-[minmax(0,1fr)_clamp(380px,29vw,520px)] items-start gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
+            <section aria-label="녹화 영상" className="rounded-xl border border-line2 bg-panel p-3.5">
+              <ClipView query={query} />
+            </section>
+            <EventInfoCard detail={detail} roiName={roiName} />
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="rounded-xl border border-line2 bg-panel px-[18px] py-4">
+              <VlmVerdictPanel query={query} />
+            </div>
+            <ReviewDecisionCard detail={detail} />
+            {detail.dispatch != null && <DispatchInfoCard detail={detail} dispatch={detail.dispatch} />}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default EventDetailPage

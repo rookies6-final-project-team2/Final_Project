@@ -4,11 +4,11 @@ import type { EventDetail, EventDispatch, EventReview } from '../types/eventDeta
 import { dispatchStatusDisplay, type StatusDisplay } from './eventDisplay.ts'
 
 /**
- * 이동 경로의 "event_id 축약" (화면설계서 W-03 #1)
- * TODO(임시 규칙, #164): 축약 길이는 문서에 없다. 앞 8자리
+ * 이동 경로의 "event_id 축약" (화면설계서 W-03 #1). Figma 디자인 v0.3 예시 "3f1c2a9e…4b11"처럼 앞 8자리…뒤 4자리
+ * 짧은 ID는 그대로
  */
 export function shortEventId(eventId: string): string {
-  return eventId.length > 8 ? eventId.slice(0, 8) : eventId
+  return eventId.length > 14 ? `${eventId.slice(0, 8)}…${eventId.slice(-4)}` : eventId
 }
 
 /**
