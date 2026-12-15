@@ -307,7 +307,7 @@ GPU 2장(12/14 장착): RTX 5080(호스트 0번)은 VLM(vLLM), RTX 4060 Ti(호�
 
 rootless docker 에서는 `--gpus`(nvidia 런타임) 방식이 cgroup 권한 오류(`bpf_prog_query(BPF_CGROUP_DEVICE) failed: operation not permitted`)로 실패해 **CDI 방식**(`devices: nvidia.com/gpu=N`)으로 붙입니다(docker 재시작 불필요, 12/15 확인).
 
-1. GPU 번호 확인: `nvidia-smi -L` → 4060 Ti 번호(1)를 `.env`의 `ENGINE_GPU_ID`에. UUID(`GPU-26ef…`)도 됩니다. vLLM 컨테이너는 5080(0번)으로 고정(VLM 담당과 맞춤)
+1. GPU 번호 확인: `nvidia-smi -L` → 4060 Ti 번호(1)를 `.env`의 `ENGINE_GPU_ID`에. UUID(`GPU-26ef…`)도 됩니다. vLLM은 5080(0번)만 보게 띄웁니다. 직접 실행이면 `CUDA_VISIBLE_DEVICES=0 vllm serve …`, 컨테이너면 `--device nvidia.com/gpu=0`. 지정하지 않으면 4060 Ti까지 잡을 수 있습니다(12/14 E4 실험은 team2 rootless docker 의 `vllm/vllm-openai` 컨테이너로 5080 에서 돌았으나 GPU 지정 옵션은 기록에 없음. 예전 CDI 파일이 5080 만 담고 있어 그동안은 `all` 이어도 5080 만 보였지만, docker 재시작 뒤에는 4060 Ti 도 보임)
 2. CDI 장치 파일 사본 만들기(1회, GPU · 드라이버가 바뀌면 다시)
    - rootless docker 는 `/etc` · `/var/run` 을 시작 때 복사본으로 봐서, 4060 Ti 장착 뒤 갱신된 `/var/run/cdi/nvidia.yaml`을 못 봅니다(`/etc/cdi/nvidia.yaml`은 장착 전 파일이라 0번만 있음). docker 가 읽는 폴더 중 `~/.config/cdi`에 최신 파일을 둡니다(`docker info --format '{{json .CDISpecDirs}}'`로 확인)
    - 컨테이너 안에 없는 `/run/nvidia-persistenced/socket` 마운트는 빼야 합니다(없으면 `open /run/nvidia-persistenced/socket: no such file or directory`)
@@ -321,13 +321,14 @@ skip { match($0,/^ */); if (RLENGTH<ind || (RLENGTH==ind && $0 ~ /^ *- /)) skip=
 nvidia-ctk cdi list --spec-dir=$HOME/.config/cdi            # gpu=0, gpu=1, UUID 2개, all
 docker run --rm --device nvidia.com/gpu=1 ubuntu nvidia-smi -L  # GPU 0: RTX 4060 Ti (컨테이너 안에서는 0번으로 보임)
 ```
+   - 사본에는 드라이버 버전이 붙은 라이브러리 경로가 들어 있습니다. 드라이버가 바뀐 뒤 엔진 컨테이너가 시작에 실패하거나(`failed to fulfil mount request`, `no such file or directory`) CDI 장치 오류(`unresolvable CDI devices`)가 나면 위 2단계를 다시 실행합니다
 3. 엔진에서 확인
 ```bash
 $DC config | grep -A2 "devices:"   # nvidia.com/gpu=1
 $DC exec gst-engine python3 -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 와 4060 Ti
 nvidia-smi   # 엔진 프로세스(python3)가 4060 Ti 에, vLLM 이 5080 에 있는지
 ```
-   app-server 에서 cam1 status 의 `fps_infer`가 15 근처, `infer_ms_avg`가 수십 ms 이하면 GPU 추론(12/15: fps_infer 15.0, infer_ms_avg 11.1, model yolo26s-person-v4)
+   app-server 에서 cam1 status 의 `fps_infer`가 15 근처, `infer_ms_avg`가 수십 ms 이하면 GPU 추론(12/15: fps_infer 15.0, infer_ms_avg 11.1, model yolo26s-person-v4). 시연 구성(`compose.demo.yaml`, 두 카메라 동시)에서도 cam1·cam2 모두 15fps 유지(cam2 fps_infer 15.0, infer_ms_avg 14.6), 엔진 VRAM 508MiB
 ```bash
 # app-server (infra/app-server, .env 불러온 뒤)
 docker compose exec mosquitto mosquitto_sub -h mosquitto -p 8883 --cafile /mosquitto/certs/ca.crt \
