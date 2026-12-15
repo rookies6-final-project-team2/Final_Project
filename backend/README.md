@@ -44,6 +44,161 @@ source .venv/Scripts/activate   # Git Bash (macOS·Linux는 .venv/bin/activate)
 pip install -r requirements.txt
 ```
 
+## W-03 개발용 조회 mock (#145)
+
+`backend/`에서 의존성을 설치한 뒤 아래 명령으로 별도 서버를 실행한다.
+DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 일반 서버에는 mock이 등록되지 않는다.
+
+```bash
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+웹에서 연결하려면 별도 PowerShell 창에서 저장소 루트 기준으로 실행한다.
+
+```powershell
+Set-Location web
+npm ci
+$env:VITE_ENABLE_MOCK = 'false'
+$env:API_PROXY_TARGET = 'http://127.0.0.1:8001'
+npm run dev
+```
+
+이 설정은 MSW를 끄고 모든 API 요청을 조회 서버로 보낸다. 실제 DB 이벤트와 출동 처리는 지원하지 않는다.
+C-01(`GET /api/v1/cameras`)과 S-01(`GET /api/v1/stream`)은 404를 반환한다.
+카메라 필터 목록이 비고 헤더에 연결 끊김이 표시되며 SSE는 5초마다 재연결을 시도한다.
+목록·상세·ROI만 확인하려면 웹 실행 없이 아래 요청을 사용한다.
+
+```bash
+curl "http://127.0.0.1:8001/api/v1/events?type=intrusion&review_status=WAITING"
+curl http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000001
+curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois
+```
+
+### E-01 목록과 E-02 이벤트 상세
+
+목록에서 얻은 `event_id`로 `GET /api/v1/events/{event_id}`를 호출한다.
+시나리오는 고정되어 있어 조회 순서에 따라 바뀌지 않는다. 없는 ID에는 404 `EVENT_NOT_FOUND`를 반환한다.
+아래 번호는 예시 URL의 마지막 두 자리에 넣는다.
+
+| 끝 두 자리 | W-03에서 확인할 내용 |
+| --- | --- |
+| 01 | 침입, 판단 대기. 결정자와 출동 정보 없음 |
+| 02 | 침입, 출동 안 함. 결정자·판단 시각 표시 |
+| 03 · 13 | 침입, 같은 출동의 대상 7·8. 발송 완료, 인상착의 생성 중 |
+| 04 · 14 | 침입, 같은 출동의 대상 104·114. 처리 완료, 대상별 인상착의 표시 |
+| 05 | 배회, 구간 판정 요약·행동·출동 권고 |
+| 06 | 쓰러짐 확인, 출동 권고 |
+| 07 | 쓰러짐 오탐 의심. 즉시 판정은 사람, 구간 판정은 오탐으로 우선순위 LOW |
+| 08 | 이탈. 01의 대상 101이 출입구에서 사라져 발생과 동시에 종료(`instant`). 관제 판단은 대기 |
+
+이벤트 유형(`type`)과 탐지 진행 상태(`state`)는 별개다. 관제 판단은 목록의 `review_status`와
+상세의 `review.status`, 출동 단계는 `dispatch_status`와 `dispatch.status`로 확인한다.
+오탐 의심(`suspected_false_positive`)과 사람이 입력한 라벨(`operator_label`)도 독립적이다.
+
+[기존 목록 예시](../docs/interface/mock/api/events_list.json) 3건도 포함한다.
+진행 중 판정 대기, 즉시 판정 오탐 의심, 영상 보관 만료를 확인할 수 있다.
+목록의 `clip_status`는 구간 **판정** 상태이며 상세의 `clip.status`는 **녹화** 상태다.
+
+### 침입 시각과 로컬 영상 설정 (스냅샷·MP4 재생 시 필요)
+
+24초·12fps 원본을 기준으로 대상 7은 198번째 프레임에 진입해 210에서 발생, 232에서 이탈한다.
+대상 8은 각각 202, 214, 223이다(프레임 번호는 0부터 시작). 재생 요청 범위는 진입 10초 전부터
+종료 10초 후까지다. 배회·쓰러짐은 판정 카드용 예시로 영상이 없다.
+
+폴더를 지정하지 않으면 03·13은 가상 좌표를 사용한다. `clip.status`가 `ready`여도
+`snapshot`과 `clip.url`은 null이며 E-04는 502를 반환한다.
+
+재생하려면 [#145](https://github.com/rookies6-final-project-team2/Final_Project/issues/145) 작성자에게
+팀 내부 채널로 원본 두 파일을 요청한다. 저장소 밖의 같은 폴더에 저장하고 기존 mock 서버를 중지한 뒤
+`backend/`에서 실행한다. 폴더 경로는 따옴표 없이 입력한다.
+
+```powershell
+python -m pip install imageio-ffmpeg
+$env:W03_SAMPLE_DIR = (Resolve-Path -LiteralPath (Read-Host '샘플 폴더 경로')).Path
+Get-FileHash "$env:W03_SAMPLE_DIR\dataset-test.mp4", "$env:W03_SAMPLE_DIR\dataset-bbox-keyframes.json" | Format-List Path,Hash
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+서버는 영상 처리 전에 두 파일의 SHA-256을 확인한다. 파일이 없거나 아래 값과 다르면 파일명을 표시하고
+시작을 중단한다. JSON 줄바꿈만 바뀌어도 해시가 달라지므로 원본을 그대로 사용한다.
+
+- `dataset-test.mp4` · `5E993CAA1F5A5F07E26A6E03A8369E8F73092AB3679D3513FA15835E9BFAE536`
+- `dataset-bbox-keyframes.json` · `5CD64D9DA43B66EEBBB2A76FF616AD174B99DBE1EA4639EA974DEB0B7906403D`
+
+서버는 시작할 때 두 대상의 발생 프레임을 JPEG로 추출해 메모리에만 보관한다.
+`snapshot.url`은 같은 서버의 상대 경로이며 `snapshot.bbox`는 해당 프레임의 정규화 좌표다.
+원본 영상과 좌표 파일은 커밋하지 않는다.
+
+### E-04 구간 영상 재생
+
+서버 시작 시 원본을 변경하지 않고 임시 폴더에 H.264 MP4를 만든다. 정상 종료 시 임시 파일을 정리한다.
+영상·스냅샷·검출 좌표는 03과 13 두 건에만 연결한다. 나머지 11건에는 재생 구간이 없다. 녹화 중간 단절은 제외했다.
+
+| ID 끝 두 자리 | 재생 방법 | 영상 범위 |
+| --- | --- | --- |
+| 13 (B · 대상 8) | `clip.url` 직접 재생 또는 E-04 | 마지막 빈 프레임을 복제해 종료 후 10초까지 재생. 녹화 공백 없음 |
+| 03 (A · 대상 7) | E-04 | 원본 24초에서 재생 종료. 남은 구간은 E-02 `clip.gaps`에 표시 |
+
+03의 검출 공백 중에는 영상이 계속 재생된다. 연장한 빈 화면에는 추가 검출이 없다.
+박스를 그릴 때는 `segments[0].start_at + video.currentTime * 1000`으로 E-03의 시각을 찾는다.
+
+다른 PowerShell 창에서 아래 명령을 차례로 실행한다. Range 요청은 206, 전체 영상 요청은 200이다.
+`segment_start_at`은 생략하거나 E-02의 `segments[0].start_at`을 사용한다.
+
+```powershell
+$hostUrl = 'http://127.0.0.1:8001'
+$events = "$hostUrl/api/v1/events"
+$a = "$events/14500000-0000-4000-8000-000000000003"
+$b = "$events/14500000-0000-4000-8000-000000000013"
+Invoke-RestMethod "${events}?include_total=true"
+Invoke-RestMethod "$hostUrl/api/v1/cameras/cam1/rois"
+$detail = Invoke-RestMethod $a
+Invoke-RestMethod "$a/detections?step=5"
+$start = $detail.clip.segments[0].start_at
+curl.exe -s -D - -o NUL -r 0-99 "$a/clip?segment_start_at=$start"
+"$a/clip"
+"$a/clip?segment_start_at=$start"
+$hostUrl + (Invoke-RestMethod $b).clip.url
+```
+
+마지막 세 주소를 브라우저에서 열어 재생·탐색합니다. A는 17.50초 후 녹화가 끝납니다. B는 마지막 빈 프레임을 연장해 21.75초 동안 재생됩니다.
+
+```powershell
+curl.exe -i "$events/c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45/clip" # 409 CLIP_RECORDING
+curl.exe -i "$events/3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11/clip" # 404 CLIP_EXPIRED
+curl.exe -i "$events/14500000-0000-4000-8000-000000000005/clip" # 404 CLIP_UNAVAILABLE
+curl.exe -i "$a/clip?segment_start_at=0" # 404 CLIP_SEGMENT_NOT_FOUND
+# 서버 창에서 Ctrl+C로 중지하고 $env:W03_SAMPLE_DIR = $null 설정 후 서버를 재시작한다.
+# 아래 요청은 이 창에서 실행한다.
+curl.exe -i "$a/clip" # 502 UPSTREAM_ERROR
+```
+
+### E-03 구간 검출 조회
+
+```bash
+curl "http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/detections?step=3"
+```
+
+- `W03_SAMPLE_DIR`를 설정하면 근거 프레임과 같은 키프레임 JSON을 보간한다. 미설정 시에는
+  화면 개발용 가상 경로를 사용한다. 두 경우 모두 768×432, 12fps이고 신뢰도 0.9는 예시값이다.
+- `frames[]`는 E-02의 대상 한 명만 담는다. 끝번호 03과 13으로 같은 시각의 두 대상을 비교할 수 있다.
+  `ts`는 UTC epoch 밀리초, `bbox`는 정규화한 [x1, y1, x2, y2]다. 대상이 보이지 않으면
+  `bbox`와 `conf`는 null이다.
+- `gaps[]`는 검출 데이터가 없는 구간이다. `start_ts` 이상 `end_ts` 미만에서는 이전 박스를 숨긴다.
+  03은 발생 0.5초 후부터 0.5초 동안 검출만 끊긴다. 원본이 끝난 뒤에도 검출은 없으며,
+  검출 샘플이 없는 이벤트는 전체 재생 범위가 공백이다.
+- `step`은 공백을 계산한 뒤 남은 프레임에서 매 N번째 항목을 반환한다(첫 항목부터, 기본 1).
+  양의 정수가 아니면 400 `INVALID_PARAMETER`, 미등록 이벤트는 404 `EVENT_NOT_FOUND`다.
+
+### R-01 ROI 조회
+
+- `cam1`은 `roi-store`(매장 내부), `roi-entrance`(출입구), `roi-full`(화면 전체)을 반환한다.
+  W-03에서 이벤트의 `roi_id`와 일치하는 항목을 찾아 `name`과 `polygon`을 사용한다.
+  각 점은 영상 좌상단 기준으로 정규화한 `[x, y]`다. 실제 영상 표시 영역의 너비와 높이를 각각 곱해 그린다.
+- `cam2`는 최초 저장 전 상태로 `roi-full`만 반환한다. 두 카메라 모두 엔진 적용 정보는 `applied=null`이다.
+- 형식이 잘못된 ID는 400 `INVALID_PARAMETER`, 미등록 ID는 404 `CAMERA_NOT_FOUND`를 반환한다.
+  조회 전용으로 PUT은 405이며 실제 판정·저장·엔진 설정 변경은 수행하지 않는다.
+
 ## 환경변수
 
 값은 루트 `.env`에 둡니다. `.env.example`에는 이름만 있습니다.
