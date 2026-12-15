@@ -36,6 +36,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 |---|---|---|
 | `VITE_API_BASE_URL` | `/api/v1` | 백엔드 API 주소 (API 설계서 2.1 Base URL) |
 | `VITE_ENABLE_MOCK` | `true` | 개발 모드에서 MSW mock 사용 여부. `false`면 실제 백엔드로 요청 |
+| `VITE_LIVE_BBOX_DELAY_MS` | `0` | 대시보드 실시간 검출 박스(S-02)를 받은 뒤 이 시간(ms)만큼 늦춰 그림. 박스가 영상보다 앞서 보이면 늘려서 맞춤 (WebRTC 화면 지연 보정, 실측 후 조정) |
 | `API_PROXY_TARGET` | `http://127.0.0.1:8000` | 개발 서버가 `/api` 요청을 넘길 백엔드 주소. `VITE_ENABLE_MOCK=false`일 때만 사용. `vite.config.ts`에서만 읽으므로 `VITE_` 접두어를 붙이지 않음. Windows에서 `localhost`가 `::1`로 풀리면 `127.0.0.1`에만 열린 백엔드에 붙지 못하므로 `127.0.0.1`로 씀 |
 
 ## 실시간 영상(WHEP) 로컬 시험
@@ -48,6 +49,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 - 같은 카메라는 타일·썸네일·크게 보기에 함께 보여도 연결 하나를 같이 씁니다
 - 연결에 실패하면 2초부터 최대 30초까지 간격을 늘려 가며 다시 연결합니다. 카메라가 연결 끊김(offline)이면 연결하지 않습니다
 - 연결 상태는 Chrome `chrome://webrtc-internals`에서 볼 수 있습니다
+- 영상이 보이면 실시간 검출 박스(S-02 `/stream/detections`)를 겹쳐 그립니다. mock 모드는 MSW가 움직이는 박스를 보내므로, MediaMTX를 켜서 cam1 영상이 보이면 박스도 보입니다. 실제 박스는 엔진(`gst-engine`)과 백엔드를 띄우고 `VITE_ENABLE_MOCK=false`로 확인합니다
 
 ## 의존성 설치
 의존성 파일(`package.json`, `package-lock.json`)은 이 폴더 안에 둡니다.
