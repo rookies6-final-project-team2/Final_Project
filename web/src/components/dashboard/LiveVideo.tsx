@@ -18,7 +18,8 @@ interface LiveVideoProps {
 // 실시간 탭 (화면설계서 W-01 #13·#14, Figma 디자인 v0.3). 영상 위에는 LIVE 표시와 실시간 검출 박스(S-02)를 둔다
 // camera_id와 마지막 프레임 시각은 탭 줄 오른쪽에 있다 (EventVideoArea)
 // 연결 끊김(offline)이면 LIVE 대신 연결 끊김을 보이고 영상 자리 가운데에도 알린다 (타일과 같은 방식)
-// 실시간 검출 박스(S-02)는 영상 위, LIVE 표시 아래 층에 그린다. ROI 점선은 R-01 연동 이후
+// 실시간 검출 박스(S-02)는 영상 위, LIVE 표시 아래 층에 그린다
+// TODO(R-01): ROI 점선은 R-01 연동 이후
 function LiveVideo({ camera, targetTrackId }: LiveVideoProps) {
   const offline = isCameraOffline(camera?.status)
   const liveBoxes = useMemo(

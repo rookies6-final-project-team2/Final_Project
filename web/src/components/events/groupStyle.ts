@@ -3,7 +3,6 @@
 
 export type GroupTone = 'red' | 'amber' | 'neutral'
 
-/** 판단 완료(neutral)는 mute 제목, raised 배지 + mute 숫자 */
 export const GROUP_STYLE: Record<GroupTone, { marker: string; title: string; badge: string }> = {
   red: { marker: 'bg-red', title: 'text-red', badge: 'bg-red/15 text-red' },
   amber: { marker: 'bg-amber', title: 'text-amber', badge: 'bg-amber/15 text-amber' },

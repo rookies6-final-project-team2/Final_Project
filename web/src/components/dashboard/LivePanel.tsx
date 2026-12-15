@@ -5,7 +5,7 @@ interface LivePanelProps {
   label: string
   /**
    * 머리줄(높이 44px, 아래 구분선) 안에 넣을 내용. 없으면 머리줄을 그리지 않는다
-   * 선택 없음 상태는 머리줄 없이 영상만, 이벤트 선택 상태는 선택한 이벤트 정보 줄을 넣는다
+   * 선택 없음 상태는 "실시간 영상 · 전체 카메라", 이벤트 선택 상태는 선택한 이벤트 정보 줄을 넣는다
    */
   header?: ReactNode
   children: ReactNode

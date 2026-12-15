@@ -48,7 +48,7 @@ function tabMeta(tab: VideoTab, event: EventListItem, viewCamera: Camera | null,
 
 // 선택 상태 큰 영상 영역 (화면설계서 W-01 #13·#14, Figma 디자인 v0.3)
 // 위쪽·왼쪽 정렬: 탭 줄 윗변을 오른쪽 열 "VLM 판정" 제목과, 왼쪽 끝을 정보 줄·썸네일 줄과 맞춘다. 남는 세로 공간은 아래로
-// 큰 영상 우선: 썸네일 줄은 높이 140px까지로 묶고, 남은 높이에서 16:9로 가장 크게 그린다
+// 큰 영상 우선: 큰 영상을 먼저 최대 크기로 정하고, 썸네일 줄은 남는 높이(최소 140px)를 가져간다
 function EventVideoArea({ event, viewCamera, detailQuery, tab, onTabChange }: EventVideoAreaProps) {
   const meta = tabMeta(tab, event, viewCamera, detailQuery.data)
 

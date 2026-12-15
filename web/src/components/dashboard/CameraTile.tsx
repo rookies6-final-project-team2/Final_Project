@@ -23,7 +23,7 @@ const overlayClass = 'rounded-full border border-line2 bg-night/75 backdrop-blur
 // TODO(팀 확인, #85): Figma는 타일 머리줄·아랫줄에 두지만, 영상을 크게 보이려고 영상 위 오버레이로 바꿈
 function CameraTile({ camera, counts, highlightTracks }: CameraTileProps) {
   const badge = tileBadge(camera, counts)
-  // 진행 중 이벤트가 있을 때만 타일 빨간 테두리 (연결 끊김의 빨간 배지와 구분)
+  // 진행 중이면서 판단 대기인 이벤트가 있을 때만 타일 빨간 테두리 (연결 끊김의 빨간 배지와 구분)
   const hasOpenEvent = (counts.openWaiting ?? 0) > 0
   const liveBoxes = useMemo(() => ({ highlight: highlightTracks }), [highlightTracks])
 
