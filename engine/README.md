@@ -113,6 +113,10 @@ MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
 
 - 추론을 appsink 콜백 안에서 하지 않는 이유: 콜백이 스트리밍 스레드를 막으면 appsink 큐에는 늘 1개 이하라 `drop=true`가 동작하지 않고, 위쪽(지터버퍼 · TCP)에 패킷이 쌓여 지연이 계속 늘어난다.
 - 카메라마다 모델을 따로 로드한다(카메라별 추적기). 어댑터 · RuleEngine은 그 카메라의 작업 스레드만 쓴다.
+- 모델 공유 · 추론 직렬화(12/15 결정): **현재 구조 유지**. 카메라마다 `DetectionAdapter`(YOLO 모델 · ByteTrack)를 따로 두고, 카메라별 작업 스레드가 잠금 없이 같은 GPU에서 동시에 추론한다
+  - 근거: 팀 GPU 서버 RTX 4060 Ti, 시연 구성(cam1 · cam2 동시)에서 둘 다 `fps_infer` 15.0(송출 15fps 전 프레임), `infer_ms_avg` 11.1 · 14.6ms, 엔진 VRAM 508MiB(infra/gpu-server/README.md 9-4, PR #162). VRAM · 처리량 모두 여유가 있어 공유 · 직렬화로 얻을 것이 없다
+  - 모델 객체 하나를 두 스레드가 같이 쓰지 않는다(ultralytics 추론 객체는 스레드 안전하지 않음). 공유가 필요해지면 추론 구간에 잠금을 걸어 직렬화한다
+  - 다시 볼 조건: 카메라를 4대로 늘리거나, `fps_infer`가 15 아래로 떨어질 때(장시간 값은 WBS 5.3 반복 확인 12/17~18에서 확인)
 - ROI 설정: 시작 때 1번 읽음. 파일이 없거나 잘못되었거나 `camera_id`가 다르면 `config_source: "none"`으로 판정 없이 detections(`roi_ids` 빈 목록) · status만 발행하고, 잘못된 파일이면 `last_error`에 남김(규격서 3.4). `config/roi` 토픽 수신 · `update_config`는 2차
 - events: start에만 `frame_objects`(그 프레임 objects 전체). `snapshot`은 1차에서 저장하지 않아 항상 null
 - status: 5초마다 + 상태가 바뀔 때(`online` = 이번 연결에서 첫 프레임을 받음, 그 전과 재연결 대기 중은 `reconnecting`). 최근 5초 기준 `fps_in`(수신) · `fps_infer`(처리) · `delay_ms_avg`(ntp 프레임의 recv_ts − ts) · `infer_ms_avg`, `active_events` = `RuleEngine.active_count()`(설정 없으면 0). `last_error`는 RTSP 수신 문제 > 처리 오류 > ROI 설정 오류 중 하나(앞의 둘은 정상으로 돌아오면 지움)
