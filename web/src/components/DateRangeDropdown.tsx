@@ -120,7 +120,6 @@ function DateRangeDropdown({ label, from, to, onChange }: DateRangeDropdownProps
 
           <div className="mt-3 border-t border-line pt-3">
             <p className="mb-2 text-xs text-mute">직접 지정 (KST, 하루 단위)</p>
-            {/* 시작일·종료일을 세로로 놓는다 */}
             <div className="grid grid-cols-[auto_auto] items-center justify-start gap-x-3 gap-y-2">
               <label htmlFor={`${panelId}-from`} className="text-xs text-mute">
                 시작일

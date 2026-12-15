@@ -9,7 +9,7 @@ import { fetchEvents } from '../api/events.ts'
 const RESYNC_MARGIN_MS = 5_000
 /** updated_since 조회 한 페이지 크기 (E-01 최대 100) */
 const RESYNC_PAGE_SIZE = 100
-/** 너무 오래 끊겼을 때 끝없이 조회하지 않도록 둔 한도. 넘으면 목록 전체 재조회로 맞춘다 */
+/** 너무 오래 끊겼을 때 끝없이 조회하지 않도록 둔 한도. 넘으면 그 뒤 변경분의 E-02 캐시는 무효화하지 않는다 (목록·C-01은 어차피 모두 다시 불러온다) */
 const RESYNC_MAX_PAGES = 5
 
 /**

@@ -27,7 +27,7 @@ interface EventCardProps {
 // - 출동 권고: 빨간 굵은 글자만(W-02 목록과 달리 왼쪽 빨간 선 없음). 불필요·해당 없음은 표시하지 않는다
 // - 카드를 누르거나 Enter·Space로 선택, 체크박스는 체크만 바꾼다
 // 카드는 대괄호 여백(왼쪽 12px)을 묶음 여부와 관계없이 모두 두어 시작 위치를 맞춘다
-// (세로선 0~2px, 가로 틱 0~8px, 카드까지 4px)
+// (세로선 0~1px, 가로 틱 0~8px, 카드까지 4px)
 function EventCard({
   item,
   selected,
@@ -66,7 +66,7 @@ function EventCard({
           className="pointer-events-none absolute top-1/2 left-0 h-px w-2 bg-ivory/50"
         />
       )}
-      {/* 높이 72px 고정: BundleBracket의 세로선 위치(top·bottom 35px)가 이 값을 기준으로 한다 */}
+      {/* 높이 72px 고정: BundleBracket의 세로선 위치(top 36px · bottom 35px)가 이 값을 기준으로 한다 */}
       <div
         ref={cardRef}
         role="button"

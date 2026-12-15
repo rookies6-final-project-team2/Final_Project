@@ -23,7 +23,7 @@ function isConflict(error: unknown): boolean {
  * 출동 확정(D-01) / 출동 안 함(D-02). 체크한 이벤트를 한 번에 보낸다 (화면설계서 W-01 #16, 12/10)
  * 성공하거나 409이면 목록을 다시 불러온 뒤에 끝난다. 그래서 팝업을 닫을 때 처리한 이벤트가 이미 목록에서 빠져 있다
  * - ['events']: 대시보드 처리할 이벤트, W-02 목록, 판단 대기 배지·카메라 타일 개수
- * - ['event', id]: 처리한 이벤트의 E-02 상세 (W-03)
+ * - ['event', id]: 처리한 이벤트의 E-02 상세 (대시보드 선택 상태 · W-03)
  */
 export function useReviewDecision(kind: ReviewKind) {
   const queryClient = useQueryClient()

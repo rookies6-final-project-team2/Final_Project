@@ -20,7 +20,7 @@ interface NewEventToastsProps {
 
 // 신규 이벤트 토스트 (화면설계서 3.2). 헤더 아래 오른쪽, 새 것이 위
 // 출동 권고·그룹은 이벤트가 생기는 시점에 없으므로 표시하지 않는다
-// 모양은 Figma 디자인 v0.3 W-02 "toast": 330×58, raised 배경, 빨간 테두리(왼쪽만 3px), 모서리 12
+// 모양은 Figma 디자인 v0.3 W-02 "toast": 330×58, raised 배경, 빨간 테두리 1px(왼쪽은 3px), 모서리 12
 // 왼쪽에 "신규 이벤트"(빨강 13 굵게)와 "카메라명 · 유형 · MM-DD HH:mm:ss"(11.5 mute), 오른쪽 같은 줄에 [보기](28px)·✕
 // TODO(팀 확인, #85): Figma 테두리 색은 #ff5d5d 45%로 테마 토큰에 없다. 가장 가까운 red 토큰 45%로 쓴다
 function NewEventToasts({ toasts, cameraName, onView, onClose }: NewEventToastsProps) {

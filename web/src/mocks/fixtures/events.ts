@@ -430,7 +430,7 @@ const extraEvents: EventListItem[] = [
 // 화면 확인용 추가 데이터 (원본 mock 아님): 필터·무한 스크롤·묶음 확인
 // - 묶음: 같은 카메라에서 30초 이내 연속 발생 (확인 필요 cam1 3건·cam2 2건, 오탐 의심 cam2 2건)
 // - 기간 필터: 11-22·11-21 이벤트
-// - 무한 스크롤: 판단 완료 24건 (size=20이면 두 페이지)
+// - 무한 스크롤: 판단 완료 26건(기간 빠른 선택용 2건 포함, size=20이면 두 페이지)
 // 필드 규칙은 위 추가 데이터와 같다. builder는 camera_name·state·빈 필드만 채운다
 
 const CAMERA_NAMES: Record<string, string> = {
@@ -988,7 +988,7 @@ const pagingEvents: EventListItem[] = [
 
 // 화면 확인용 추가 데이터 (원본 mock 아님): 오탐 의심 그룹(대기·LOW)을 20건 넘게 두어 상자 안 스크롤과 다음 페이지 확인
 // LOW 근거는 두 가지다 (이벤트 처리 규칙): 즉시 판정 NOT_PERSON,
-// 또는 배회·쓰러짐 구간 판정이 오탐(clip DONE, 출동 권고 false)
+// 또는 구간 판정 결과가 오탐(is_false_positive=true). E-01에는 이 필드가 없어 mock은 priority LOW 행을 오탐으로 본다
 // 기존 오탐 의심 행(묶음 C: cam2 22:41:13·22:41:30 등)과 30초 이내로 붙지 않게 시각을 띄움
 type SuspectedSeed = Omit<Parameters<typeof buildEvent>[0], 'priority' | 'review_status'>
 const suspected = (seed: SuspectedSeed) =>
