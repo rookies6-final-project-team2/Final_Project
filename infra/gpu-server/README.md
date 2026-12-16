@@ -299,7 +299,7 @@ cam3 · cam4는 선택입니다. 아래 값이 비어 있으면 지금처럼 cam
 
 1. app-server에서 `engine-cam3` · `engine-cam4` MQTT 계정을 만듭니다(app-server `.env`의 `MQTT_ENGINE_CAM3_PASSWORD` · `MQTT_ENGINE_CAM4_PASSWORD` 입력 후 `bash scripts/setup-mosquitto.sh && docker compose restart mosquitto`, 재시작해야 새 계정이 반영됨. [app-server README](../app-server/README.md))
 2. 이 서버 `.env`에 `CAM3_RTSP_SOURCE` · `CAM4_RTSP_SOURCE`, `RTSP_URL_CAM3=rtsp://mediamtx:8554/cam3` · `RTSP_URL_CAM4=rtsp://mediamtx:8554/cam4`, `ENGINE_MQTT_PASSWORD_CAM3` · `_CAM4`를 넣습니다(9-2 표)
-3. `$DC up -d mediamtx gst-engine`
+3. `$DC pull gst-engine` 후 `$DC up -d --force-recreate mediamtx gst-engine`(9-3과 같음). 이전 엔진 이미지로 뜨면 `RTSP_URL_CAM3`이 무시되고 `수신 카메라: cam1, cam2`로만 뜹니다
 4. 확인: `$DC logs gst-engine | grep "수신 카메라"`가 `수신 카메라: cam1, cam2, cam3, cam4`이고, app-server에서 카메라별 status의 `fps_infer`가 15 근처인지 봅니다. 15 아래로 떨어지면 [엔진 README](../../engine/README.md)의 "모델 공유 · 추론 직렬화" 결정을 다시 볼 조건에 해당합니다
 
 | 증상 | 원인 / 해결 |
