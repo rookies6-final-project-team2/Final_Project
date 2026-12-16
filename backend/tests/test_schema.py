@@ -188,20 +188,20 @@ def test_camera_id_format_is_checked(camera_id):
 
 
 def test_seed_cameras_is_idempotent():
-    """시드는 두 번 돌려도 cam1·cam2 두 행이고, 기존 설정을 덮어쓰지 않는다."""
+    """시드는 두 번 돌려도 cam1~cam4 네 행이고, 기존 설정을 덮어쓰지 않는다."""
     from sqlalchemy import select, update
 
     from app.db.seed import seed_cameras
 
     async def fn(s: AsyncSession):
         conn = await s.connection()
-        assert sorted(await seed_cameras(conn)) == ["cam1", "cam2"]
+        assert sorted(await seed_cameras(conn)) == ["cam1", "cam2", "cam3", "cam4"]
         await conn.execute(
             update(Camera).where(Camera.camera_id == "cam1").values(name="바뀐 이름")
         )
         assert await seed_cameras(conn) == []
         rows = {c.camera_id: c for c in (await s.scalars(select(Camera))).all()}
-        assert set(rows) == {"cam1", "cam2"}
+        assert set(rows) == {"cam1", "cam2", "cam3", "cam4"}
         assert rows["cam1"].name == "바뀐 이름"
         assert rows["cam1"].site == "본관 앞 광장"
         assert rows["cam2"].stream_path == "cam2"

@@ -13,7 +13,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | 경로 | 내용 |
 |---|---|
 | `app/db/models.py` | 테이블 5개 (cameras, detection_frames, operators, dispatches, events) |
-| `app/db/seed.py` | 카메라 시드 (cam1·cam2, 멱등) |
+| `app/db/seed.py` | 카메라 시드 (cam1~cam4, 멱등) |
 | `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
@@ -234,7 +234,7 @@ set -a; source ../.env; set +a      # DATABASE_URL 불러오기
 alembic upgrade head                # 최신 스키마 적용
 alembic downgrade base              # 전부 되돌리기 (로컬 확인용)
 alembic check                       # 모델과 마이그레이션 차이가 없는지 확인
-python -m app.db.seed               # cam1·cam2 등록 (여러 번 돌려도 같음)
+python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
 ```
 
 시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
@@ -245,6 +245,14 @@ python -m app.db.seed               # cam1·cam2 등록 (여러 번 돌려도 �
 docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE cameras SET name = '\''가상 카메라 2'\'', site = '\''야간 거리(IR)'\'', is_ir = true WHERE camera_id = '\''cam2'\'';"'
 ```
 실습실 카메라로 되돌릴 때는 `name = '실습실 테스트 카메라', site = '실습실', is_ir = false`로 같은 SQL을 실행합니다.
+
+**cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값).
+```sql
+INSERT INTO cameras (camera_id, name, site, is_ir, stream_path, roi_config)
+VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb),
+       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb)
+ON CONFLICT (camera_id) DO NOTHING;
+```
 
 모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
 
@@ -285,7 +293,7 @@ docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 docker compose --profile local build backend                              # 이미지 빌드
 docker compose --profile local up -d postgres mosquitto                   # DB·브로커 먼저
 docker compose --profile local run --rm backend alembic upgrade head      # 마이그레이션 (기동 때 자동으로 하지 않음)
-docker compose --profile local run --rm backend python -m app.db.seed     # cam1·cam2 등록
+docker compose --profile local run --rm backend python -m app.db.seed     # cam1~cam4 등록
 docker compose --profile local up -d backend                              # 마이그레이션 뒤 기동
 docker compose ps backend                                                 # STATUS (healthy)
 curl http://127.0.0.1:8000/api/v1/health                                  # {"status":"ok"}
