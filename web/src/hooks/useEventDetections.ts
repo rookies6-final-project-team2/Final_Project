@@ -20,6 +20,6 @@ export function useEventDetections(eventId: string | null, enabled: boolean) {
     enabled: eventId != null && enabled,
     select: sortFrames,
     retry: (failureCount, error) =>
-      !(error instanceof ApiError && error.status === 404) && failureCount < 2,
+      !(error instanceof ApiError && error.status < 500) && failureCount < 2,
   })
 }

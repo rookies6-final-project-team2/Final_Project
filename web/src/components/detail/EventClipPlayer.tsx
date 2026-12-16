@@ -63,6 +63,9 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
   const segmentsKey = segments.map((s) => s.src).join('|')
   const clip = detail.clip
   const range = clip != null ? { start_at: clip.start_at, end_at: clip.end_at } : null
+  // 시간축 빨간 구간(이벤트 구간): 진입 ~ 종료. 진행 중(ended_at=null)이면 재생 범위 끝까지 칠한다
+  // TODO(임시 규칙, #164): 화면설계서 W-03 #4에 진행 중 이벤트 구간 규칙이 없다
+  const eventRange = range != null ? { start_at: detail.entered_at, end_at: detail.ended_at ?? range.end_at } : null
   const detections = useEventDetections(detail.event_id, playback.kind === 'play')
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -152,16 +155,16 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
     }
   }, [activeFailure, segmentSrc, refetch])
 
-  if (playback.kind === 'message' || range == null || segment == null) {
+  if (playback.kind === 'message' || range == null || eventRange == null || segment == null) {
     return (
       <div style={columnStyle} className="mx-auto flex flex-col gap-3">
         <VideoFrame message={playback.kind === 'message' ? playback.text : CLIP_MESSAGES.none} />
-        {range != null && (
+        {range != null && eventRange != null && (
           <ClipTimeline
             range={range}
             markers={timelineMarkers(detail, range)}
             gaps={clip?.gaps ?? []}
-            eventRange={{ start_at: detail.entered_at, end_at: detail.ended_at ?? detail.started_at }}
+            eventRange={eventRange}
             currentTs={null}
           />
         )}
@@ -307,7 +310,7 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
         range={range}
         markers={timelineMarkers(detail, range)}
         gaps={clip?.gaps ?? []}
-        eventRange={{ start_at: detail.entered_at, end_at: detail.ended_at ?? detail.started_at }}
+        eventRange={eventRange}
         currentTs={currentTs ?? range.start_at}
         onSeek={activeFailure == null ? seek : undefined}
       />
