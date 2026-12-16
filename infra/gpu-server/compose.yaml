@@ -1,4 +1,4 @@
-# 팀 GPU 서버 전용: cam1(가상 카메라) · cam2(실습실 카메라) 수신 · 녹화 + 엔진(gst-engine)
+# 팀 GPU 서버 전용: cam1(가상 카메라) · cam2(실습실 카메라) · cam3 · cam4(교육장 카메라, 선택) 수신 · 녹화 + 엔진(gst-engine)
 # 저장소 루트 compose.yaml(로컬 PC용)과 따로 쓴다. 이 폴더에서 docker compose up -d
 # 포트는 127.0.0.1 에만 연다 (실습실 LAN 에 열지 않음). WireGuard(wg0, 10.8.0.2)가 생기면 compose.wg.yaml 을 함께 씀 (README 5단계)
 name: team2-cctv
@@ -18,6 +18,9 @@ services:
       # 기본은 이미지 안 강사 영상. 시연(12/18~19) 영상은 compose.demo.yaml 을 덧붙임 (README 9-3)
     environment:
       MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:?.env 에 CAM2_RTSP_SOURCE 를 넣으세요}
+      # cam3 · cam4 는 선택. .env 에 값이 없으면 대기(publisher)로 기동
+      MTX_PATHS_CAM3_SOURCE: ${CAM3_RTSP_SOURCE:-publisher}
+      MTX_PATHS_CAM4_SOURCE: ${CAM4_RTSP_SOURCE:-publisher}
       MTX_AUTHINTERNALUSERS_1_PASS: ${MTX_API_PASS:?.env 에 MTX_API_PASS 를 넣으세요}
       MTX_PATHDEFAULTS_RECORDDELETEAFTER: ${RECORD_DELETE_AFTER:-1d}
     logging:                    # 공유 서버 디스크 보호: 로그는 10MB x 3개까지만
@@ -41,6 +44,9 @@ services:
     environment:
       RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
       RTSP_URL_CAM2: ${RTSP_URL_CAM2-rtsp://mediamtx:8554/cam2}   # 빈 값으로 두면 cam1 만 수신
+      # cam3 · cam4 는 .env 에 값을 넣을 때만 수신 (예: rtsp://mediamtx:8554/cam3). 기본값이 비어 있어야 카메라 준비 전에 엔진이 멈추지 않음
+      RTSP_URL_CAM3: ${RTSP_URL_CAM3-}
+      RTSP_URL_CAM4: ${RTSP_URL_CAM4-}
       STALL_SEC: ${STALL_SEC:-10}
       RTSP_LATENCY_MS: ${RTSP_LATENCY_MS:-200}
       PRINT_EVERY: ${PRINT_EVERY:-30}
@@ -52,12 +58,18 @@ services:
       MQTT_PASSWORD_CAM1: ${ENGINE_MQTT_PASSWORD_CAM1:-}   # app-server .env 와 같은 값
       MQTT_USERNAME_CAM2: engine-cam2
       MQTT_PASSWORD_CAM2: ${ENGINE_MQTT_PASSWORD_CAM2:-}
+      MQTT_USERNAME_CAM3: engine-cam3
+      MQTT_PASSWORD_CAM3: ${ENGINE_MQTT_PASSWORD_CAM3:-}
+      MQTT_USERNAME_CAM4: engine-cam4
+      MQTT_PASSWORD_CAM4: ${ENGINE_MQTT_PASSWORD_CAM4:-}
       ENGINE_VERSION: ${ENGINE_VERSION:-develop}
       MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v4.pt}   # 컨테이너 안 가중치 경로 (루트 compose 와 같음)
       # ROI 설정(컨테이너 안 경로). 기본 roi_cam1.json = 침입 22:00~07:00 만 판정
       #   낮 배포 테스트: .env 에 ROI_CONFIG_PATH=/config/roi/roi_cam1_demo.json. 시연은 compose.demo.yaml 이 덮어씀
       ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1.json}
       ROI_CONFIG_PATH_CAM2: ${ROI_CONFIG_PATH_CAM2:-}   # 비우면 cam2 는 판정 없이 detections · status 만 발행
+      ROI_CONFIG_PATH_CAM3: ${ROI_CONFIG_PATH_CAM3:-}   # cam3 · cam4 도 같음 (ROI 파일은 화면 확보 뒤 추가)
+      ROI_CONFIG_PATH_CAM4: ${ROI_CONFIG_PATH_CAM4:-}
     # 엔진 값(.env)이 비어 있어도 compose 는 오류를 내지 않음 → mediamtx 만 먼저 띄울 수 있음 (docker compose up -d mediamtx)
     volumes:
       # 가중치는 이미지에 없음. 파일이 없으면 엔진이 오류 로그 후 종료(재시작 반복)

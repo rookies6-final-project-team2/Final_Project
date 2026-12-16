@@ -1,7 +1,7 @@
 """
 GStreamer RTSP 수신 + 프레임별 타임스탬프 추출 (AI 엔진 1차 뼈대)
 
-한 Python 프로세스에서 카메라 여러 대(현재 최대 2대)를 동시에 수신한다.
+한 Python 프로세스에서 카메라 여러 대(최대 MAX_CAMERAS 대)를 동시에 수신한다.
 카메라마다 파이프라인·프레임 카운터·재연결 상태를 따로 두고, GLib 메인 루프 하나에서 관리한다.
 한 카메라가 끊기거나 멈춰도 그 카메라만 정리하고 타이머로 다시 접속하므로 다른 카메라 수신은 이어진다.
 
@@ -17,7 +17,9 @@ GStreamer RTSP 수신 + 프레임별 타임스탬프 추출 (AI 엔진 1차 뼈�
 
 환경변수
   RTSP_URL        cam1 주소, 기본 rtsp://mediamtx:8554/cam1
-  RTSP_URL_CAM2   cam2 주소 (선택). 비어 있으면 cam1 만 수신
+  RTSP_URL_CAM2 ~ RTSP_URL_CAM8
+                  cam2~cam8 주소 (선택). 값이 있는 카메라만 수신, 모두 비어 있으면 cam1 만.
+                  중간 번호가 비어도 건너뛰고 계속 읽는다(예: CAM2 없이 CAM3 만 → cam1 · cam3)
   RTSP_LATENCY_MS 지터버퍼 지연(ms), 기본 200
   PRINT_EVERY     카메라별 N 프레임마다 로그 1줄, 기본 30
   STALL_SEC       이 시간(초) 동안 프레임이 없으면 해당 카메라만 재연결, 기본 10
@@ -47,6 +49,10 @@ PRINT_EVERY = max(1, int(os.getenv("PRINT_EVERY", "30")))
 RECONNECT_SEC = 3
 # 수신 정체 판정(초). 10초: 15fps 기준 150프레임 공백. 연결 직후 첫 프레임까지(키프레임 대기 포함)도 이 안에 들어옴
 STALL_SEC = max(3, int(os.getenv("STALL_SEC", "10")))
+
+# 한 엔진 프로세스가 읽는 카메라 수 상한(cam1~cam8). 교육장 cam3 · cam4 를 더해도 여유가 있게 둔 값.
+# 실제 수신 대수는 RTSP_URL_CAM{N} 에 값이 있는 만큼이다
+MAX_CAMERAS = 8
 
 NTP_UNIX_OFFSET_S = 2208988800  # 1900-01-01 ~ 1970-01-01 초 차이
 NTP_CAPS = None  # Gst.init 이후 생성
@@ -299,11 +305,16 @@ class CameraReceiver:
 
 
 def camera_sources():
-    """환경변수에서 (카메라 ID, 주소) 목록. RTSP_URL_CAM2 가 비어 있으면 cam1 만."""
+    """환경변수에서 (카메라 ID, 주소) 목록.
+
+    cam1 은 RTSP_URL(기본 rtsp://mediamtx:8554/cam1). RTSP_URL_CAM2~CAM8 중 값이 있는 카메라만 번호 순으로 더한다.
+    중간 번호가 비어도 건너뛰고 계속 읽는다. 공백만 있는 값은 없는 것으로 본다.
+    """
     cams = [("cam1", os.getenv("RTSP_URL", "rtsp://mediamtx:8554/cam1"))]
-    cam2 = os.getenv("RTSP_URL_CAM2", "").strip()
-    if cam2:
-        cams.append(("cam2", cam2))
+    for n in range(2, MAX_CAMERAS + 1):
+        url = os.getenv(f"RTSP_URL_CAM{n}", "").strip()
+        if url:
+            cams.append((f"cam{n}", url))
     return cams
 
 

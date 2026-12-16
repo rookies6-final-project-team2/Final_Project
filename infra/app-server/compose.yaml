@@ -82,6 +82,8 @@ services:
       # 팀 GPU 서버 수집 MediaMTX 주소 (터널 안). 경로 이름은 camera_id 와 같음 (3.2 #10)
       MTX_PATHS_CAM1_SOURCE: ${CAM1_SOURCE:-rtsp://10.8.0.2:8554/cam1}
       MTX_PATHS_CAM2_SOURCE: ${CAM2_SOURCE:-rtsp://10.8.0.2:8554/cam2}
+      MTX_PATHS_CAM3_SOURCE: ${CAM3_SOURCE:-rtsp://10.8.0.2:8554/cam3}
+      MTX_PATHS_CAM4_SOURCE: ${CAM4_SOURCE:-rtsp://10.8.0.2:8554/cam4}
       # 브라우저에 알려 줄 공인 주소 (Elastic IP). 비면 WebRTC 미디어가 연결되지 않음
       MTX_WEBRTCADDITIONALHOSTS: ${PUBLIC_IP:?.env 에 PUBLIC_IP(Elastic IP)를 넣으세요}
     logging: *logging

@@ -1,4 +1,4 @@
-"""카메라 시드 (멱등). cam1·cam2를 화면 전체 ROI(roi-full) + 쓰러짐 규칙과 함께 등록한다.
+"""카메라 시드 (멱등). cam1~cam4를 화면 전체 ROI(roi-full) + 쓰러짐 규칙과 함께 등록한다.
 
     cd backend && python -m app.db.seed
 
@@ -25,6 +25,9 @@ CAMERAS = [
     # 12/14: 중간 발표 시연에서 cam2는 야간 IR 쓰러짐 데이터셋 영상을 반복 송출한다(compose.demo.yaml).
     # 실습실 테스트 카메라로 되돌릴 때는 name "실습실 테스트 카메라", site "실습실", is_ir False
     {"camera_id": "cam2", "name": "가상 카메라 2", "site": "야간 거리(IR)", "is_ir": True},
+    # 12/16: 교육장 IP 카메라. ROI 파일은 서버에서 화면을 받은 뒤 따로 추가한다
+    {"camera_id": "cam3", "name": "교육장 출입구", "site": "교육장", "is_ir": False},
+    {"camera_id": "cam4", "name": "교육장 실내", "site": "교육장", "is_ir": False},
 ]
 
 ROI_FULL = {

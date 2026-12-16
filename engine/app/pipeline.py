@@ -46,7 +46,7 @@ def log(cam_id, msg):
 def roi_config_path(camera_id, env=None):
     """카메라의 ROI 설정 파일 경로. cam1 은 ROI_CONFIG_PATH(규격서 3.4), 그 밖은 ROI_CONFIG_PATH_{CAMERA_ID}.
 
-    RTSP_URL / RTSP_URL_CAM2 와 같은 규칙. 비어 있으면 None(설정 없음).
+    RTSP_URL / RTSP_URL_CAM{N} 과 같은 규칙. 비어 있으면 None(설정 없음).
     """
     env = os.environ if env is None else env
     name = "ROI_CONFIG_PATH" if camera_id == "cam1" else f"ROI_CONFIG_PATH_{camera_id.upper().replace('-', '_')}"
