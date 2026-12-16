@@ -8,7 +8,7 @@ import EventInfoCard from '../components/detail/EventInfoCard.tsx'
 import ReviewDecisionCard from '../components/detail/ReviewDecisionCard.tsx'
 import { useEventDetail } from '../hooks/useEventDetail.ts'
 import { useRoiConfig } from '../hooks/useRoiConfig.ts'
-import { shortEventId } from '../lib/eventDetailDisplay.ts'
+import { shortId } from '../lib/eventDetailDisplay.ts'
 
 // W-03 이벤트 상세 (화면설계서 W-03 #1~#9, Figma 디자인 v0.3 "W-03_이벤트상세")
 // 왼쪽: 녹화 영상(#3~#5) · 이벤트 정보(#6) / 오른쪽: VLM 판정(#7) · 관제 판단(#8) · 출동 정보(#9, 출동 확정 후)
@@ -33,7 +33,7 @@ function EventDetailPage() {
           </Link>
           <span aria-hidden> / </span>
           <span title={eventId} className="tabular-nums">
-            {shortEventId(eventId)}
+            {shortId(eventId)}
           </span>
         </nav>
         {detail != null ? (

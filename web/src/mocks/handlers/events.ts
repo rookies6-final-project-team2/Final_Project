@@ -29,6 +29,9 @@ function errorResponse(status: number, code: string, message: string) {
   return HttpResponse.json<ApiErrorBody>({ error: { code, message } }, { status })
 }
 
+/** E-02는 event_id가 UUID 형식이 아니면 400 (API 설계서 7.2, 백엔드 PR #170) */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 const eventNotFound = () => errorResponse(404, 'EVENT_NOT_FOUND', '해당 이벤트가 없습니다.')
 
 /** 목록 mock에서 E-02 상세를 만든다. 없으면 null */
@@ -178,10 +181,12 @@ export const eventHandlers = [
 
   // E-02 GET /events/{event_id}. 목록 mock과 같은 원본에서 만든다 (fixtures/eventDetails.ts)
   // 화면 확인용: DETAIL_SERVER_ERROR_EVENT_ID는 500 (W-03 오류 화면 확인)
+  // UUID 형식이 아닌 event_id는 400 INVALID_PARAMETER
   http.get<{ eventId: string }, never, EventDetail | ApiErrorBody>(`${BASE}/events/:eventId`, ({ params }) => {
     if (params.eventId === DETAIL_SERVER_ERROR_EVENT_ID) {
       return errorResponse(500, 'INTERNAL_ERROR', '화면 확인용 mock 오류입니다.')
     }
+    if (!UUID_PATTERN.test(params.eventId)) return invalidParameter('event_id는 UUID 형식이어야 합니다.')
     const detail = findDetail(params.eventId)
     if (detail == null) return eventNotFound()
     return HttpResponse.json<EventDetail>(detail)

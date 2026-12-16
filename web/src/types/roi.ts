@@ -5,9 +5,11 @@
 /** [x, y], 영상 크기 대비 0~1 */
 export type RoiPoint = [number, number]
 
-/** 카메라 공통 설정. 저장 전에는 common 자체가 null */
+/**
+ * 카메라 공통 설정. 저장 전에는 common 자체가 null
+ * min_conf는 관제 웹에서 보이지 않고 수정할 수 없어 R-01·R-02에 없다(백엔드 서버 설정값, API 설계서 6장 12/11)
+ */
 export interface RoiCommon {
-  min_conf: number | null
   track_lost_ms: number | null
   cooldown_ms: number | null
 }

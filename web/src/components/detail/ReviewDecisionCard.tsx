@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReviewKind } from '../../hooks/useReviewDecision.ts'
 import type { ReviewTarget } from '../../lib/reviewTargets.ts'
 import { dispatchStatusDisplay } from '../../lib/eventDisplay.ts'
-import { reviewCardState } from '../../lib/eventDetailDisplay.ts'
+import { reviewCardState, shortId } from '../../lib/eventDetailDisplay.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
 import ReviewConfirmDialog from '../review/ReviewConfirmDialog.tsx'
@@ -39,12 +39,18 @@ function ReviewDecisionCard({ detail }: ReviewDecisionCardProps) {
       ? null
       : {
           label: '출동',
-          value:
-            state.kind === 'completed'
-              ? `${dispatch.dispatch_id} · ${formatKstTime(dispatch.completed_at)} 처리 완료`
-              : [dispatch.dispatch_id, dispatch.assignee, dispatchStatusDisplay(dispatch.status).label]
-                  .filter((v) => v != null)
-                  .join(' · '),
+          // 출동 ID는 축약하고 전체 ID는 title로 (dispatch_id는 UUID v4, API 설계서 2.1)
+          value: (
+            <>
+              <span title={dispatch.dispatch_id}>{shortId(dispatch.dispatch_id)}</span>
+              {' · '}
+              {state.kind === 'completed'
+                ? `${formatKstTime(dispatch.completed_at)} 처리 완료`
+                : [dispatch.assignee, dispatchStatusDisplay(dispatch.status).label]
+                    .filter((v) => v != null)
+                    .join(' · ')}
+            </>
+          ),
         }
 
   return (

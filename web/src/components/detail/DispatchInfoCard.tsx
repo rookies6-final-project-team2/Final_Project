@@ -3,7 +3,7 @@ import { Fragment } from 'react'
 import { Link } from 'react-router'
 import { eventDetailQuery } from '../../hooks/useEventDetail.ts'
 import { dispatchStatusDisplay } from '../../lib/eventDisplay.ts'
-import { appearanceText, dispatchSteps, shortEventId, type DispatchStep } from '../../lib/eventDetailDisplay.ts'
+import { appearanceText, assigneeLabel, dispatchSteps, shortId, type DispatchStep } from '../../lib/eventDetailDisplay.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { EventDetail, EventDispatch } from '../../types/eventDetail.ts'
 import StatusChip from '../StatusChip.tsx'
@@ -21,14 +21,15 @@ function DispatchInfoCard({ detail, dispatch }: DispatchInfoCardProps) {
   const status = dispatchStatusDisplay(dispatch.status)
   const steps = dispatchSteps(detail.review, dispatch)
   const appearance = appearanceText(detail.appearance, dispatch.appearance_status)
+  const assignee = assigneeLabel(dispatch)
 
   return (
     <DetailCard titleId="dispatch-info-title" title="출동 정보" badge={<StatusChip label={status.label} tone={status.tone} />}>
       <DispatchStepper steps={steps} />
       <InfoRows
         rows={[
-          { label: '출동 ID', value: dispatch.dispatch_id },
-          { label: '출동 요원', value: dispatch.assignee ?? '배치 대기', muted: dispatch.assignee == null },
+          { label: '출동 ID', value: <span title={dispatch.dispatch_id}>{shortId(dispatch.dispatch_id)}</span> },
+          { label: '출동 요원', value: assignee.text, muted: assignee.muted },
           { label: '발송', value: formatKstTime(dispatch.sent_at), muted: dispatch.sent_at == null },
           {
             label: '처리 완료',
@@ -87,7 +88,7 @@ function BundledEvents({ currentId, eventIds }: { currentId: string; eventIds: s
   return (
     <span>
       {items.map((item, i) => {
-        const text = item.startedAt != null ? formatKstTime(item.startedAt) : shortEventId(item.id)
+        const text = item.startedAt != null ? formatKstTime(item.startedAt) : shortId(item.id)
         return (
           <Fragment key={item.id}>
             {i > 0 && ' · '}

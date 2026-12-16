@@ -3,9 +3,10 @@ import type { Roi, RoiConfig } from '../../types/roi.ts'
 // R-01 mock (API 설계서 6장)
 // cam1의 roi-store·roi-entrance·roi-full 좌표와 규칙은 backend/app/mock.py(W-03 개발용 조회 서버)와 같게 둔다
 // 화면 확인용 추가 데이터 (원본 mock 아님): cam2의 roi-display. 이벤트 mock(fixtures/events.ts)이 이 ROI를 쓴다
-// common은 화면설계서 W-04 "저장 전 초기값"의 판정 정의서 기본값(최소 신뢰도 0.10, 추적 유지 1.5초, 재알림 대기 10초)
+// common은 화면설계서 W-04 "저장 전 초기값"의 판정 정의서 기본값(추적 유지 1.5초, 재알림 대기 10초)
+// min_conf는 R-01에 넣지 않는다(백엔드 서버 설정값, API 설계서 6장 12/11)
 
-const COMMON = { min_conf: 0.1, track_lost_ms: 1500, cooldown_ms: 10000 }
+const COMMON = { track_lost_ms: 1500, cooldown_ms: 10000 }
 
 const INTRUSION = { type: 'intrusion', min_ms: 1000, clear_ms: 2000, schedule: null }
 const LOITERING = { type: 'loitering', dwell_ms: 30000, clear_ms: 3000, schedule: null }

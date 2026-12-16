@@ -13,6 +13,11 @@ export function isUnsupportedApi(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404 && error.code === 'NOT_FOUND'
 }
 
+/** 400 INVALID_PARAMETER인지 (E-02는 event_id가 UUID 형식이 아니면 400, API 설계서 7.2) */
+export function isInvalidParameter(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 400 && error.code === 'INVALID_PARAMETER'
+}
+
 /** 404면 안내 문구, 404가 아니면 null (다시 시도할 수 있는 오류) */
 export function notFoundMessage(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.status !== 404) return null

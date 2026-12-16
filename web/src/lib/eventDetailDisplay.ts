@@ -4,11 +4,24 @@ import type { EventDetail, EventDispatch, EventReview } from '../types/eventDeta
 import { dispatchStatusDisplay, type StatusDisplay } from './eventDisplay.ts'
 
 /**
- * 이동 경로의 "event_id 축약" (화면설계서 W-03 #1). Figma 디자인 v0.3 예시 "3f1c2a9e…4b11"처럼 앞 8자리…뒤 4자리
- * 짧은 ID는 그대로
+ * UUID 축약. Figma 디자인 v0.3 예시 "3f1c2a9e…4b11"처럼 앞 8자리…뒤 4자리, 짧은 ID는 그대로
+ * - 이동 경로의 "event_id 축약" (화면설계서 W-03 #1)
+ * - 출동 ID (dispatch_id는 UUID v4, API 설계서 2.1). 화면은 전체 ID를 title로 함께 둔다
  */
-export function shortEventId(eventId: string): string {
-  return eventId.length > 14 ? `${eventId.slice(0, 8)}…${eventId.slice(-4)}` : eventId
+export function shortId(id: string): string {
+  return id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
+}
+
+/**
+ * 출동 요원 칸 (화면설계서 W-03 #9)
+ * - assignee가 있으면 그 값
+ * - 없고 dispatch.status=PENDING이면 "배치 대기" (API 설계서 8장: 대기자가 없으면 PENDING과 assignee=null)
+ * - 그 밖에 없으면 "—"
+ *   TODO(백엔드 E-02 1차 assignee 미구현, #164): E-02 1차(PR #170)는 assignee가 항상 null이라 SENT·COMPLETED에서도 비어 있다
+ */
+export function assigneeLabel(dispatch: Pick<EventDispatch, 'assignee' | 'status'>): { text: string; muted: boolean } {
+  if (dispatch.assignee != null) return { text: dispatch.assignee, muted: false }
+  return { text: dispatch.status === 'PENDING' ? '배치 대기' : '—', muted: true }
 }
 
 /**
