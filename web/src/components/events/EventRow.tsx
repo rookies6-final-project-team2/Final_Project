@@ -6,6 +6,7 @@ import {
   reviewCellDisplay,
   summaryText,
   typeLabel,
+  typeTextClass,
   vlmPhase,
 } from '../../lib/eventDisplay.ts'
 import { formatKst } from '../../lib/time.ts'
@@ -101,7 +102,7 @@ function EventRow({ item, markLowPriority = false, bundle }: EventRowProps) {
         </span>
       </span>
 
-      <span className="truncate text-center font-semibold text-ivory">
+      <span className={`truncate text-center ${typeTextClass(item)}`}>
         {typeLabel(item.type)}
       </span>
 

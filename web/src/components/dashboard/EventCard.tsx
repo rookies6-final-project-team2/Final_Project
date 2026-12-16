@@ -3,6 +3,7 @@ import {
   dispatchRecommendation,
   stateDisplay,
   typeLabel,
+  typeTextClass,
   vlmStatusDisplay,
 } from '../../lib/eventDisplay.ts'
 import { formatKst } from '../../lib/time.ts'
@@ -24,7 +25,8 @@ interface EventCardProps {
 
 // 처리할 이벤트 카드 (화면설계서 W-01 #8, 디자인은 W-02 원칙)
 // - 오탐 의심 그룹 카드도 흐리게 하지 않는다 (그룹은 제목 색으로만 구분)
-// - 출동 권고: 빨간 굵은 글자만(W-02 목록과 달리 왼쪽 빨간 선 없음). 불필요·해당 없음은 표시하지 않는다
+// - 출동 권고: 카드 테두리를 빨강으로(화면설계서 W-01 #8). 불필요·해당 없음은 표시하지 않는다
+//   선택한 카드는 선택 테두리(ivory)가 우선한다. 출동 권고는 선택 영역의 VLM 판정 칸에 글자로 보인다
 // - 카드를 누르거나 Enter·Space로 선택, 체크박스는 체크만 바꾼다
 // 카드는 대괄호 여백(왼쪽 12px)을 묶음 여부와 관계없이 모두 두어 시작 위치를 맞춘다
 // (세로선 0~1px, 가로 틱 0~8px, 카드까지 4px)
@@ -58,7 +60,8 @@ function EventCard({
   }
 
   return (
-    <div className="relative pl-3">
+    // data-event-id: 그룹 스크롤 위치 유지에서 기준 카드를 찾는 데 쓴다
+    <div className="relative pl-3" data-event-id={item.event_id}>
       {inBundle && (
         // 묶음 대괄호 가로 틱 (세로선은 BundleBracket이 그림). 선 1px, 반투명 ivory(50%) (W-02는 2px ivory)
         <span
@@ -74,11 +77,11 @@ function EventCard({
         aria-pressed={selected}
         onClick={() => onSelect(item.event_id)}
         onKeyDown={onKeyDown}
-        // 선택 테두리: ivory 2px = border 1px + 안쪽 shadow 1px
+        // 선택 테두리: ivory 2px = border 1px + 안쪽 shadow 1px. 선택하지 않은 출동 권고 카드는 red 1px
         className={`flex h-[72px] cursor-pointer flex-col justify-center gap-2 rounded-lg border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ivory ${
           selected
             ? 'border-ivory bg-line shadow-[inset_0_0_0_1px_var(--color-ivory)]'
-            : 'border-line2 bg-raised hover:bg-line'
+            : `${recommended ? 'border-red' : 'border-line2'} bg-raised hover:bg-line`
         }`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -97,13 +100,17 @@ function EventCard({
           <span className="ml-auto shrink-0 text-xs text-mute">{startedAt}</span>
         </div>
         <div className="flex min-w-0 items-center gap-2 pl-[26px]">
-          <span className="shrink-0 text-sm font-semibold text-ivory">{typeLabel(item.type)}</span>
-          <StatusChip label={state.label} tone={state.tone} />
-          <StatusChip label={vlm.label} tone={vlm.tone} />
-          {/* TODO(팀 확인, #85): 화면설계서 W-01 #8은 출동 권고 카드에 빨간 테두리. 대시보드 카드는 빨간 글자만 둔다 */}
-          {recommended && (
-            <span className="ml-auto shrink-0 text-xs font-bold text-red">출동 권고</span>
-          )}
+          <span className={`shrink-0 text-sm ${typeTextClass(item)}`}>
+            {typeLabel(item.type)}
+          </span>
+          {/* 출동 권고는 테두리 색으로만 보이므로 화면 읽기 프로그램용 글자를 둔다 */}
+          {recommended && <span className="sr-only">출동 권고</span>}
+          {/* 오른쪽 끝 묶음: 상태 칩 → VLM 칩 */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* 카드마다 칩이 같은 세로줄에 오도록 폭 고정: 상태는 "진행 중", VLM은 "VLM 판정 실패" 기준 */}
+            <StatusChip label={state.label} tone={state.tone} width="sm" />
+            <StatusChip label={vlm.label} tone={vlm.tone} width="lg" />
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-import { useRef } from 'react'
 import { useEventList } from '../../hooks/useEventList.ts'
+import type { PendingGroupCollapsed, PendingGroupKey } from '../../hooks/usePendingGroupCollapse.ts'
 import type { PendingEvents } from '../../hooks/usePendingEvents.ts'
 import type { ListSort } from '../../lib/eventListParams.ts'
 import Dropdown, { type DropdownOption } from '../Dropdown.tsx'
@@ -14,14 +14,25 @@ interface PendingEventPanelProps extends CardSelectionProps {
   pending: PendingEvents
   sort: ListSort
   onSortChange: (sort: ListSort) => void
+  collapsed: PendingGroupCollapsed
+  onToggleCollapsed: (key: PendingGroupKey) => void
 }
 
 // 처리할 이벤트 패널 (화면설계서 W-01 #5~#9)
-// 판단 대기 그룹 조회는 페이지(usePendingEvents)가 하고, 여기서는 그리기만 한다. 패널 안에서만 세로 스크롤
+// 판단 대기 그룹 조회는 페이지(usePendingEvents)가 하고, 여기서는 그리기만 한다
+// 확인 필요·오탐 의심을 세로로 나누고 그룹마다 따로 스크롤한다. 둘 다 있으면 높이 6:4,
+// 한쪽이 비거나 접혀 있으면 그 그룹은 제목 줄(+안내 한 줄)만 차지하고 나머지 높이는 다른 그룹이 쓴다
+// 하단 안내 "판단 완료 시 목록에서 제외됩니다."(화면설계서 W-01 #9)는 두지 않는다
 // 폭은 영상 영역을 넓히려고 카드 두 줄이 잘리지 않는 최소에 가깝게 둔다(1280: 360px, 1920: 384px)
 // TODO(팀 확인, #85): 패널 폭·머리줄 44px(Figma 56px)·좌우 여백 12px는 Figma와 다름
-function PendingEventPanel({ pending, sort, onSortChange, ...selection }: PendingEventPanelProps) {
-  const scrollRef = useRef<HTMLDivElement>(null)
+function PendingEventPanel({
+  pending,
+  sort,
+  onSortChange,
+  collapsed,
+  onToggleCollapsed,
+  ...selection
+}: PendingEventPanelProps) {
   const { needCheck, suspected } = pending
 
   // 남은 건수: W-02 판단 대기 탭 배지와 같은 쿼리라 캐시를 같이 쓴다
@@ -37,6 +48,13 @@ function PendingEventPanel({ pending, sort, onSortChange, ...selection }: Pendin
     needCheck.items.length === 0 &&
     suspected.items.length === 0
   const remaining = waitingCount.data?.total_count
+  // 비었거나 접힌 그룹은 제목 줄 높이만 쓴다. 불러오는 중·오류는 내용이 있는 것으로 보고 높이를 나눈다
+  const needCheckCompact =
+    collapsed.needCheck || (needCheck.isSuccess && needCheck.items.length === 0)
+  const suspectedCompact =
+    collapsed.suspected || (suspected.isSuccess && suspected.items.length === 0)
+  const sizeOf = (compact: boolean, otherCompact: boolean, share: string) =>
+    compact ? 'shrink-0' : otherCompact ? 'flex-1' : share
 
   return (
     <aside
@@ -61,32 +79,37 @@ function PendingEventPanel({ pending, sort, onSortChange, ...selection }: Pendin
         </div>
       </div>
 
-      <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-3">
+      <div className="flex min-h-0 flex-1 flex-col py-3">
         {allEmpty ? (
           <p className="py-10 text-center text-sm text-mute">판단할 이벤트가 없습니다.</p>
         ) : (
-          <div className="flex flex-col gap-6">
+          <>
             <PendingEventGroup
               list={needCheck}
               title="확인 필요"
               tone="red"
-              scrollRef={scrollRef}
+              emptyText="확인 필요 이벤트가 없습니다."
+              collapsed={collapsed.needCheck}
+              onToggleCollapsed={() => onToggleCollapsed('needCheck')}
+              sizeClass={sizeOf(needCheckCompact, suspectedCompact, 'flex-[6_1_0%]')}
               {...selection}
             />
+            {/* 두 그룹 사이 구분선 */}
+            <div aria-hidden className="mx-3 my-3 h-px shrink-0 bg-line" />
             <PendingEventGroup
               list={suspected}
               title="오탐 의심"
               tone="amber"
-              scrollRef={scrollRef}
+              emptyText="오탐 의심 이벤트가 없습니다."
+              collapsed={collapsed.suspected}
+              onToggleCollapsed={() => onToggleCollapsed('suspected')}
+              sizeClass={sizeOf(suspectedCompact, needCheckCompact, 'flex-[4_1_0%]')}
               {...selection}
             />
-          </div>
+          </>
         )}
       </div>
 
-      <p className="flex h-11 shrink-0 items-center border-t border-line px-3 text-xs text-mute">
-        판단 완료 시 목록에서 제외됩니다.
-      </p>
     </aside>
   )
 }

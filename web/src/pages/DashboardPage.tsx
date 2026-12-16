@@ -6,6 +6,7 @@ import PendingEventPanel from '../components/dashboard/PendingEventPanel.tsx'
 import SelectedEventView from '../components/dashboard/SelectedEventView.tsx'
 import { useCameras } from '../hooks/useCameras.ts'
 import { useDashboardSelection } from '../hooks/useDashboardSelection.ts'
+import { usePendingGroupCollapse } from '../hooks/usePendingGroupCollapse.ts'
 import { useLiveDetectionsStream } from '../hooks/useLiveDetections.ts'
 import { usePendingEvents } from '../hooks/usePendingEvents.ts'
 import type { ListSort } from '../lib/eventListParams.ts'
@@ -28,7 +29,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function DashboardPage() {
   const [sort, setSort] = useState<ListSort>('desc')
   const pending = usePendingEvents(sort)
-  const selection = useDashboardSelection(pending)
+  const groupCollapse = usePendingGroupCollapse()
+  const selection = useDashboardSelection(pending, groupCollapse.collapsed)
   const cameras = useCameras()
   const cameraItems = cameras.data?.items ?? []
   // S-02 실시간 검출: 대시보드당 연결 하나, C-01 카메라를 camera_id 반복 쿼리로 (API 설계서 4.1)
@@ -113,6 +115,8 @@ function DashboardPage() {
         pending={pending}
         sort={sort}
         onSortChange={setSort}
+        collapsed={groupCollapse.collapsed}
+        onToggleCollapsed={groupCollapse.toggle}
         selectedId={selected?.event_id ?? null}
         selectedCameraId={selected?.camera_id ?? null}
         checkedIds={selection.checkedIds}
