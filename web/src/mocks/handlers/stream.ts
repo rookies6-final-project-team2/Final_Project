@@ -1,5 +1,6 @@
 import { sse } from 'msw'
 import { streamExtras } from '../fixtures/streamExtras.ts'
+import { onSseClose } from './onSseClose.ts'
 // 출처: docs/interface/mock/api/sse_stream.txt를 바이트 그대로 복사한 파일 (npm run mock:sync)
 // 웹 빌드가 web/ 밖 파일에 기대지 않도록 복사본을 쓴다. 원본이 바뀌면 npm run mock:sync로 다시 복사한다
 import sseStreamRaw from '../fixtures/sse_stream.txt?raw'
@@ -73,8 +74,8 @@ export const streamHandlers = [
     const timers: ReturnType<typeof setTimeout>[] = []
     const later = (ms: number, fn: () => void) => timers.push(setTimeout(fn, ms))
     let pingTimer: ReturnType<typeof setInterval> | undefined
-    // 연결이 닫히면(EventSource.close, StrictMode 이중 연결 등) 예약한 전송을 모두 취소
-    request.signal.addEventListener('abort', () => {
+    // 연결이 닫히면(EventSource.close, StrictMode 이중 연결 등) 예약한 전송을 모두 취소 (onSseClose.ts)
+    onSseClose(client, request, () => {
       timers.forEach(clearTimeout)
       clearInterval(pingTimer)
     })

@@ -26,7 +26,7 @@ export interface TimeRange {
   end_at: number
 }
 
-/** 사람별 재생 범위. status는 ready / expired / unavailable 등 */
+/** 사람별 재생 범위. status는 recording / ready / expired / unavailable (API 설계서 2.4 ClipStatus). 모르는 값도 올 수 있다 */
 export interface EventClip {
   start_at: number
   end_at: number

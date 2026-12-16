@@ -78,7 +78,7 @@ function toDispatchResponse(dispatchId: string): DispatchResponse {
     status: first?.dispatch_status ?? 'PENDING',
     reviewed_by: MOCK_OPERATOR,
     reviewed_at: first?.reviewed_at ?? null,
-    // TODO(mock 임시 값): 요원 배치·발송은 만들지 않는다 (fixtures/eventDetails.ts와 같게 null)
+    // TODO(mock 임시 값): 응답의 배치·발송 값은 null. E-02 상세는 fixtures/eventDetails.ts가 판단 시각 기준으로 채운다
     assignee: null,
     assigned_at: null,
     sent_at: null,

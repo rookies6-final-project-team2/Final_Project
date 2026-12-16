@@ -1,5 +1,6 @@
 import { sse } from 'msw'
 import { mockLiveDetections } from '../fixtures/liveDetections.ts'
+import { onSseClose } from './onSseClose.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 
@@ -40,8 +41,8 @@ export const liveDetectionHandlers = [
     sendAll()
     const sendTimer = setInterval(sendAll, SEND_INTERVAL_MS)
     const pingTimer = setInterval(() => client.send({ event: 'ping', data: '{}' }), PING_INTERVAL_MS)
-    // 연결이 닫히면(EventSource.close, StrictMode 이중 연결 등) 전송을 멈춘다
-    request.signal.addEventListener('abort', () => {
+    // 연결이 닫히면(EventSource.close, StrictMode 이중 연결 등) 전송을 멈춘다 (onSseClose.ts)
+    onSseClose(client, request, () => {
       clearInterval(sendTimer)
       clearInterval(pingTimer)
     })

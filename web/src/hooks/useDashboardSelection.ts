@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { checkedForSelection, neighborId, replacementAt } from '../lib/dashboardSelection.ts'
 import type { EventListItem } from '../types/event.ts'
+import type { PendingGroupCollapsed } from './usePendingGroupCollapse.ts'
 import type { PendingEvents } from './usePendingEvents.ts'
 
 /** 선택 상태 큰 영상 탭 (화면설계서 W-01 #13) */
@@ -25,8 +26,20 @@ const EMPTY: SelectionState = { item: null, index: 0, checked: new Set(), viewCa
  * 목록이 바뀌면(판단 완료로 빠짐, 새로고침) 저장한 선택을 그대로 쓰지 않고 지금 목록 기준으로 다시 계산한다.
  * 정렬을 바꿔 다시 불러오는 동안(ready=false)에는 저장한 선택을 그대로 둔다
  */
-export function useDashboardSelection({ ordered, groups, ready }: PendingEvents) {
+export function useDashboardSelection(
+  { ordered, groups, ready, needCheck, suspected }: PendingEvents,
+  collapsed: PendingGroupCollapsed,
+) {
   const [state, setState] = useState<SelectionState>(EMPTY)
+
+  // ↑/↓·이전/다음은 펼친 그룹의 카드만 오간다. 접힌 그룹의 이벤트를 선택해 둔 채 접어도 선택은 유지한다
+  const navigable = useMemo<EventListItem[]>(
+    () => [
+      ...(collapsed.needCheck ? [] : needCheck.items),
+      ...(collapsed.suspected ? [] : suspected.items),
+    ],
+    [collapsed.needCheck, collapsed.suspected, needCheck.items, suspected.items],
+  )
 
   const current = useMemo(() => {
     if (state.item == null) return EMPTY
@@ -96,13 +109,16 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
     [current, ordered, selectItem],
   )
 
-  /** ↑/↓: 표시 순서로 이전·다음 이벤트. 선택이 없을 때 ↓는 첫 이벤트 */
+  /**
+   * ↑/↓: 펼친 그룹 안에서 표시 순서로 이전·다음 이벤트. 선택이 없을 때 ↓는 첫 이벤트
+   * 선택한 이벤트가 접힌 그룹에 있으면 움직이지 않는다
+   */
   const move = useCallback(
     (delta: 1 | -1) => {
-      const id = neighborId(ordered, current.item?.event_id ?? null, delta)
+      const id = neighborId(navigable, current.item?.event_id ?? null, delta)
       if (id != null) selectItem(id)
     },
-    [ordered, current.item, selectItem],
+    [navigable, current.item, selectItem],
   )
 
   /**
@@ -131,8 +147,8 @@ export function useDashboardSelection({ ordered, groups, ready }: PendingEvents)
   )
 
   const selected = current.item
-  const hasPrev = neighborId(ordered, selected?.event_id ?? null, -1) != null
-  const hasNext = neighborId(ordered, selected?.event_id ?? null, 1) != null
+  const hasPrev = neighborId(navigable, selected?.event_id ?? null, -1) != null
+  const hasNext = neighborId(navigable, selected?.event_id ?? null, 1) != null
 
   return {
     selected,

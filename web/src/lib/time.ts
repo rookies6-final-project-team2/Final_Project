@@ -73,3 +73,15 @@ export function formatKst(ms: number | null | undefined): string {
     parts.find((p) => p.type === type)?.value ?? '00'
   return `${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`
 }
+
+const kstYearFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+})
+
+/** epoch ms → "YYYY-MM-DD HH:mm:ss" (KST). 값이 없으면 "—". W-03 제목의 발생 일시 */
+export function formatKstDateTime(ms: number | null | undefined): string {
+  const full = formatKst(ms)
+  if (full === '—' || ms == null) return full
+  return `${kstYearFormatter.format(new Date(ms))}-${full}`
+}

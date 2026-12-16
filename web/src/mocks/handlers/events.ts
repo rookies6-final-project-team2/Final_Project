@@ -2,7 +2,10 @@ import { http, HttpResponse } from 'msw'
 import type { ApiErrorBody } from '../../types/api.ts'
 import type { EventListItem, EventListResponse } from '../../types/event.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
+import type { EventDetections } from '../../types/eventDetections.ts'
+import { DETAIL_SERVER_ERROR_EVENT_ID } from '../fixtures/detailScenarios.ts'
 import { toEventDetail } from '../fixtures/eventDetails.ts'
+import { toEventDetections } from '../fixtures/eventDetections.ts'
 import { mockEvents } from '../fixtures/events.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
@@ -20,6 +23,31 @@ function invalidParameter(message: string) {
     { error: { code: 'INVALID_PARAMETER', message } },
     { status: 400 },
   )
+}
+
+function errorResponse(status: number, code: string, message: string) {
+  return HttpResponse.json<ApiErrorBody>({ error: { code, message } }, { status })
+}
+
+/** E-02는 event_id가 UUID 형식이 아니면 400 (API 설계서 7.2, 백엔드 PR #170) */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const eventNotFound = () => errorResponse(404, 'EVENT_NOT_FOUND', '해당 이벤트가 없습니다.')
+
+/** 목록 mock에서 E-02 상세를 만든다. 없으면 null */
+function findDetail(eventId: string): EventDetail | null {
+  const item = mockEvents.find((e) => e.event_id === eventId)
+  return item == null ? null : toEventDetail(item)
+}
+
+/**
+ * E-04 녹화 상태별 오류 (API 설계서 2.3·7.4). 문구는 백엔드 W-03 개발용 조회 서버와 같다
+ * ready는 MSW에 영상 파일이 없어 502로 끝낸다(화면 확인용). 실제 재생은 백엔드 조회 서버로 확인한다
+ */
+const CLIP_ERRORS: Record<string, [number, string, string]> = {
+  recording: [409, 'CLIP_RECORDING', '녹화를 반영하는 중입니다.'],
+  expired: [404, 'CLIP_EXPIRED', '보관 기간이 지났습니다.'],
+  unavailable: [404, 'CLIP_UNAVAILABLE', '이 구간의 녹화가 없습니다.'],
 }
 
 // 커서는 불투명 문자열. mock은 offset을 base64로 감싼다
@@ -152,14 +180,39 @@ export const eventHandlers = [
   }),
 
   // E-02 GET /events/{event_id}. 목록 mock과 같은 원본에서 만든다 (fixtures/eventDetails.ts)
+  // 화면 확인용: DETAIL_SERVER_ERROR_EVENT_ID는 500 (W-03 오류 화면 확인)
+  // UUID 형식이 아닌 event_id는 400 INVALID_PARAMETER
   http.get<{ eventId: string }, never, EventDetail | ApiErrorBody>(`${BASE}/events/:eventId`, ({ params }) => {
-    const item = mockEvents.find((e) => e.event_id === params.eventId)
-    if (item == null) {
-      return HttpResponse.json<ApiErrorBody>(
-        { error: { code: 'EVENT_NOT_FOUND', message: '해당 이벤트가 없습니다.' } },
-        { status: 404 },
-      )
+    if (params.eventId === DETAIL_SERVER_ERROR_EVENT_ID) {
+      return errorResponse(500, 'INTERNAL_ERROR', '화면 확인용 mock 오류입니다.')
     }
-    return HttpResponse.json<EventDetail>(toEventDetail(item))
+    if (!UUID_PATTERN.test(params.eventId)) return invalidParameter('event_id는 UUID 형식이어야 합니다.')
+    const detail = findDetail(params.eventId)
+    if (detail == null) return eventNotFound()
+    return HttpResponse.json<EventDetail>(detail)
+  }),
+
+  // E-03 GET /events/{event_id}/detections (API 설계서 7.3). 합성 좌표 (fixtures/eventDetections.ts)
+  http.get<{ eventId: string }, never, EventDetections | ApiErrorBody>(
+    `${BASE}/events/:eventId/detections`,
+    ({ params }) => {
+      const detail = findDetail(params.eventId)
+      if (detail == null) return eventNotFound()
+      return HttpResponse.json<EventDetections>(toEventDetections(detail))
+    },
+  ),
+
+  // E-04 GET /events/{event_id}/clip?segment_start_at= (API 설계서 7.4). 영상 대신 상태별 오류만 돌려준다
+  http.get<{ eventId: string }>(`${BASE}/events/:eventId/clip`, ({ request, params }) => {
+    const detail = findDetail(params.eventId)
+    if (detail == null) return eventNotFound()
+    const clip = detail.clip
+    const known = clip != null ? CLIP_ERRORS[clip.status] : undefined
+    if (known) return errorResponse(...known)
+    const raw = new URL(request.url).searchParams.get('segment_start_at')
+    if (raw != null && !clip?.segments.some((s) => String(s.start_at) === raw)) {
+      return errorResponse(404, 'CLIP_SEGMENT_NOT_FOUND', '구간 목록을 다시 조회하세요.')
+    }
+    return errorResponse(502, 'UPSTREAM_ERROR', 'mock에는 재생할 영상이 없습니다.')
   }),
 ]

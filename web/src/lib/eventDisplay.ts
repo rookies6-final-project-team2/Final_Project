@@ -21,7 +21,7 @@ export type ChipWidth = 'auto' | 'sm' | 'lg'
 
 /**
  * 칩 고정 폭. 같은 열의 칩을 모두 같은 폭으로 맞춰 열 가운데에 세운다 (글자는 가운데, 넘치면 말줄임)
- * sm: 필요·불필요 / lg: 판단 대기·출동 안 함·VLM 판정 중
+ * sm: 필요·불필요, W-01 카드 상태 칩(진행 중) / lg: 판단 대기·출동 안 함·VLM 판정 중, W-01 카드 VLM 칩(VLM 판정 실패)
  */
 export const chipWidthClass: Record<ChipWidth, string> = {
   auto: '',
@@ -52,6 +52,29 @@ const TYPE_LABEL: Record<string, string> = {
 export function typeLabel(type: string | null | undefined): string {
   if (type == null) return '—'
   return TYPE_LABEL[type] ?? type
+}
+
+/**
+ * 종류별 글자 색·굵기. 문서에 종류별 중요도가 없어 강사님 피드백으로 정함
+ * 침입만 밝은 빨강(type-alert)으로 강조하고, 배회·이탈·쓰러짐은 기본 모양(ivory semibold)
+ * 오탐 의심(priority=LOW) 이벤트도 같은 규칙을 따른다
+ * Tailwind가 찾을 수 있게 전체 클래스 이름을 그대로 적는다
+ */
+const TYPE_TEXT_STRONG = 'font-semibold text-type-alert'
+const TYPE_TEXT_NORMAL = 'font-semibold text-ivory'
+const TYPE_TEXT_CLASS: Record<string, string> = {
+  intrusion: TYPE_TEXT_STRONG,
+  loitering: TYPE_TEXT_NORMAL,
+  leaving: TYPE_TEXT_NORMAL,
+  fall: TYPE_TEXT_NORMAL,
+}
+
+/**
+ * 종류 글자 색·굵기 (W-01 카드·W-02 표의 맨 글자만, 칩은 그대로)
+ * 우선순위와 관계없이 종류로만 정한다. 모르는 종류는 기본 모양(ivory semibold)
+ */
+export function typeTextClass(item: Pick<EventListItem, 'type'>): string {
+  return TYPE_TEXT_CLASS[item.type] ?? TYPE_TEXT_NORMAL
 }
 
 /** 구간 판정(출동 권고)을 하는 종류: 배회·쓰러짐 */
