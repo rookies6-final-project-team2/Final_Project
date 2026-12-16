@@ -246,7 +246,7 @@ docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDAT
 ```
 실습실 카메라로 되돌릴 때는 `name = '실습실 테스트 카메라', site = '실습실', is_ir = false`로 같은 SQL을 실행합니다.
 
-**cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값).
+**cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값). RDS에 넣으면 웹 카메라 4칸이 모두 채워지므로, 팀 GPU 서버에서 cam3 · cam4 수신을 확인한 뒤 실행합니다(그 전에는 영상 없이 상태 확인 중으로 보임).
 ```sql
 INSERT INTO cameras (camera_id, name, site, is_ir, stream_path, roi_config)
 VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb),
