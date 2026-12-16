@@ -7,7 +7,7 @@ import { isUnsupportedApi } from '../lib/apiErrorMessage.ts'
 export type ReviewKind = 'dispatch' | 'reject'
 
 /**
- * conflict = 다른 관제 요원이 이미 처리(409), unsupported = 백엔드에 아직 없는 API(404 NOT_FOUND),
+ * conflict = 다른 관제 요원이 이미 처리(409), unsupported = 백엔드에 아직 없는 API(404 NOT_FOUND, 405 METHOD_NOT_ALLOWED),
  * failed = 네트워크·5xx 등 그 밖의 실패
  */
 export type ReviewFailure = 'conflict' | 'unsupported' | 'failed'
