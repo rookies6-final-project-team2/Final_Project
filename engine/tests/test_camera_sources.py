@@ -26,8 +26,10 @@ def _fake_gi():
 
 @pytest.fixture(scope="module")
 def rtsp_receiver():
+    # yield 가 있는 fixture 라 return 으로 값을 넘기면 pytest 가 "did not yield a value" 오류를 냄 → yield 후 return
     try:
-        return importlib.import_module("app.rtsp_receiver")
+        yield importlib.import_module("app.rtsp_receiver")
+        return
     except ImportError:
         pass
     saved = {name: sys.modules.get(name) for name in ("gi", "gi.repository", "app.rtsp_receiver")}
