@@ -57,6 +57,7 @@ export function typeLabel(type: string | null | undefined): string {
 /**
  * 종류별 글자 색·굵기. 문서에 종류별 중요도가 없어 강사님 피드백으로 정함
  * 침입만 밝은 빨강(type-alert)으로 강조하고, 배회·이탈·쓰러짐은 기본 모양(ivory semibold)
+ * 오탐 의심(priority=LOW) 이벤트도 같은 규칙을 따른다
  * Tailwind가 찾을 수 있게 전체 클래스 이름을 그대로 적는다
  */
 const TYPE_TEXT_STRONG = 'font-semibold text-type-alert'
@@ -70,10 +71,9 @@ const TYPE_TEXT_CLASS: Record<string, string> = {
 
 /**
  * 종류 글자 색·굵기 (W-01 카드·W-02 표의 맨 글자만, 칩은 그대로)
- * 오탐 의심(priority=LOW) 이벤트는 강조하지 않는다. 모르는 종류는 기본 모양(ivory semibold)
+ * 우선순위와 관계없이 종류로만 정한다. 모르는 종류는 기본 모양(ivory semibold)
  */
-export function typeTextClass(item: Pick<EventListItem, 'type' | 'priority'>): string {
-  if (item.priority === 'LOW') return TYPE_TEXT_NORMAL
+export function typeTextClass(item: Pick<EventListItem, 'type'>): string {
   return TYPE_TEXT_CLASS[item.type] ?? TYPE_TEXT_NORMAL
 }
 
