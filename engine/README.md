@@ -66,7 +66,8 @@ docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
 | `MODEL_PATH` | compose: `/models/yolo26s-person-v4.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
 | `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시험은 `/config/roi/roi_cam1_demo.json`, 시연 영상(`compose.demo.yaml`)은 `/config/roi/roi_cam1_trespass03.json` |
-| `ROI_CONFIG_PATH_CAM2` | (비움) | cam2 ROI 설정 파일. 비우면 cam2는 판정 없이 detections · status만 |
+| `RTSP_URL_CAM2` ~ `RTSP_URL_CAM8` | (비움) | cam2~cam8 주소(선택). 값이 있는 카메라만 번호 순으로 수신하고, 중간 번호가 비어도 건너뛴다(예: CAM2 없이 CAM3만 → cam1 · cam3). 교육장 카메라는 cam3(출입구) · cam4(실내) |
+| `ROI_CONFIG_PATH_CAM2` ~ `_CAM8` | (비움) | 카메라별 ROI 설정 파일. 비우면 그 카메라는 판정 없이 detections · status만 |
 
 MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
 
@@ -97,8 +98,8 @@ MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
 | `ENGINE_MQTT_HOST` | `MQTT_HOST` | `mosquitto` | 브로커 주소. AWS는 터널 안 `10.8.0.1` |
 | `ENGINE_MQTT_PORT` | `MQTT_PORT` | `1883` | AWS는 `8883` |
 | `ENGINE_MQTT_CA_PATH` | `MQTT_CA_PATH` | (비움) | 값이 있으면 TLS. 팀 자체 CA를 `infra/certs/ca.crt`에 두고 `/certs/ca.crt`로 적음(커밋하지 않음) |
-| `ENGINE_MQTT_USERNAME_CAM1` · `_CAM2` | `MQTT_USERNAME_CAM1` · `_CAM2` | (비움) | 카메라별 계정(`engine-cam1` · `engine-cam2`). 비우면 익명(로컬) |
-| `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | `MQTT_PASSWORD_CAM1` · `_CAM2` | (비움) | 비밀번호는 `.env`에만 |
+| `ENGINE_MQTT_USERNAME_CAM1` ~ `_CAM4` | `MQTT_USERNAME_CAM1` ~ `_CAM4` | (비움) | 카메라별 계정(`engine-cam1` ~ `engine-cam4`). 비우면 익명(로컬) |
+| `ENGINE_MQTT_PASSWORD_CAM1` ~ `_CAM4` | `MQTT_PASSWORD_CAM1` ~ `_CAM4` | (비움) | 비밀번호는 `.env`에만 |
 | `EVENT_LOG_PATH` | `EVENT_LOG_PATH` | (비움) | events 기록 파일(컨테이너 안 경로) |
 | `APP_VERSION` | `ENGINE_VERSION` | `develop` | status의 `engine_version` |
 

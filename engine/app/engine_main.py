@@ -11,7 +11,7 @@ AI 엔진 진입점 (Dockerfile CMD): RTSP 수신 → 사람 탐지·추적 → 
 환경변수 (수신·MQTT 는 rtsp_receiver.py · mqtt_publisher.py 참고)
   MODEL_PATH            가중치 파일(컨테이너 안 경로). 없거나 로드에 실패하면 오류 로그 후 종료 코드 1
   ROI_CONFIG_PATH       cam1 ROI 설정 파일(규격서 3.4). 비우면 판정 없이 detections · status 만
-  ROI_CONFIG_PATH_CAM2  cam2 ROI 설정 파일. 규칙은 위와 같음
+  ROI_CONFIG_PATH_CAM2 ~ _CAM8  cam2~cam8 ROI 설정 파일. 규칙은 위와 같음
   ENGINE_VERSION        status 의 engine_version, 기본 develop
 """
 import os
