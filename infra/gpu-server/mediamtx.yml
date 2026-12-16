@@ -1,4 +1,4 @@
-# 팀 GPU 서버용 MediaMTX 설정: 실습실 카메라(cam2)를 카메라에서 직접 수신(pull)하고 녹화한다
+# 팀 GPU 서버용 MediaMTX 설정: 실습실 카메라(cam2 · cam3 · cam4)를 카메라에서 직접 수신(pull)하고 녹화한다
 # 로컬 PC용 infra/mediamtx/mediamtx.yml 과 같은 녹화 설정(pathDefaults)을 쓰고, 서버에 맞게 아래만 다르다
 #   - cam1 은 이미지 안 영상(/videos/cam1.mp4)을 반복 송출하는 가상 카메라(녹화 안 함), webcam 경로 없음
 #   - 공유 서버라서 쓰지 않는 서버(RTMP · HLS · WebRTC · SRT · MoQ)는 끔. cam2 는 B-frame 이 있어 WebRTC 로는 어차피 재생 불가
@@ -77,6 +77,15 @@ paths:
   # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 로 아래 source 를 덮어씀
   # sourceOnDemand 기본값(no) → 보는 사람이 없어도 항상 받아서 계속 녹화. 카메라가 끊기면 자동 재연결
   cam2:
+    source: publisher
+    rtspTransport: tcp
+  # 교육장 IP 카메라 (cam3 출입구 · cam4 실내). cam2 와 같은 방식(카메라에서 직접 수신). 주소는 .env CAM3/4_RTSP_SOURCE → compose 가 덮어씀
+  # 비어 있으면 대기(publisher). 녹화는 pathDefaults 공통 설정
+  # 2번 권한(컨테이너 안 publish)에 넣지 않음 → 실물 카메라 경로에 다른 영상을 밀어 넣을 수 없음
+  cam3:
+    source: publisher
+    rtspTransport: tcp
+  cam4:
     source: publisher
     rtspTransport: tcp
   # 시간축·지연 시험(WBS 5.1 · 5.3, #137) 전용 경로. 컨테이너 안 송출기(ffmpeg)가 직접 게시할 때만 영상이 들어옴

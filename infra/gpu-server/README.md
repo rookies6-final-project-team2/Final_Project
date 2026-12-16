@@ -266,6 +266,10 @@ scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주�
 | `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | app-server `.env`의 `MQTT_ENGINE_CAM1_PASSWORD` · `MQTT_ENGINE_CAM2_PASSWORD`와 같은 값 |
 | `ROI_CONFIG_PATH` | 비우면 `roi_cam1.json`(침입 22:00~07:00만). 낮 배포 테스트(강사 기본 영상)는 `/config/roi/roi_cam1_demo.json`. 시연은 `compose.demo.yaml`이 `roi_cam1_trespass03.json`으로 덮어써서 이 값과 상관없음 |
 | `ROI_CONFIG_PATH_CAM2` | 비우면 cam2는 판정 없이 detections · status만(실습실 카메라). 시연은 `compose.demo.yaml`이 `roi_cam2_fall_night.json`으로 덮어씀 |
+| `CAM3_RTSP_SOURCE` · `CAM4_RTSP_SOURCE` | 교육장 카메라 원본 주소(선택, 계정 포함). 비우면 cam3 · cam4 경로는 대기 상태 |
+| `RTSP_URL_CAM3` · `_CAM4` | 엔진이 받을 주소(선택). `rtsp://mediamtx:8554/cam3` · `cam4`. 비우면 받지 않음 |
+| `ENGINE_MQTT_PASSWORD_CAM3` · `_CAM4` | app-server `.env`의 `MQTT_ENGINE_CAM3_PASSWORD` · `MQTT_ENGINE_CAM4_PASSWORD`와 같은 값 |
+| `ROI_CONFIG_PATH_CAM3` · `_CAM4` | 비우면 판정 없이 detections · status만 |
 | `ENGINE_GPU_ID` | 엔진이 쓸 GPU의 호스트 `nvidia-smi` 번호(RTX 4060 Ti = `1`) 또는 UUID. `compose.gpu.yaml`을 덧붙일 때만 씀(9-4) |
 
 ### 9-3. 기동 · 확인
@@ -287,7 +291,16 @@ $DC up -d --force-recreate mediamtx gst-engine
 $DC logs mediamtx | grep -E "cam2|401"   # [path cam2] stream is available and online, 1 track (H264), 401 없음
 $DC logs gst-engine | grep "ROI 설정"   # cam1 roi_cam1_trespass03.json (config_version 4), cam2 roi_cam2_fall_night.json (config_version 1)
 ```
-시연이 끝나면 `compose.demo.yaml` 없이 같은 명령으로 다시 만들면 강사 기본 영상과 실습실 카메라로 돌아갑니다.
+시연이 끝나면 `compose.demo.yaml` 없이 같은 명령으로 다시 만들면 강사 기본 영상과 실습실 카메라로 돌아갑니다. `compose.demo.yaml`은 cam1 · cam2만 덮어쓰므로 시연 중에도 cam3 · cam4는 실물 카메라를 그대로 받습니다.
+
+#### cam3 · cam4(교육장 카메라) 켜는 순서
+
+cam3 · cam4는 선택입니다. 아래 값이 비어 있으면 지금처럼 cam1 · cam2만 동작합니다.
+
+1. app-server에서 `engine-cam3` · `engine-cam4` MQTT 계정을 만듭니다(app-server `.env`의 `MQTT_ENGINE_CAM3_PASSWORD` · `MQTT_ENGINE_CAM4_PASSWORD` 입력 후 `scripts/setup-mosquitto.sh`, [app-server README](../app-server/README.md))
+2. 이 서버 `.env`에 `CAM3_RTSP_SOURCE` · `CAM4_RTSP_SOURCE`, `RTSP_URL_CAM3=rtsp://mediamtx:8554/cam3` · `RTSP_URL_CAM4=rtsp://mediamtx:8554/cam4`, `ENGINE_MQTT_PASSWORD_CAM3` · `_CAM4`를 넣습니다(9-2 표)
+3. `$DC up -d mediamtx gst-engine`
+4. 확인: `$DC logs gst-engine | grep "수신 카메라"`가 `수신 카메라: cam1, cam2, cam3, cam4`이고, app-server에서 카메라별 status의 `fps_infer`가 15 근처인지 봅니다. 15 아래로 떨어지면 [엔진 README](../../engine/README.md)의 "모델 공유 · 추론 직렬화" 결정을 다시 볼 조건에 해당합니다
 
 | 증상 | 원인 / 해결 |
 |---|---|

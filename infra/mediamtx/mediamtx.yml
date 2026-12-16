@@ -1,4 +1,4 @@
-# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · 공통 녹화 설정(pathDefaults)과 cam2 경로를 추가한 설정
+# 강사 이미지(dockisig/mediamtx-cam1:1.1.0)의 /mediamtx.yml 원본에 Playback 서버 · 공통 녹화 설정(pathDefaults)과 cam2 · cam3 · cam4 경로를 추가한 설정
 # compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
 # → 이 파일에 없는 설정은 MediaMTX 기본값이 됨. 설정을 지우면 기능이 꺼질 수 있으니 주의 (예: playback 기본값 no)
 rtspTransports: [tcp]
@@ -7,7 +7,7 @@ rtspTransports: [tcp]
 playback: yes
 playbackAddress: :9996
 
-# 모든 경로(cam1 · cam2)에 공통으로 적용하는 녹화 설정. 경로에 영상이 들어올 때만 파일이 생김
+# 모든 경로(cam1~cam4)에 공통으로 적용하는 녹화 설정. 경로에 영상이 들어올 때만 파일이 생김
 # (카메라가 꺼져 있으면 녹화 파일 없음). 녹화하지 않을 경로는 그 경로에서 record: false 로 끔
 pathDefaults:
   record: true
@@ -34,6 +34,14 @@ paths:
   # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로
   # 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
   cam2:
+    source: publisher
+    rtspTransport: tcp
+  # 교육장 IP 카메라 cam3(출입구) · cam4(실내). cam2 와 같은 방식. 주소는 .env 의 CAM3_RTSP_SOURCE · CAM4_RTSP_SOURCE
+  # → compose 가 MTX_PATHS_CAM3/4_SOURCE 로 덮어씀. 비어 있으면 대기(publisher)
+  cam3:
+    source: publisher
+    rtspTransport: tcp
+  cam4:
     source: publisher
     rtspTransport: tcp
   # 시간축·지연 시험(5.1·5.3) 전용 경로. 송출기(ffmpeg, send_live.py)가 직접 게시할 때만 영상이 들어옴

@@ -17,8 +17,8 @@
 | `.env.example` | 복사해서 `.env` (RDS 주소, MQTT 비밀번호, Elastic IP 등) |
 | `nginx/default.conf` | 웹 · `/api/`(SSE 포함) · `/webrtc/` 프록시, 요청 제한(limit_req) |
 | `mosquitto/mosquitto.conf` | 8883 TLS만, 익명 금지, persistence (로컬 설정과 같은 세션 규칙) |
-| `mosquitto/acl` | 계정별 토픽 권한 (engine-cam1 · engine-cam2 · backend) |
-| `mediamtx/mediamtx.yml` | WebRTC 송출 전용, cam1 · cam2 를 터널로 끌어옴 (sourceOnDemand) |
+| `mosquitto/acl` | 계정별 토픽 권한 (engine-cam1~4 · backend. engine-cam3 · 4는 `.env`에 비밀번호가 있을 때만 계정 생성) |
+| `mediamtx/mediamtx.yml` | WebRTC 송출 전용, cam1~cam4 를 터널로 끌어옴 (sourceOnDemand) |
 | `scripts/make-certs.sh` | MQTT 자체 CA · 서버 인증서 만들기 (PC에서) |
 | `scripts/setup-mosquitto.sh` | MQTT 계정 파일 만들기, 파일 권한 정리 (서버에서) |
 | `compose.local-check.yaml` | PC에서 미리 확인할 때만 덧붙임 (RDS 대신 postgres 컨테이너) |
@@ -176,7 +176,7 @@ PC에서 `cd web && npm ci && npm run build` 후 `web/dist/` 안의 파일을 �
 docker compose pull
 docker compose up -d mosquitto
 docker compose run --rm backend alembic upgrade head      # DB 마이그레이션 (기동 때 자동으로 하지 않음)
-docker compose run --rm backend python -m app.db.seed     # cam1 · cam2 등록 (여러 번 실행해도 같음)
+docker compose run --rm backend python -m app.db.seed     # cam1~cam4 등록 (여러 번 실행해도 같음)
 docker compose up -d
 docker compose ps                                         # backend (healthy), 나머지 Up
 ```
