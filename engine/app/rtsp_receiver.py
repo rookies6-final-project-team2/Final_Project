@@ -50,7 +50,7 @@ RECONNECT_SEC = 3
 # 수신 정체 판정(초). 10초: 15fps 기준 150프레임 공백. 연결 직후 첫 프레임까지(키프레임 대기 포함)도 이 안에 들어옴
 STALL_SEC = max(3, int(os.getenv("STALL_SEC", "10")))
 
-# 한 엔진 프로세스가 읽는 카메라 수 상한(cam1~cam8). 실습실 cam3 · cam4 를 더해도 여유가 있게 둔 값.
+# 한 엔진 프로세스가 읽는 카메라 수 상한(cam1~cam8). 교육장 cam3 · cam4 를 더해도 여유가 있게 둔 값.
 # 실제 수신 대수는 RTSP_URL_CAM{N} 에 값이 있는 만큼이다
 MAX_CAMERAS = 8
 
