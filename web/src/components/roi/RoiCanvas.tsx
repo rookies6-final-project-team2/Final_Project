@@ -1,32 +1,183 @@
-import { isRoiFull, type RoiDraft } from '../../lib/roiDraft.ts'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { isRoiFull, normalizePoint, type RoiDraft } from '../../lib/roiDraft.ts'
+import type { RoiPoint } from '../../types/roi.ts'
+import type { CanvasMode } from './RoiToolbar.tsx'
 
 interface RoiCanvasProps {
   rois: readonly RoiDraft[]
   selectedKey: string | null
+  mode: CanvasMode
+  /** 저장 중: 누르기·끌기·단축키를 받지 않는다 */
+  disabled: boolean
+  /** 캔버스 비율 = 영상(정지 화면) 원본 크기. 0~1 좌표는 이 크기 전체 기준 */
+  frameSize: { width: number; height: number }
+  /** 정지 화면 이미지 주소. 없으면 어두운 바탕 */
+  background: string | null
   onSelect: (roiKey: string) => void
+  /** 그리기 완료(첫 점을 누르거나 Enter, 꼭짓점 3개 이상) */
+  onFinishDraw: (polygon: RoiPoint[]) => void
+  /** Esc: 그리기·꼭짓점 편집을 끝내고 고르기로 */
+  onExitMode: () => void
+  /** 꼭짓점 끌기 시작 (되돌리기 기록) */
+  onDragStart: () => void
+  onMoveVertex: (index: number, point: RoiPoint) => void
+  onInsertVertex: (index: number, point: RoiPoint) => void
+  /** 꼭짓점 삭제. 지울 수 없으면(3개) false */
+  onRemoveVertex: (index: number) => boolean
+  onUndo: () => void
+  /** 도구 막대 경고 문구. null이면 지운다 */
+  onWarn: (message: string | null) => void
 }
 
+/** 첫 점을 누른 것으로 보는 거리(px) */
+const CLOSE_DISTANCE_PX = 10
 /** 화면 전체 ROI는 화면 어디를 눌러도 고르게 되지 않도록 테두리 근처만 누를 수 있게 한다(px) */
 const FULL_HIT_WIDTH = 12
+/** TODO(임시 문구, #185): 꼭짓점 최소 개수 안내는 화면설계서에 없다 */
+const MIN_VERTEX_WARNING = '꼭짓점은 3개 이상이어야 합니다.'
 
-// 편집 캔버스 (화면설계서 W-04 #3, Figma 디자인 v0.3 "W-04_ROI설정")
-// - 고르지 않은 ROI는 점선과 왼쪽 위 이름, 고른 ROI는 실선·옅은 채움·"이름 · 선택됨" 칩과 꼭짓점 핸들
-// - 다각형이나 이름을 누르면 그 ROI를 고른다. 화면 전체(roi-full)는 맨 아래에 그리고 테두리·이름으로만 고른다
-// - 사용 안 함(enabled=false) ROI는 흐리게
-// - 좌표는 0~1 (SVG viewBox 0~1, 비율 무시). 선 굵기는 화면 크기와 상관없이 고정
-// 배경은 16:9 어두운 바탕. 카메라 정지 화면 캡처와 그리기·꼭짓점 편집은 3단계에서 붙인다
-function RoiCanvas({ rois, selectedKey, onSelect }: RoiCanvasProps) {
-  // 화면 전체를 먼저(아래 층), 고른 ROI를 마지막(위 층)에 그린다
+/** 입력칸·팝업에서 누른 키는 캔버스 단축키로 쓰지 않는다 */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.closest('dialog') != null
+}
+
+const pct = (v: number) => `${v * 100}%`
+
+// 편집 캔버스 (화면설계서 W-04 #2·#3, Figma 디자인 v0.3 "W-04_ROI설정")
+// - 고르기: 다각형이나 이름을 누르면 그 ROI를 고른다. 화면 전체(roi-full)는 맨 아래에 그리고 테두리·이름으로만 고른다
+// - 새 ROI 그리기: 누를 때마다 꼭짓점 추가, 첫 점을 누르거나 Enter면 완료(3개 이상). Esc 취소, Ctrl+Z는 마지막 점 지우기
+// - 꼭짓점 편집: 고른 ROI의 꼭짓점을 끌어 옮기고, 변 가운데 점을 끌어 꼭짓점 추가, 고른 꼭짓점은 Delete로 삭제(3개 미만 불가)
+// - Ctrl+Z: 되돌리기 (입력칸 밖에서)
+// - 고르지 않은 ROI는 점선, 고른 ROI는 실선·옅은 채움·"이름 · 선택됨". 사용 안 함은 흐리게
+// - 좌표는 0~1로 자르고 소수 4자리 (자기 교차는 검사하지 않음, 2026-12-17 결정)
+function RoiCanvas(props: RoiCanvasProps) {
+  const { rois, selectedKey, mode, disabled, frameSize, background, onSelect } = props
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [drawPoints, setDrawPoints] = useState<RoiPoint[]>([])
+  const [hover, setHover] = useState<RoiPoint | null>(null)
+  const [selectedVertex, setSelectedVertex] = useState<number | null>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
+
+  // 도구·고른 ROI가 바뀌면 그리던 점과 고른 꼭짓점을 비운다 (렌더 중에 맞춤)
+  const [prev, setPrev] = useState({ mode, selectedKey })
+  if (prev.mode !== mode || prev.selectedKey !== selectedKey) {
+    setPrev({ mode, selectedKey })
+    setDrawPoints([])
+    setHover(null)
+    setSelectedVertex(null)
+    setDragging(null)
+  }
+
   const ordered = [...rois].sort((a, b) => layer(a, selectedKey) - layer(b, selectedKey))
   const selected = rois.find((roi) => roi.key === selectedKey) ?? null
+  const editing = mode === 'edit' && selected != null
+
+  const toPoint = (e: { clientX: number; clientY: number }): RoiPoint => {
+    const rect = boxRef.current!.getBoundingClientRect()
+    return normalizePoint([(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height])
+  }
+
+  const nearFirstPoint = (e: { clientX: number; clientY: number }): boolean => {
+    if (drawPoints.length < 3) return false
+    const rect = boxRef.current!.getBoundingClientRect()
+    const [x, y] = drawPoints[0]
+    return Math.hypot(e.clientX - (rect.left + x * rect.width), e.clientY - (rect.top + y * rect.height)) <= CLOSE_DISTANCE_PX
+  }
+
+  const finishDraw = () => {
+    if (drawPoints.length < 3) return
+    props.onFinishDraw(drawPoints)
+    setDrawPoints([])
+    setHover(null)
+  }
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (mode !== 'draw' || e.button !== 0) return
+    e.preventDefault()
+    if (nearFirstPoint(e)) finishDraw()
+    else {
+      setDrawPoints((points) => [...points, toPoint(e)])
+      props.onWarn(null)
+    }
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (mode === 'draw') setHover(toPoint(e))
+    else if (dragging != null) props.onMoveVertex(dragging, toPoint(e))
+  }
+
+  const endDrag = () => setDragging(null)
+
+  /** 꼭짓점·변 가운데 핸들에서 끌기 시작. 포인터는 캔버스가 잡아 밖으로 나가도 이어진다 */
+  const startDrag = (e: ReactPointerEvent, index: number, insertAt?: RoiPoint) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    boxRef.current?.setPointerCapture(e.pointerId)
+    if (insertAt != null) props.onInsertVertex(index, insertAt)
+    else props.onDragStart()
+    setDragging(index)
+    setSelectedVertex(index)
+    props.onWarn(null)
+  }
+
+  // 키보드: Esc·Enter·Delete·Ctrl+Z (입력칸·팝업 밖에서만)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (disabled || e.isComposing || isTypingTarget(e.target) || document.querySelector('dialog[open]') != null) return
+      const key = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'z') {
+        e.preventDefault()
+        if (mode === 'draw' && drawPoints.length > 0) setDrawPoints((points) => points.slice(0, -1))
+        else props.onUndo()
+      } else if (e.key === 'Escape') {
+        if (mode === 'draw' && drawPoints.length > 0) setDrawPoints([])
+        else if (mode !== 'select') props.onExitMode()
+      } else if (e.key === 'Enter' && mode === 'draw' && drawPoints.length >= 3) {
+        e.preventDefault()
+        finishDraw()
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && editing && selectedVertex != null) {
+        e.preventDefault()
+        if (props.onRemoveVertex(selectedVertex)) setSelectedVertex(null)
+        else props.onWarn(MIN_VERTEX_WARNING)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
+  const drawPreview = hover != null && drawPoints.length > 0 ? [...drawPoints, hover] : drawPoints
+  const closable = drawPoints.length >= 3
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-panel">
+    <div
+      ref={boxRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onPointerLeave={() => setHover(null)}
+      style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}` }}
+      className={`relative w-full touch-none overflow-hidden rounded-xl border border-line bg-panel select-none ${
+        mode === 'draw' ? 'cursor-crosshair' : ''
+      } ${disabled ? 'pointer-events-none' : ''}`}
+    >
+      {background != null && (
+        <img
+          src={background}
+          alt=""
+          draggable={false}
+          className="pointer-events-none absolute inset-0 size-full object-fill"
+        />
+      )}
+
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" className="absolute inset-0 size-full">
         {ordered.map((roi) => {
           const isSelected = roi.key === selectedKey
           const full = isRoiFull(roi)
           const points = roi.polygon.map(([x, y]) => `${x},${y}`).join(' ')
+          const clickable = mode !== 'draw' && !full
           return (
             <g key={roi.key} className={roi.enabled ? '' : 'opacity-40'}>
               <polygon
@@ -34,11 +185,11 @@ function RoiCanvas({ rois, selectedKey, onSelect }: RoiCanvasProps) {
                 strokeWidth={isSelected ? 1.5 : 1}
                 strokeDasharray={isSelected ? undefined : '4 3'}
                 vectorEffect="non-scaling-stroke"
-                pointerEvents={full ? 'none' : 'all'}
-                onClick={full ? undefined : () => onSelect(roi.key)}
-                className={`${isSelected ? 'fill-ivory/5 stroke-ivory' : 'fill-transparent stroke-mute'} ${full ? '' : 'cursor-pointer'}`}
+                pointerEvents={clickable ? 'all' : 'none'}
+                onClick={clickable ? () => onSelect(roi.key) : undefined}
+                className={`${isSelected ? 'fill-ivory/5 stroke-ivory' : 'fill-transparent stroke-mute'} ${clickable ? 'cursor-pointer' : ''}`}
               />
-              {full && (
+              {full && mode !== 'draw' && (
                 <polygon
                   points={points}
                   fill="none"
@@ -53,20 +204,70 @@ function RoiCanvas({ rois, selectedKey, onSelect }: RoiCanvasProps) {
             </g>
           )
         })}
+
+        {mode === 'draw' && drawPreview.length > 1 && (
+          <polyline
+            points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
+            fill="none"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+            className="stroke-ivory"
+          />
+        )}
       </svg>
 
-      {ordered.map((roi) => (
-        <RoiLabel key={roi.key} roi={roi} selected={roi.key === selectedKey} onSelect={onSelect} />
-      ))}
+      {mode !== 'draw' &&
+        ordered.map((roi) => (
+          <RoiLabel key={roi.key} roi={roi} selected={roi.key === selectedKey} onSelect={onSelect} />
+        ))}
 
-      {selected?.polygon.map(([x, y], i) => (
-        <span
-          key={i}
-          aria-hidden
-          style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
-          className="pointer-events-none absolute size-2 -translate-1/2 border border-ivory bg-night"
-        />
-      ))}
+      {/* 고른 ROI의 꼭짓점. 꼭짓점 편집 때만 끌 수 있다 */}
+      {selected != null &&
+        mode !== 'draw' &&
+        selected.polygon.map(([x, y], i) => (
+          <span
+            key={i}
+            aria-hidden
+            onPointerDown={editing ? (e) => startDrag(e, i) : undefined}
+            style={{ left: pct(x), top: pct(y) }}
+            className={`absolute -translate-1/2 border border-ivory ${
+              editing
+                ? `size-2.5 cursor-move ${selectedVertex === i ? 'bg-ivory' : 'bg-night'}`
+                : 'pointer-events-none size-2 bg-night'
+            }`}
+          />
+        ))}
+
+      {/* 꼭짓점 편집: 변 가운데 점을 끌면 꼭짓점이 생긴다 */}
+      {editing &&
+        selected.polygon.map(([x, y], i) => {
+          const [nx, ny] = selected.polygon[(i + 1) % selected.polygon.length]
+          const mid: RoiPoint = [(x + nx) / 2, (y + ny) / 2]
+          return (
+            <span
+              key={`mid-${i}`}
+              aria-hidden
+              onPointerDown={(e) => startDrag(e, i + 1, mid)}
+              style={{ left: pct(mid[0]), top: pct(mid[1]) }}
+              className="absolute size-2 -translate-1/2 cursor-copy rounded-full border border-ivory/70 bg-night/80"
+            />
+          )
+        })}
+
+      {/* 그리는 중인 꼭짓점. 첫 점은 크게(누르면 완료) */}
+      {mode === 'draw' &&
+        drawPoints.map(([x, y], i) => (
+          <span
+            key={i}
+            aria-hidden
+            style={{ left: pct(x), top: pct(y) }}
+            className={`pointer-events-none absolute -translate-1/2 border border-ivory ${
+              i === 0 && closable ? 'size-3.5 rounded-full bg-ivory/30' : 'size-2 bg-night'
+            }`}
+          />
+        ))}
     </div>
   )
 }
@@ -93,9 +294,9 @@ function RoiLabel({ roi, selected, onSelect }: RoiLabelProps) {
       type="button"
       tabIndex={-1}
       onClick={() => onSelect(roi.key)}
-      style={{ left: `${left * 100}%`, top: `${top * 100}%` }}
+      style={{ left: pct(left), top: pct(top) }}
       className={`absolute mt-1.5 ml-1.5 rounded-sm px-1 text-[11px] leading-4 whitespace-nowrap ${
-        selected ? 'bg-ivory font-bold text-night' : 'text-mute hover:text-ivory'
+        selected ? 'bg-ivory font-bold text-night' : 'bg-night/40 text-mute hover:text-ivory'
       } ${roi.enabled ? '' : 'opacity-40'}`}
     >
       {selected ? `${name} · 선택됨` : name}
