@@ -209,6 +209,8 @@ def test_seed_cameras_is_idempotent():
         assert cfg["config_version"] is None and cfg["updated_at"] is None
         assert cfg["common"] is None
         assert [r["roi_id"] for r in cfg["rois"]] == ["roi-full"]
-        assert cfg["rois"][0]["rules"] == [{"type": "fall", "schedule": None}]
+        assert cfg["rois"][0]["rules"] == [
+            {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
+        ]
 
     run_in_rollback(fn)
