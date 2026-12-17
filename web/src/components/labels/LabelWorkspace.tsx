@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client.ts'
 import { useEventDetail } from '../../hooks/useEventDetail.ts'
 import { useLabelShortcuts } from '../../hooks/useLabelShortcuts.ts'
-import { useRoiConfig } from '../../hooks/useRoiConfig.ts'
 import { saveLabelFailure, useSaveLabel } from '../../hooks/useSaveLabel.ts'
 import { notFoundMessage } from '../../lib/apiErrorMessage.ts'
 import {
@@ -29,7 +28,6 @@ interface LabelWorkspaceProps {
   total: number
   /** 대기열 위 제목·필터 영역. 진행률(제목 줄 오른쪽)을 받아 그린다 */
   renderTop: (progress: ReactNode) => ReactNode
-  onExit: () => void
 }
 
 /** 이 화면에서 저장한 값으로 입력칸을 다시 채운다 (저장한 항목을 다시 열었을 때) */
@@ -42,12 +40,12 @@ const outcomeOf = (body: LabelPutRequest): QueueOutcome =>
   body.label === 'PERSON' ? 'person' : 'false_positive'
 
 // W-05 검토 한 회차 (화면설계서 W-05 #1·#3~#10)
-// 필터가 바뀌면 감싼 쪽이 key로 새로 만들어 진행 상태(입력·건너뜀·현재 위치)가 처음부터 시작한다
-// - 저장: L-01 성공 → 행 상태 갱신 → 다음 처리 안 한 항목. 실패면 입력을 그대로 두고 패널에 안내
-// - 건너뛰기: 서버에 저장하지 않고 이 회차에서만 센다
+// 필터·정렬이 바뀌면 감싼 쪽이 key로 새로 만들어 진행 상태(입력 건수·현재 위치)가 처음부터 시작한다
+// - 저장: L-01 성공 → 행 상태 갱신 → 다음 미입력 항목. 실패면 입력을 그대로 두고 패널에 안내
+// - [건너뛰기]는 두지 않는다(12/17 팀 결정). 판단이 애매하면 대기열에서 다른 행을 눌러 옮긴다
 // - 행을 누르면 그 항목으로 옮기고 고르던 값은 버린다(이 회차에 저장한 항목이면 저장한 값으로 채움)
 // - 저장 중에는 다른 항목으로 옮기거나 단축키를 쓰지 않는다
-function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps) {
+function LabelWorkspace({ items, total, renderTop }: LabelWorkspaceProps) {
   const ids = items.map((item) => item.event_id)
   const [currentIndex, setCurrentIndex] = useState<number | null>(items.length > 0 ? 0 : null)
   const [outcomes, setOutcomes] = useState<Record<string, QueueOutcome>>({})
@@ -59,13 +57,10 @@ function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps
   const eventId = current?.event_id ?? null
   const detailQuery = useEventDetail(eventId)
   const detail = detailQuery.data?.event_id === eventId ? detailQuery.data : undefined
-  const rois = useRoiConfig(detail?.camera_id ?? null)
-  const roi = rois.data?.rois.find((r) => r.roi_id === detail?.roi_id) ?? null
-  const roiName = roi?.name ?? detail?.roi_id ?? '—'
+  // 감시 구역(ROI)은 W-05 영상에 그리지 않아 R-01을 조회하지 않는다(12/17 팀 결정). 정보 카드의 ROI는 roi_id로 보인다
+  const roiName = detail?.roi_id ?? '—'
 
-  const values = Object.values(outcomes)
-  const savedCount = values.filter((o) => o !== 'skipped').length
-  const skippedCount = values.length - savedCount
+  const savedCount = Object.keys(outcomes).length
 
   const goTo = (index: number | null, bodies: Record<string, LabelPutRequest> = savedBodies) => {
     setCurrentIndex(index)
@@ -97,19 +92,10 @@ function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps
     )
   }
 
-  const onSkip = () => {
-    if (currentIndex == null || eventId == null || save.isPending) return
-    // 이 회차에 이미 저장한 항목은 건너뜀으로 바꾸지 않고 다음으로만 옮긴다
-    const nextOutcomes = outcomes[eventId] == null ? { ...outcomes, [eventId]: 'skipped' as const } : outcomes
-    setOutcomes(nextOutcomes)
-    goNext(currentIndex, nextOutcomes)
-  }
-
   useLabelShortcuts(
     {
       onPerson: () => setDraft((d) => chooseLabel(d, 'PERSON')),
       onFalsePositive: () => setDraft((d) => chooseLabel(d, 'FALSE_POSITIVE')),
-      onSkip,
     },
     currentIndex != null && !save.isPending,
   )
@@ -119,7 +105,7 @@ function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps
   return (
     <>
       {renderTop(
-        <LabelProgress total={total} currentIndex={currentIndex} saved={savedCount} skipped={skippedCount} />,
+        <LabelProgress total={total} currentIndex={currentIndex} saved={savedCount} />,
       )}
 
       <div className="grid grid-cols-[clamp(260px,21vw,360px)_minmax(0,1fr)_clamp(320px,24vw,420px)] items-stretch gap-4">
@@ -127,31 +113,22 @@ function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps
           items={items}
           outcomes={outcomes}
           currentIndex={currentIndex}
-          saved={savedCount}
-          skipped={skippedCount}
           onSelect={(index) => {
             if (!save.isPending) goTo(index)
           }}
         />
 
         {currentIndex == null ? (
-          // TODO(임시 문구, #193): 대기열을 모두 확인했을 때 문구는 화면설계서에 없다
+          // TODO(임시 문구, #193): 대기열에 모두 라벨을 입력했을 때 문구는 화면설계서에 없다
           <div className="col-span-2 flex flex-col items-center justify-center gap-4 rounded-xl border border-line2 bg-panel">
-            <p className="text-sm text-mute">대기열의 이벤트를 모두 확인했습니다.</p>
-            <button
-              type="button"
-              onClick={onExit}
-              className="h-9 rounded-full border border-line2 px-5 text-sm font-bold text-ivory hover:bg-line"
-            >
-              나가기
-            </button>
+            <p className="text-sm text-mute">대기열의 이벤트에 모두 라벨을 입력했습니다.</p>
           </div>
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-4">
               {detail != null ? (
                 <>
-                  <LabelVideoPanel key={detail.event_id} query={detailQuery} detail={detail} roi={roi} />
+                  <LabelVideoPanel key={detail.event_id} query={detailQuery} detail={detail} />
                   <LabelInfoCards query={detailQuery} detail={detail} roiName={roiName} />
                 </>
               ) : (
@@ -166,7 +143,6 @@ function LabelWorkspace({ items, total, renderTop, onExit }: LabelWorkspaceProps
               failure={failure}
               failureMessage={save.error instanceof ApiError ? save.error.message : null}
               onSave={onSave}
-              onSkip={onSkip}
             />
           </>
         )}

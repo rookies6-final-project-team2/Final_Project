@@ -21,10 +21,15 @@ interface EventClipPlayerProps {
   detail: EventDetail
   /** E-02 다시 불러오기 (녹화 반영 대기, 구간 변경) */
   refetch: () => Promise<unknown>
-  /** 이 이벤트의 ROI (R-01). 찾지 못하면 null */
+  /** 이 이벤트의 ROI (R-01). 찾지 못했거나 감시 구역을 그리지 않는 화면이면 null */
   roi: Roi | null
   /** 영상 위아래에 놓이는 다른 요소의 높이 합(px). 화면마다 달라 감싼 쪽이 준다. 기본은 W-03 배치 */
   reservedHeight?: number
+  /**
+   * "탐지 박스"·"감시 구역" 켜고 끄기를 보일지. 기본 true(W-03)
+   * false면 토글 없이 탐지 박스를 항상 그린다(W-05 라벨 검토, 12/17 팀 결정). 감시 구역은 roi를 넘긴 경우에만 그린다
+   */
+  showOverlayToggles?: boolean
 }
 
 /**
@@ -63,7 +68,13 @@ const toggleClass = 'flex cursor-pointer items-center gap-1.5 text-[13px] text-m
 // - bbox: 재생 중인 구간 시작 시각 + video.currentTime × 1000으로 E-03 프레임을 찾는다 (lib/detectionAt.ts)
 // - 재생이 실패하면 같은 주소의 오류 코드를 한 번 확인해 6장 문구로 나눈다(<video>는 응답 코드를 알려 주지 않음)
 //   같은 출처 주소일 때만 확인한다. TODO(팀 확인, #164): S3 presigned URL(clip.url)은 다른 출처라 CORS로 확인할 수 없어 일반 오류 문구
-function EventClipPlayer({ detail, refetch, roi, reservedHeight = W03_RESERVED_HEIGHT }: EventClipPlayerProps) {
+function EventClipPlayer({
+  detail,
+  refetch,
+  roi,
+  reservedHeight = W03_RESERVED_HEIGHT,
+  showOverlayToggles = true,
+}: EventClipPlayerProps) {
   const playback = clipPlayback(detail)
   const segments = playback.kind === 'play' ? playback.segments : []
   const segmentsKey = segments.map((s) => s.src).join('|')
@@ -334,26 +345,28 @@ function EventClipPlayer({ detail, refetch, roi, reservedHeight = W03_RESERVED_H
         <p className="text-[13px] text-mute tabular-nums">
           {formatClock(elapsed)} / {formatClock(total)}
         </p>
-        <div className="ml-auto flex items-center gap-4">
-          <label className={toggleClass}>
-            <input
-              type="checkbox"
-              checked={showBoxes}
-              onChange={(e) => setShowBoxes(e.target.checked)}
-              className="size-3.5 accent-ivory"
-            />
-            탐지 박스
-          </label>
-          <label className={toggleClass}>
-            <input
-              type="checkbox"
-              checked={showRoi}
-              onChange={(e) => setShowRoi(e.target.checked)}
-              className="size-3.5 accent-ivory"
-            />
-            감시 구역
-          </label>
-        </div>
+        {showOverlayToggles && (
+          <div className="ml-auto flex items-center gap-4">
+            <label className={toggleClass}>
+              <input
+                type="checkbox"
+                checked={showBoxes}
+                onChange={(e) => setShowBoxes(e.target.checked)}
+                className="size-3.5 accent-ivory"
+              />
+              탐지 박스
+            </label>
+            <label className={toggleClass}>
+              <input
+                type="checkbox"
+                checked={showRoi}
+                onChange={(e) => setShowRoi(e.target.checked)}
+                className="size-3.5 accent-ivory"
+              />
+              감시 구역
+            </label>
+          </div>
+        )}
       </div>
     </div>
   )

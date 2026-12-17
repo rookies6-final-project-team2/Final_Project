@@ -10,7 +10,7 @@ import StatusChip from '../StatusChip.tsx'
 interface LabelInfoCardsProps {
   query: UseQueryResult<EventDetail>
   detail: EventDetail
-  /** R-01 rois[].name. 찾지 못하면 roi_id */
+  /** ROI 표시 이름. W-05는 R-01을 조회하지 않아 roi_id를 넘긴다 */
   roiName: string
 }
 

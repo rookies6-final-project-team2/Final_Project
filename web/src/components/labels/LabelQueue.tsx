@@ -16,17 +16,15 @@ interface LabelQueueProps {
   outcomes: Record<string, QueueOutcome>
   /** 지금 보는 항목 위치. 다 돌았으면 null */
   currentIndex: number | null
-  saved: number
-  skipped: number
   onSelect: (index: number) => void
 }
 
 // 검토 대기열 (화면설계서 W-05 #3, Figma "W-05_라벨 검토")
 // 행: "발생 시각 카메라 · 종류" / "VLM 결과 · 관제 판단" / 배회·쓰러짐의 권고와 판단이 다르면 "권고·판단 불일치"
-// 오른쪽 상태: ✓ 사람 / 오탐 / 건너뜀 / 검토 중은 칩, 미입력은 글자
+// 오른쪽 상태: ✓ 사람 / 오탐 / 검토 중은 칩, 미입력은 글자. 입력 건수는 진행률에만 둔다(12/17 팀 의견)
 // 행을 누르면 그 항목으로 옮긴다. 지금 항목이 바뀌면 보이는 곳으로 스크롤한다
 // 목록 높이는 가운데 열 높이를 따르고, 넘치면 상자 안에서 스크롤한다(감싼 칸이 높이를 정하도록 absolute)
-function LabelQueue({ items, outcomes, currentIndex, saved, skipped, onSelect }: LabelQueueProps) {
+function LabelQueue({ items, outcomes, currentIndex, onSelect }: LabelQueueProps) {
   const listRef = useRef<HTMLOListElement>(null)
   const currentRef = useRef<HTMLButtonElement>(null)
   // scrollIntoView는 창까지 함께 스크롤하므로 목록 상자만 움직인다
@@ -49,9 +47,6 @@ function LabelQueue({ items, outcomes, currentIndex, saved, skipped, onSelect }:
           </h2>
           <span className="min-w-5 rounded-full bg-raised px-1.5 text-center text-xs text-ivory tabular-nums">
             {items.length}
-          </span>
-          <span className="ml-auto text-xs text-mute tabular-nums">
-            입력 {saved} · 건너뜀 {skipped}
           </span>
         </div>
         <ol ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto">

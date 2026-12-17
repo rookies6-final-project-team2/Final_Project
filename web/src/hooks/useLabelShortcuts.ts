@@ -5,8 +5,6 @@ export interface LabelShortcutHandlers {
   onPerson: () => void
   /** 2: 오탐 */
   onFalsePositive: () => void
-  /** S: 건너뛰기 */
-  onSkip: () => void
 }
 
 /** 글자를 입력하는 곳에 초점이 있으면 단축키를 쓰지 않는다 (기타 메모 입력칸 등) */
@@ -17,10 +15,10 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * W-05 단축키 1·2·S (화면설계서 W-05 #6·#10)
+ * W-05 단축키 1·2 (화면설계서 W-05 #6). S(건너뛰기)는 [건너뛰기]를 두지 않아 쓰지 않는다(12/17 팀 결정)
  * - 입력칸에 초점이 있거나 Ctrl·Alt·Meta를 함께 누르면 쓰지 않는다(브라우저 단축키와 겹치지 않게)
  * - 키를 누르고 있어 반복되는 입력은 무시한다
- * - enabled가 false면(저장 중, 대기열 끝, 팝업 등) 듣지 않는다
+ * - enabled가 false면(저장 중, 대기열 끝 등) 듣지 않는다
  */
 export function useLabelShortcuts(handlers: LabelShortcutHandlers, enabled: boolean) {
   // 매 렌더 새 함수가 와도 리스너를 다시 달지 않도록 최신 값만 기억한다
@@ -37,7 +35,6 @@ export function useLabelShortcuts(handlers: LabelShortcutHandlers, enabled: bool
       const key = e.key.toLowerCase()
       if (key === '1') ref.current.onPerson()
       else if (key === '2') ref.current.onFalsePositive()
-      else if (key === 's') ref.current.onSkip()
       else return
       e.preventDefault()
     }

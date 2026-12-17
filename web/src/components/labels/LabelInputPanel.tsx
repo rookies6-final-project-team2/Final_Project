@@ -23,7 +23,6 @@ interface LabelInputPanelProps {
   /** invalid일 때 보여 줄 서버 message */
   failureMessage: string | null
   onSave: () => void
-  onSkip: () => void
 }
 
 /** 화면설계서 6장 "서버 오류" */
@@ -49,7 +48,8 @@ const comparisonBoxClass = {
 // 라벨 입력 (화면설계서 W-05 #6~#10, 7장 "라벨 검토 질문"·"기타 메모 입력칸", Figma "W-05_라벨 검토"·"_기타 선택")
 // - [1 사람]·[2 오탐] (단축키는 페이지가 듣는다), 오탐이면 원인 칩 1개 필수, 기타일 때만 메모 입력칸
 // - VLM 판정과 일치·불일치 (결과가 없으면 안내 문구)
-// - [건너뛰기 S]·[저장하고 다음]. 오탐인데 원인을 안 고르면 저장 비활성. 저장 실패는 버튼 위에 안내
+// - [저장](저장 뒤 다음 미입력 항목으로 옮김). 오탐인데 원인을 안 고르면 저장 비활성. 저장 실패는 버튼 위에 안내
+// - [건너뛰기 S]는 두지 않는다(12/17 팀 결정)
 function LabelInputPanel({
   draft,
   onDraftChange,
@@ -58,7 +58,6 @@ function LabelInputPanel({
   failure,
   failureMessage,
   onSave,
-  onSkip,
 }: LabelInputPanelProps) {
   const titleId = useId()
   const causeId = useId()
@@ -168,25 +167,14 @@ function LabelInputPanel({
             {errorText}
           </p>
         )}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            aria-keyshortcuts="S"
-            onClick={onSkip}
-            disabled={saving}
-            className="h-11 shrink-0 rounded-full border border-line2 px-5 text-sm font-bold text-ivory hover:bg-line disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            건너뛰기 S
-          </button>
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saving || !canSaveDraft(draft)}
-            className="h-11 flex-1 rounded-full bg-ivory text-sm font-bold text-night hover:bg-ivory/85 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {saving ? '저장 중…' : '저장하고 다음'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving || !canSaveDraft(draft)}
+          className="h-11 rounded-full bg-ivory text-sm font-bold text-night hover:bg-ivory/85 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {saving ? '저장 중…' : '저장'}
+        </button>
       </div>
     </section>
   )

@@ -5,32 +5,29 @@ interface LabelProgressProps {
   currentIndex: number | null
   /** 이 화면에서 저장한 건수 */
   saved: number
-  /** 이 화면에서 건너뛴 건수 */
-  skipped: number
 }
 
-// 진행률 (화면설계서 W-05 #1, Figma "W-05_라벨 검토"): "미입력 n건 중 k번째", 입력·건너뜀 건수, 진행 막대
-// 막대는 처리한 건수(입력 + 건너뜀) / n
-// TODO(임시 문구, #193): 모두 확인한 뒤의 진행률 문구는 화면설계서에 없다
-function LabelProgress({ total, currentIndex, saved, skipped }: LabelProgressProps) {
-  const done = saved + skipped
-  const ratio = total > 0 ? Math.min(1, done / total) : 0
-  const title = currentIndex == null ? `미입력 ${total}건 모두 확인` : `미입력 ${total}건 중 ${currentIndex + 1}번째`
+// 진행률 (화면설계서 W-05 #1, Figma "W-05_라벨 검토"): "미입력 n건 중 k번째", 입력 건수, 진행 막대
+// 막대는 저장한 건수 / n. "입력 n"은 막대와 함께 여기에만 둔다(대기열 머리줄에는 두지 않음, 12/17 팀 의견)
+// TODO(임시 문구, #193): 모두 입력한 뒤의 진행률 문구는 화면설계서에 없다
+function LabelProgress({ total, currentIndex, saved }: LabelProgressProps) {
+  const ratio = total > 0 ? Math.min(1, saved / total) : 0
+  const title = currentIndex == null ? `미입력 ${total}건 모두 입력` : `미입력 ${total}건 중 ${currentIndex + 1}번째`
 
   return (
-    <div className="flex w-[clamp(280px,24vw,360px)] flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+    // 필터 줄 오른쪽 끝(ml-auto). 줄바꿈 판단은 240px 기준이라 그만큼 남으면 같은 줄에 남고,
+    // 남는 자리만큼 clamp(280px, 24vw, 360px)까지 늘어난다(자리가 모자라면 막대가 240px까지 줄어든 모양)
+    <div className="ml-auto flex max-w-[clamp(280px,24vw,360px)] flex-[1_1_240px] flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3 text-[13px] whitespace-nowrap">
         <span className="font-bold text-ivory tabular-nums">{title}</span>
-        <span className="text-mute tabular-nums">
-          입력 {saved} · 건너뜀 {skipped}
-        </span>
+        <span className="text-mute tabular-nums">입력 {saved}</span>
       </div>
       <div
         role="progressbar"
         aria-label="라벨 검토 진행률"
         aria-valuemin={0}
         aria-valuemax={total}
-        aria-valuenow={done}
+        aria-valuenow={saved}
         className="h-1 overflow-hidden rounded-full bg-line2"
       >
         <div style={{ width: `${ratio * 100}%` }} className="h-full rounded-full bg-ivory transition-[width]" />

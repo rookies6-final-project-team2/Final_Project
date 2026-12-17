@@ -24,16 +24,15 @@ export function falsePositiveTypeLabel(value: string | null | undefined): string
 // ── 대기열 행 (화면설계서 W-05 #3) ──
 
 /**
- * 이 화면에서 처리한 결과. 건너뜀은 서버에 저장하지 않는다
- * 처리하지 않은 항목은 값이 없다(미입력, 현재 항목이면 검토 중)
+ * 이 화면에서 저장한 결과. 저장하지 않은 항목은 값이 없다(미입력, 현재 항목이면 검토 중)
+ * 건너뜀은 두지 않는다(12/17 팀 결정)
  */
-export type QueueOutcome = 'person' | 'false_positive' | 'skipped'
+export type QueueOutcome = 'person' | 'false_positive'
 
-/** 대기열 행 상태 칩 (Figma "W-05_라벨 검토": ✓사람 / 건너뜀 / 검토 중 / 미입력) */
+/** 대기열 행 상태 칩 (Figma "W-05_라벨 검토": ✓사람 / 오탐 / 검토 중 / 미입력. 건너뜀은 쓰지 않음) */
 export function queueStatusDisplay(outcome: QueueOutcome | undefined, current: boolean): StatusDisplay {
   if (outcome === 'person') return { label: '✓ 사람', tone: 'green' }
   if (outcome === 'false_positive') return { label: '오탐', tone: 'amber' }
-  if (outcome === 'skipped') return { label: '건너뜀', tone: 'gray' }
   if (current) return { label: '검토 중', tone: 'gray' }
   return { label: '미입력', tone: 'gray' }
 }
@@ -79,8 +78,8 @@ export function hasRecommendationMismatch(item: QueueItemFields): boolean {
 }
 
 /**
- * 다음에 볼 항목 위치. from 뒤에서 처리하지 않은 첫 항목, 없으면 앞에서 찾고, 모두 처리했으면 -1
- * 건너뛴 항목은 다시 고르지 않는다(대기열에서 직접 누르면 다시 볼 수 있다)
+ * 저장 뒤 옮길 항목 위치. from 뒤에서 저장하지 않은 첫 항목, 없으면 앞에서 찾고, 모두 저장했으면 -1
+ * 그냥 지나친(행을 눌러 옮긴) 항목도 저장하지 않았으면 다시 고른다
  */
 export function nextUnhandledIndex(
   eventIds: string[],
@@ -122,7 +121,7 @@ export function showsMemo(draft: LabelDraft): boolean {
   return draft.label === 'FALSE_POSITIVE' && draft.falsePositiveType === 'other'
 }
 
-/** [저장하고 다음] 활성 조건: 사람, 또는 원인을 고른 오탐 (화면설계서 W-05 #10) */
+/** [저장] 활성 조건: 사람, 또는 원인을 고른 오탐 (화면설계서 W-05 #10) */
 export function canSaveDraft(draft: LabelDraft): boolean {
   if (draft.label === 'PERSON') return true
   return draft.label === 'FALSE_POSITIVE' && draft.falsePositiveType != null

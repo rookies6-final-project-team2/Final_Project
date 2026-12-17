@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import LabelFilterBar from '../components/labels/LabelFilterBar.tsx'
 import LabelWorkspace from '../components/labels/LabelWorkspace.tsx'
 import { useLabelQueue, type LabelQueueFilters } from '../hooks/useLabelQueue.ts'
 import {
-  DEFAULT_FILTERS,
   filtersToQuery,
   parseListParams,
   serializeListParams,
@@ -26,16 +25,13 @@ function serializeLabelParams(filters: EventListFilters, sort: ListSort): URLSea
   return sp
 }
 
-/** [나가기]: W-02 판단 완료 탭 (화면설계서 2.1) */
-const DONE_TAB_PATH = `/events?${serializeListParams({ tab: 'done', sort: 'desc', filters: DEFAULT_FILTERS })}`
-
 // W-05 라벨 검토 (화면설계서 W-05, API 설계서 7.5, Figma 디자인 v0.3 "W-05_라벨 검토"·"_기타 선택")
-// 제목·설명 / 진행률·[나가기] / 필터 / 대기열 · 영상·정보 카드 · 라벨 입력
-// 이동 경로는 두지 않는다(12/17 팀 결정). 제목은 다른 화면처럼 본문 여백 바로 아래에서 시작한다
+// 제목 / 필터·진행률 / 대기열 · 영상·정보 카드 · 라벨 입력
+// 이동 경로·설명 문장·[나가기]는 두지 않는다(12/17 팀 결정). 화면 이동은 헤더 메뉴로 한다(들어올 때는 "라벨 검토")
+// 제목은 다른 화면처럼 본문 여백 바로 아래에서 시작한다
 // 필터(기간·카메라·종류)·정렬은 W-02와 같은 URL 키로 두어 새로고침해도 유지한다
 // 대기열은 E-01 label=none&sort=(기본 asc) (1차는 관제 판단 조건 없음, 12/17 결정). 필터·정렬이 바뀌면 대기열을 새로 받고 검토 회차를 새로 시작한다
 function LabelReviewPage() {
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { filters } = parseListParams(searchParams)
   const sort = parseLabelSort(searchParams)
@@ -55,31 +51,16 @@ function LabelReviewPage() {
   const changeSort = (next: ListSort) => {
     setSearchParams(serializeLabelParams(filters, next), { replace: true })
   }
-  const exit = () => navigate(DONE_TAB_PATH)
 
   const renderTop = (progress: ReactNode) => (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <h1 className="text-xl font-bold text-ivory">라벨 검토</h1>
-          {/* Figma 문구는 "판단 완료 이벤트의…". 1차 대기열은 판단 대기도 포함해(12/17 결정) 대상을 넓혀 적는다
-              TODO(문서 확인, #193): D-01·D-02 구현 뒤 대기열 조건과 함께 문구 재검토 */}
-          <p className="text-[13px] text-mute">
-            라벨이 없는 이벤트의 탐지 결과를 입력하십시오. 입력한 라벨은 모델 개선 데이터로 활용됩니다.
-          </p>
-        </div>
-        <div className="flex items-center gap-5">
-          {progress}
-          <button
-            type="button"
-            onClick={exit}
-            className="h-9 rounded-full border border-line2 px-5 text-sm font-bold text-ivory hover:bg-line"
-          >
-            나가기
-          </button>
-        </div>
+      <h1 className="text-xl font-bold text-ivory">라벨 검토</h1>
+      {/* 필터는 왼쪽, 진행률은 오른쪽 끝(W-02 필터 줄의 정렬·초기화 배치와 같음)
+          자리가 모자라면 진행 막대가 먼저 줄고, 그래도 모자라면 진행률이 다음 줄 오른쪽으로 넘어간다 */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <LabelFilterBar filters={filters} onChange={changeFilters} sort={sort} onSortChange={changeSort} />
+        {progress}
       </div>
-      <LabelFilterBar filters={filters} onChange={changeFilters} sort={sort} onSortChange={changeSort} />
     </div>
   )
 
@@ -121,7 +102,6 @@ function LabelReviewPage() {
         items={queue.data.items}
         total={queue.data.total}
         renderTop={renderTop}
-        onExit={exit}
       />
     </div>
   )
