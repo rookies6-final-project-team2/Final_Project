@@ -668,9 +668,10 @@ const scenarioEvents: EventListItem[] = [
     priority: 'NORMAL',
     quick_status: 'PERSON',
     clip_status: 'DONE',
-    dispatch_needed: false,
+    // W-05 "권고·판단 불일치" 확인용: 출동 권고인데 출동 안 함 (화면설계서 W-05 #3)
+    dispatch_needed: true,
     review_status: 'REJECTED',
-    summary: '손님이 진열대 사이에서 상품을 고름',
+    summary: '한 사람이 진열장 앞에서 오래 머무름',
   }),
   buildEvent({
     event_id: 'f801c59f-c126-455d-84e3-5b006d12d48b',

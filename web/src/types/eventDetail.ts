@@ -11,6 +11,7 @@ import type {
   QuickStatus,
   ReviewStatus,
 } from './event.ts'
+import type { FalsePositiveType } from './label.ts'
 
 /** 즉시 판정 결과. 결과가 없으면 summary·confidence는 null */
 export interface QuickResult {
@@ -95,7 +96,7 @@ export interface EventDispatch {
 /** 관제 라벨 (API 설계서 7.5) */
 export interface OperatorLabelInfo {
   label: OperatorLabel
-  false_positive_type: string | null
+  false_positive_type: FalsePositiveType | null
   memo: string | null
   labeled_by: string | null
   labeled_at: number | null
