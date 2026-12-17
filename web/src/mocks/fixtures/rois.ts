@@ -1,6 +1,6 @@
 import type { Roi, RoiConfig } from '../../types/roi.ts'
 
-// R-01 mock (API 설계서 6장)
+// R-01 mock 초기값 (API 설계서 6장). 저장(R-02)한 값은 handlers/rois.ts의 탭 안 저장소에 둔다
 // cam1의 roi-store·roi-entrance·roi-full 좌표와 규칙은 backend/app/mock.py(W-03 개발용 조회 서버)와 같게 둔다
 // 화면 확인용 추가 데이터 (원본 mock 아님): cam2의 roi-display. 이벤트 mock(fixtures/events.ts)이 이 ROI를 쓴다
 // common은 화면설계서 W-04 "저장 전 초기값"의 판정 정의서 기본값(추적 유지 1.5초, 재알림 대기 10초)
@@ -12,8 +12,8 @@ const INTRUSION = { type: 'intrusion', min_ms: 1000, clear_ms: 2000, schedule: n
 const LOITERING = { type: 'loitering', dwell_ms: 30000, clear_ms: 3000, schedule: null }
 const LEAVING = { type: 'leaving', requires: 'intrusion', lookback_ms: 600_000, schedule: null }
 
-/** 카메라 등록 시 백엔드가 만드는 화면 전체 ROI (API 설계서 6장) */
-const ROI_FULL: Roi = {
+/** 카메라 등록 시 백엔드가 만드는 화면 전체 ROI (API 설계서 6장). 쓰러짐 판정 키는 실험 후 확정이라 넣지 않는다 */
+export const ROI_FULL: Roi = {
   roi_id: 'roi-full',
   name: '화면 전체',
   polygon: [
@@ -83,4 +83,19 @@ export const mockRoiConfigs: Record<string, RoiConfig> = {
     ],
     applied: null,
   },
+}
+
+/**
+ * 저장 전 상태 (API 설계서 6장 12/10): config_version·updated_at·common은 null, rois는 roi-full 하나
+ * 화면 확인용: 콘솔 __mockRoi.reset(cameraId)로 쓴다 (handlers/rois.ts)
+ */
+export function unsavedRoiConfig(cameraId: string): RoiConfig {
+  return {
+    camera_id: cameraId,
+    config_version: null,
+    updated_at: null,
+    common: null,
+    rois: [structuredClone(ROI_FULL)],
+    applied: null,
+  }
 }
