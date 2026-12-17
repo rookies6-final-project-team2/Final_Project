@@ -1,0 +1,9 @@
+// W-04 입력칸 모양 (Figma 디자인 v0.3 "W-04_ROI설정": 입력칸 높이 34·글자 13, 이름 12)
+
+export const fieldLabelClass = 'mb-1.5 block text-xs text-faint'
+
+export function inputClass(invalid: boolean): string {
+  return `h-[34px] w-full rounded-lg border bg-night px-3 text-[13px] text-ivory placeholder:text-faint focus:outline-none ${
+    invalid ? 'border-red' : 'border-line2 focus:border-mute'
+  }`
+}

@@ -198,6 +198,12 @@ function comparable(draft: ConfigDraft): string {
   })
 }
 
+/** 범위 안내용 초 → "10초", "10분" */
+function secRangeLabel(sec: number | undefined): string {
+  if (sec == null) return ''
+  return sec >= 60 && sec % 60 === 0 ? `${sec / 60}분` : `${sec}초`
+}
+
 /** 저장 안 한 변경이 있는지 */
 export function isDraftDirty(draft: ConfigDraft, saved: ConfigDraft): boolean {
   return comparable(draft) !== comparable(saved)
@@ -242,7 +248,7 @@ export function validateDraft(draft: ConfigDraft): DraftErrors {
           (field.maxSec != null && sec > field.maxSec)
         ) {
           // 배회 체류 시간 10초~10분 (API 설계서 6장 R-02)
-          errors[path] = `${field.minSec}초~${field.maxSec}초 사이로 입력하십시오.`
+          errors[path] = `${secRangeLabel(field.minSec)}~${secRangeLabel(field.maxSec)} 사이로 입력하십시오.`
         }
       }
       const scheduleError = validateSchedule(rule.schedule)
