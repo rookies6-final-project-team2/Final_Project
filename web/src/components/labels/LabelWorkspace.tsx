@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client.ts'
 import { useEventDetail } from '../../hooks/useEventDetail.ts'
 import { useLabelShortcuts } from '../../hooks/useLabelShortcuts.ts'
+import { useRoiConfig } from '../../hooks/useRoiConfig.ts'
 import { saveLabelFailure, useSaveLabel } from '../../hooks/useSaveLabel.ts'
 import { notFoundMessage } from '../../lib/apiErrorMessage.ts'
 import {
@@ -57,8 +58,11 @@ function LabelWorkspace({ items, total, renderTop }: LabelWorkspaceProps) {
   const eventId = current?.event_id ?? null
   const detailQuery = useEventDetail(eventId)
   const detail = detailQuery.data?.event_id === eventId ? detailQuery.data : undefined
-  // 감시 구역(ROI)은 W-05 영상에 그리지 않아 R-01을 조회하지 않는다(12/17 팀 결정). 정보 카드의 ROI는 roi_id로 보인다
-  const roiName = detail?.roi_id ?? '—'
+  // R-01은 정보 카드의 ROI 이름(rois[].name)을 찾는 데만 쓴다. 감시 구역은 영상에 그리지 않는다(12/17 팀 결정)
+  // W-03과 같이 R-01 실패·ROI 없음·이름 없음이면 roi_id로 보인다
+  const rois = useRoiConfig(detail?.camera_id ?? null)
+  const roiName =
+    rois.data?.rois.find((r) => r.roi_id === detail?.roi_id)?.name?.trim() || detail?.roi_id || '—'
 
   const savedCount = Object.keys(outcomes).length
 
