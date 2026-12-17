@@ -133,7 +133,7 @@ export function configToDraft(config: RoiConfig): ConfigDraft {
  * 규칙 편집 값 → R-02 규칙
  * - 모르는 유형은 받은 그대로
  * - 화면에 없는 키(aspect_ratio_min 등)는 원본 값을 유지
- * - 빈칸을 허용하는 키(쓰러짐)는 빈칸이면 키를 빼서 엔진 기본값을 쓴다
+ * - 빈칸을 허용하는 키(쓰러짐)는 빈칸이면 키를 뺀다. 문서상 엔진 기본값을 쓴다(판정 정의서 3.2, MQTT 규격서 3.4. 엔진 확인은 roiRules.ts TODO)
  * 검증하지 않은 값은 숫자가 아니면 키를 빼므로, 저장 전에 validateDraft를 먼저 거친다
  */
 export function draftToRule(draft: RuleDraft): RoiRule {

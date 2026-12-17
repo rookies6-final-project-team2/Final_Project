@@ -28,7 +28,7 @@ export interface RoiSchedule {
 
 /**
  * ROI 규칙. type과 판정별 키(판정 정의서 6.1~6.4). schedule이 null이거나 없으면 항상 판정
- * 빠진 키는 엔진이 기본값을 쓴다(판정 정의서 3.2). 모르는 유형·키는 받은 그대로 다시 보낸다
+ * 빠진 키는 문서상 엔진이 기본값을 쓴다(판정 정의서 3.2, MQTT 규격서 3.4. 엔진 확인은 lib/roiRules.ts TODO). 모르는 유형·키는 받은 그대로 다시 보낸다
  */
 export interface RoiRule {
   /** intrusion / loitering / leaving / fall. 그 밖의 값도 올 수 있다 */
