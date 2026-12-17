@@ -42,7 +42,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 ## 실시간 영상(WHEP) 로컬 시험
 대시보드는 C-01의 `webrtc_url`(WHEP 주소)로 MediaMTX에 연결합니다. 값이 `null`이면 연결하지 않고 "영상 연결 전입니다."를 보입니다.
 
-1. 저장소 루트에서 MediaMTX를 켭니다: `docker compose up -d mediamtx`. 브라우저에서 `http://localhost:8889/cam1`이 재생되면 정상입니다 (cam1은 반복 영상. 로컬 cam2는 `CAM2_RTSP_SOURCE`가 비어 있으면 송출이 없어 "영상을 불러오지 못했습니다."로 보입니다)
+1. 저장소 루트에서 MediaMTX를 켭니다: `docker compose up -d mediamtx`. 브라우저에서 `http://localhost:8889/cam1`이 재생되면 정상입니다 (cam1은 반복 영상. 로컬 cam2는 가상 카메라라 `compose.demo.yaml`을 덧붙여 띄울 때만 재생되고, 아니면 "영상을 불러오지 못했습니다."로 보입니다)
 2. mock 모드(`VITE_ENABLE_MOCK=true`)는 mock 카메라의 `webrtc_url`이 `http://localhost:8889/cam1/whep`이라 그대로 재생됩니다
 3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다
 4. 시연 영상(cam1 침입 · 배회, cam2 야간 쓰러짐)으로 볼 때는 `docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx gst-engine`으로 띄웁니다(GPU PC는 `-f compose.gpu.yaml`도 붙임, 영상 파일 준비는 저장소 루트의 `infra/README.md` 2-5)
