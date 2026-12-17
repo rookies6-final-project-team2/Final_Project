@@ -212,7 +212,7 @@ curl "http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/d
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | 브로커 계정 (AWS `backend`). 로컬은 비움 |
 | `MQTT_CA_PATH` | 팀 자체 CA 파일 경로. 값이 있으면 TLS로 접속 |
 | `BACKEND_HOST`, `BACKEND_PORT` | uvicorn 바인딩. 기본 `127.0.0.1`, `8000`. 컨테이너는 Dockerfile이 `BACKEND_HOST=0.0.0.0` |
-| `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 6 |
+| `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 120(5일, 12/17 6시간에서 늘림. 탐지 단계 오탐 후보를 서버가 꺼진 주말을 넘겨 모으기 위함) |
 | `DETECTION_CLEANUP_INTERVAL_SEC` | 삭제 주기. 기본 600 (10분) |
 | `DETECTION_CLEANUP_BATCH_LIMIT` | 1회 삭제 행 수 상한. 기본 100000. 넘는 행은 다음 주기에 지움 |
 | `WEBRTC_BASE_URL` | C-01 `webrtc_url`의 기준 주소. `webrtc_url = {WEBRTC_BASE_URL}/{stream_path}/whep`. 로컬 MediaMTX는 `http://localhost:8889`, AWS는 `https://{host}/webrtc`. 비우면 `webrtc_url`은 null |
@@ -335,7 +335,7 @@ alembic upgrade head && pytest -q
   - `events.false_positive_type`: `operator_label`이 `FALSE_POSITIVE`일 때만 값이 있고, 그때는 필수
 - events·detection_frames는 cameras FK라 등록되지 않은 카메라의 메시지는 저장되지 않습니다(구독 쪽에서 경고 로그만 남김, 3.14).
 - `operators.user_id`, `dispatches.dispatch_id`는 TEXT이고 값은 백엔드가 발급하는 UUID v4 문자열입니다.
-- detection_frames는 `recv_ts` 기준 6시간이 지난 행을 주기적으로 지웁니다(삭제 작업은 3.14 이후). `(recv_ts)` 인덱스가 이 용도입니다.
+- detection_frames는 `recv_ts` 기준 5일(120시간)이 지난 행을 주기적으로 지웁니다(삭제 작업은 3.14 이후). `(recv_ts)` 인덱스가 이 용도입니다.
 
 ## MQTT 저장 규칙 (3.14)
 

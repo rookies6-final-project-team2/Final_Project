@@ -1,4 +1,4 @@
-"""detection_frames 보관 기간 삭제 작업 (DB 설계서 v0.7 보완 2.2: recv_ts 기준 6시간)."""
+"""detection_frames 보관 기간 삭제 작업 (DB 설계서 v0.7 보완 2.2: recv_ts 기준 5일, 12/17 6시간에서 늘림)."""
 
 import asyncio
 import logging
