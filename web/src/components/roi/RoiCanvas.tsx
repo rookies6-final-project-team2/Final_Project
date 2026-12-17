@@ -32,7 +32,12 @@ interface RoiCanvasProps {
 /** 첫 점을 누른 것으로 보는 거리(px) */
 const CLOSE_DISTANCE_PX = 10
 /** 화면 전체 ROI는 화면 어디를 눌러도 고르게 되지 않도록 테두리 근처만 누를 수 있게 한다(px) */
-const FULL_HIT_WIDTH = 12
+const FULL_HIT_WIDTH = 16
+/** 선 두께(px). 그리는 중인 점선은 고르지 않은 ROI와 같다 */
+const STROKE_SELECTED = 2
+const STROKE_NORMAL = 1
+/** 선 아래 어두운 바깥선은 선보다 이만큼 두껍다 (밝은 바닥·IR 영상 모두에서 선이 보이게) */
+const HALO_EXTRA = 2
 /** TODO(임시 문구, #185): 꼭짓점 최소 개수 안내는 화면설계서에 없다 */
 const MIN_VERTEX_WARNING = '꼭짓점은 3개 이상이어야 합니다.'
 
@@ -49,7 +54,9 @@ const pct = (v: number) => `${v * 100}%`
 // - 새 ROI 그리기: 누를 때마다 꼭짓점 추가, 첫 점을 누르거나 Enter면 완료(3개 이상). Esc 취소, Ctrl+Z는 마지막 점 지우기
 // - 꼭짓점 편집: 고른 ROI의 꼭짓점을 끌어 옮기고, 변 가운데 점을 끌어 꼭짓점 추가, 고른 꼭짓점은 Delete로 삭제(3개 미만 불가)
 // - Ctrl+Z: 되돌리기 (입력칸 밖에서)
-// - 고르지 않은 ROI는 점선, 고른 ROI는 실선·옅은 채움·"이름 · 선택됨". 사용 안 함은 흐리게
+// - ROI 선·채움은 강조색(amber). 선 아래에 반투명 어두운 바깥선을 깔아 밝은 바닥·IR 영상 모두에서 보이게 한다
+//   고르지 않은 ROI는 점선 1px·채움 25%, 고른 ROI는 실선 2px·채움 35%·"이름 · 선택됨". 이름표는 어두운 반투명 바탕
+//   화면 전체는 채우지 않는다(영상 전체가 덮임). 사용 안 함은 흐리게
 // - 좌표는 0~1로 자르고 소수 4자리 (자기 교차는 검사하지 않음, 2026-12-17 결정)
 function RoiCanvas(props: RoiCanvasProps) {
   const { rois, selectedKey, mode, disabled, frameSize, background, onSelect } = props
@@ -159,7 +166,7 @@ function RoiCanvas(props: RoiCanvasProps) {
       onPointerCancel={endDrag}
       onPointerLeave={() => setHover(null)}
       style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}` }}
-      className={`relative w-full touch-none overflow-hidden rounded-xl border border-line bg-panel select-none ${
+      className={`relative w-full touch-none overflow-hidden rounded-lg bg-night select-none ${
         mode === 'draw' ? 'cursor-crosshair' : ''
       } ${disabled ? 'pointer-events-none' : ''}`}
     >
@@ -180,14 +187,25 @@ function RoiCanvas(props: RoiCanvasProps) {
           const clickable = mode !== 'draw' && !full
           return (
             <g key={roi.key} className={roi.enabled ? '' : 'opacity-40'}>
+              {/* 어두운 바깥선 (점선이어도 끊지 않아 틈에서도 바탕과 구분된다) */}
               <polygon
                 points={points}
-                strokeWidth={isSelected ? 1.5 : 1}
-                strokeDasharray={isSelected ? undefined : '4 3'}
+                fill="none"
+                strokeWidth={(isSelected ? STROKE_SELECTED : STROKE_NORMAL) + HALO_EXTRA}
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+                className="stroke-night/60"
+              />
+              <polygon
+                points={points}
+                strokeWidth={isSelected ? STROKE_SELECTED : STROKE_NORMAL}
+                strokeDasharray={isSelected ? undefined : '8 5'}
+                strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents={clickable ? 'all' : 'none'}
                 onClick={clickable ? () => onSelect(roi.key) : undefined}
-                className={`${isSelected ? 'fill-ivory/5 stroke-ivory' : 'fill-transparent stroke-mute'} ${clickable ? 'cursor-pointer' : ''}`}
+                className={`${roiFillClass(isSelected, full)} stroke-amber ${clickable ? 'cursor-pointer' : ''}`}
               />
               {full && mode !== 'draw' && (
                 <polygon
@@ -206,15 +224,25 @@ function RoiCanvas(props: RoiCanvasProps) {
         })}
 
         {mode === 'draw' && drawPreview.length > 1 && (
-          <polyline
-            points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
-            fill="none"
-            strokeWidth={1.5}
-            strokeDasharray="4 3"
-            vectorEffect="non-scaling-stroke"
-            pointerEvents="none"
-            className="stroke-ivory"
-          />
+          <g pointerEvents="none">
+            <polyline
+              points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
+              fill="none"
+              strokeWidth={STROKE_NORMAL + HALO_EXTRA}
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              className="stroke-night/60"
+            />
+            <polyline
+              points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
+              fill="none"
+              strokeWidth={STROKE_NORMAL}
+              strokeDasharray="8 5"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              className="stroke-amber"
+            />
+          </g>
         )}
       </svg>
 
@@ -232,10 +260,10 @@ function RoiCanvas(props: RoiCanvasProps) {
             aria-hidden
             onPointerDown={editing ? (e) => startDrag(e, i) : undefined}
             style={{ left: pct(x), top: pct(y) }}
-            className={`absolute -translate-1/2 border border-ivory ${
+            className={`absolute -translate-1/2 border-2 border-amber shadow-[0_0_0_1px] shadow-night/60 ${
               editing
-                ? `size-2.5 cursor-move ${selectedVertex === i ? 'bg-ivory' : 'bg-night'}`
-                : 'pointer-events-none size-2 bg-night'
+                ? `size-3.5 cursor-move ${selectedVertex === i ? 'bg-amber' : 'bg-night'}`
+                : 'pointer-events-none size-2.5 bg-night'
             }`}
           />
         ))}
@@ -251,7 +279,7 @@ function RoiCanvas(props: RoiCanvasProps) {
               aria-hidden
               onPointerDown={(e) => startDrag(e, i + 1, mid)}
               style={{ left: pct(mid[0]), top: pct(mid[1]) }}
-              className="absolute size-2 -translate-1/2 cursor-copy rounded-full border border-ivory/70 bg-night/80"
+              className="absolute size-3 -translate-1/2 cursor-copy rounded-full border-2 border-amber/80 bg-night/80"
             />
           )
         })}
@@ -263,13 +291,19 @@ function RoiCanvas(props: RoiCanvasProps) {
             key={i}
             aria-hidden
             style={{ left: pct(x), top: pct(y) }}
-            className={`pointer-events-none absolute -translate-1/2 border border-ivory ${
-              i === 0 && closable ? 'size-3.5 rounded-full bg-ivory/30' : 'size-2 bg-night'
+            className={`pointer-events-none absolute -translate-1/2 border-2 border-amber shadow-[0_0_0_1px] shadow-night/60 ${
+              i === 0 && closable ? 'size-4 rounded-full bg-amber/40' : 'size-2.5 bg-night'
             }`}
           />
         ))}
     </div>
   )
+}
+
+/** 다각형 안쪽 채움. 화면 전체는 채우지 않는다 */
+function roiFillClass(selected: boolean, full: boolean): string {
+  if (full) return selected ? 'fill-amber/5' : 'fill-transparent'
+  return selected ? 'fill-amber/35' : 'fill-amber/25'
 }
 
 function layer(roi: RoiDraft, selectedKey: string | null): number {
@@ -283,24 +317,41 @@ interface RoiLabelProps {
   onSelect: (roiKey: string) => void
 }
 
-/** 다각형 왼쪽 위 안쪽의 이름. 누르면 그 ROI를 고른다 */
+/** 이름표 한 줄 높이(px): 글자 13px·줄 높이 20px + 위아래 여백 2px·테두리 1px + 다각형 안쪽 띄움 8px */
+const LABEL_BLOCK_PX = 34
+/** 오른쪽 끝 가까이에 있는 다각형도 이름표가 이만큼은 보이게 왼쪽으로 당긴다(px). 더 길면 말줄임 */
+const LABEL_MIN_ROOM_PX = 160
+
+/**
+ * 다각형 왼쪽 위 안쪽의 이름. 누르면 그 ROI를 고른다
+ * - 캔버스 밖으로 잘리지 않게: 시작 위치를 오른쪽·아래 끝에서 당기고(CSS min), 캔버스 오른쪽 끝까지를 넘으면 말줄임
+ * - 고른 ROI는 강조색(amber) 테두리·글자, 나머지는 어두운 반투명 바탕에 ivory 글자(테두리 자리는 비워 크기를 맞춤)
+ */
 function RoiLabel({ roi, selected, onSelect }: RoiLabelProps) {
   if (roi.polygon.length === 0) return null
   const left = Math.min(...roi.polygon.map(([x]) => x))
   const top = Math.min(...roi.polygon.map(([, y]) => y))
   const name = roi.name.trim() || '이름 없음'
   return (
-    <button
-      type="button"
-      tabIndex={-1}
-      onClick={() => onSelect(roi.key)}
-      style={{ left: pct(left), top: pct(top) }}
-      className={`absolute mt-1.5 ml-1.5 rounded-sm px-1 text-[11px] leading-4 whitespace-nowrap ${
-        selected ? 'bg-ivory font-bold text-night' : 'bg-night/40 text-mute hover:text-ivory'
-      } ${roi.enabled ? '' : 'opacity-40'}`}
+    <div
+      style={{
+        left: `min(${pct(left)}, calc(100% - ${LABEL_MIN_ROOM_PX}px))`,
+        top: `min(${pct(top)}, calc(100% - ${LABEL_BLOCK_PX}px))`,
+      }}
+      className="pointer-events-none absolute right-0 flex px-2 pt-2"
     >
-      {selected ? `${name} · 선택됨` : name}
-    </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => onSelect(roi.key)}
+        title={name}
+        className={`pointer-events-auto min-w-0 truncate rounded border px-2 py-0.5 text-[13px] leading-5 font-semibold ${
+          selected ? 'border-amber bg-night/85 text-amber' : 'border-transparent bg-night/75 text-ivory hover:text-amber'
+        } ${roi.enabled ? '' : 'opacity-40'}`}
+      >
+        {selected ? `${name} · 선택됨` : name}
+      </button>
+    </div>
   )
 }
 
