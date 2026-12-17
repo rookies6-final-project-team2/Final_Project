@@ -22,7 +22,7 @@ interface CameraThumbnailRowProps {
 /**
  * 썸네일 높이 --thumb-h. cqw·cqh는 왼쪽 영역(DashboardPage의 크기 기준 상자)
  * 고정 높이 162px = 영상 패널 테두리 2 + 머리줄 44 + 안쪽 여백 24 + 패널·썸네일 줄 간격 16 + 썸네일 제목 줄 28 + 탭 줄 48
- * 큰 영상 폭 한계 높이 = (영역 폭 − 패널 테두리·여백 26 − 오른쪽 열 기준 폭 − 간격 12) × 9/16 (SelectedEventView와 같은 식)
+ * 큰 영상 폭 한계 높이 = (영역 폭 − 패널 테두리·여백 26 − 오른쪽 열 기준 폭 − 간격 12) × 9/16 (selectedLayout.ts와 같은 식)
  */
 const gridStyle = {
   '--thumb-full': 'calc((100cqw - 48px) / 4 * 9 / 16)',
