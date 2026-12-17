@@ -48,7 +48,7 @@ export interface ConfigDraft {
 /** 입력칸 경로 → 오류 문구. 경로는 roiErrorPath·ruleErrorPath로 만든다 */
 export type DraftErrors = Record<string, string>
 
-export function roiErrorPath(roiKey: string, field: 'name' | 'polygon'): string {
+export function roiErrorPath(roiKey: string, field: 'name' | 'polygon' | 'rules'): string {
   return `${roiKey}/${field}`
 }
 
@@ -229,6 +229,11 @@ export function validateDraft(draft: ConfigDraft): DraftErrors {
     // 화면설계서 7장 "ROI 안내" 문구
     if (roi.polygon.length < 3) {
       errors[roiErrorPath(roi.key, 'polygon')] = '꼭짓점 3개 이상으로 구역을 그리십시오.'
+    }
+    // 규칙이 없는 ROI는 판정하지 않으므로 저장하지 않는다 (2026-12-17 결정). 화면 전체는 쓰러짐 규칙이 고정이라 해당 없음
+    // TODO(임시 문구, #185): 화면설계서에 없는 문구
+    if (roi.rules.length === 0 && !isRoiFull(roi)) {
+      errors[roiErrorPath(roi.key, 'rules')] = '규칙을 하나 이상 추가하십시오.'
     }
 
     for (const rule of roi.rules) {

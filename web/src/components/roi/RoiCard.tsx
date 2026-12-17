@@ -34,6 +34,7 @@ const cardBase = 'rounded-xl border bg-panel p-4'
 function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
   const full = isRoiFull(roi)
   const nameError = errors[roiErrorPath(roi.key, 'name')]
+  const rulesError = errors[roiErrorPath(roi.key, 'rules')]
   const hasError = Object.keys(errors).some((path) => path.startsWith(`${roi.key}/`))
   const displayName = roi.name.trim() || '이름 없음'
 
@@ -108,6 +109,7 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
           />
         ))}
       </div>
+      <FieldError id={`${roi.key}-rules-error`} message={rulesError} />
 
       {!full && (
         <AddRule

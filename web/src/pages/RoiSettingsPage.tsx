@@ -52,7 +52,7 @@ const CANVAS_GUIDE = '꼭짓점 3개 이상으로 구역을 그리십시오. 사
 const MODE_HINT: Record<CanvasMode, string> = {
   select: '구역을 누르면 선택합니다. Ctrl+Z로 되돌립니다.',
   draw: '클릭하여 꼭짓점 추가 · 첫 점을 누르면 완료',
-  edit: '꼭짓점을 끌어 옮기기 · 변 가운데 점을 끌어 추가 · 고른 꼭짓점은 Delete로 삭제',
+  edit: '끌어서 이동 · 가운데 점으로 추가 · Delete로 삭제',
 }
 
 /** 정지 화면을 잡기 전·잡지 못했을 때 캔버스 비율 (16:9) */
