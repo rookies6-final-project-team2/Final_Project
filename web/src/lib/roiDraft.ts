@@ -7,6 +7,7 @@
 import type { Roi, RoiCommon, RoiConfig, RoiPoint, RoiRule, RoiSaveRequest } from '../types/roi.ts'
 import {
   DEFAULT_COMMON,
+  FALL_ASPECT_RATIO_MIN,
   LEAVING_REQUIRES,
   ROI_FULL_ID,
   RULE_FIELDS,
@@ -100,10 +101,19 @@ export function newRuleKey(): string {
   return `rule-${ruleKeySeq}`
 }
 
+/**
+ * R-01 규칙 → 편집 상태
+ * 쓰러짐은 hold_ms·clear_ms가 없으면 임시 기본값으로 채워 보인다(판정 정의서 6.4, 12/17 결정)
+ * 저장한 기준값도 같은 함수로 만들므로, 채운 것만으로는 "저장하지 않은 변경"이 되지 않는다
+ */
 export function ruleToDraft(rule: RoiRule): RuleDraft {
   const values: Partial<Record<RuleFieldKey, string>> = {}
   if (isKnownRuleType(rule.type)) {
-    for (const field of RULE_FIELDS[rule.type]) values[field.key] = msToSecText(rule[field.key])
+    for (const field of RULE_FIELDS[rule.type]) {
+      const value = rule[field.key]
+      values[field.key] =
+        value == null && rule.type === 'fall' ? msToSecText(field.defaultMs) : msToSecText(value)
+    }
   }
   return { key: newRuleKey(), type: rule.type, values, schedule: scheduleToDraft(rule.schedule), original: rule }
 }
@@ -133,7 +143,7 @@ export function configToDraft(config: RoiConfig): ConfigDraft {
  * 규칙 편집 값 → R-02 규칙
  * - 모르는 유형은 받은 그대로
  * - 화면에 없는 키(aspect_ratio_min 등)는 원본 값을 유지
- * - 빈칸을 허용하는 키(쓰러짐)는 빈칸이면 키를 뺀다. 문서상 엔진 기본값을 쓴다(판정 정의서 3.2, MQTT 규격서 3.4. 엔진 확인은 roiRules.ts TODO)
+ * - 쓰러짐 aspect_ratio_min이 없으면 임시 기본값 1.2를 넣는다(판정 정의서 6.4, 12/17 결정)
  * 검증하지 않은 값은 숫자가 아니면 키를 빼므로, 저장 전에 validateDraft를 먼저 거친다
  */
 export function draftToRule(draft: RuleDraft): RoiRule {
@@ -145,6 +155,7 @@ export function draftToRule(draft: RuleDraft): RoiRule {
     else rule[field.key] = ms
   }
   if (draft.type === 'leaving') rule.requires = draft.original.requires ?? LEAVING_REQUIRES
+  if (draft.type === 'fall') rule.aspect_ratio_min = draft.original.aspect_ratio_min ?? FALL_ASPECT_RATIO_MIN
   rule.schedule = draftToSchedule(draft.schedule)
   return rule
 }
@@ -242,7 +253,7 @@ export function validateDraft(draft: ConfigDraft): DraftErrors {
         const text = rule.values[field.key]?.trim() ?? ''
         const path = ruleErrorPath(roi.key, rule.key, field.key)
         if (text === '') {
-          if (!field.optional) errors[path] = '값을 입력하십시오.'
+          errors[path] = '값을 입력하십시오.'
           continue
         }
         const sec = Number(text)

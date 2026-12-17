@@ -46,12 +46,11 @@ interface SecondsFieldProps {
   hint?: string
   value: string
   onChange: (text: string) => void
-  placeholder?: string
   error: string | undefined
 }
 
 /** 시간 입력칸(초). 소수 입력 허용 (화면설계서 W-04 "시간 단위") */
-export function SecondsField({ id, label, hint, value, onChange, placeholder, error }: SecondsFieldProps) {
+export function SecondsField({ id, label, hint, value, onChange, error }: SecondsFieldProps) {
   const errorId = `${id}-error`
   return (
     <div className="min-w-0">
@@ -64,7 +63,6 @@ export function SecondsField({ id, label, hint, value, onChange, placeholder, er
         inputMode="decimal"
         autoComplete="off"
         value={value}
-        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error != null}
         aria-describedby={error != null ? errorId : undefined}

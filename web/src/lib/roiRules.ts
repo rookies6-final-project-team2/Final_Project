@@ -19,16 +19,11 @@ export interface RuleFieldDef {
   /** 허용 범위(초). 없으면 0보다 크기만 하면 된다 */
   minSec?: number
   maxSec?: number
-  /**
-   * 빈칸을 허용한다. 빈칸이면 키를 보내지 않는다. 문서상 엔진 기본값을 쓴다(판정 정의서 3.2, MQTT 규격서 3.4)
-   * TODO(팀 확인, #185): 엔진에 쓰러짐 기본값이 없어 aspect_ratio_min·hold_ms·clear_ms가 빠지면 ROI 설정 전체가 무효가 된다. 엔진이 기본값을 둘지, 백엔드가 config/roi 발행 때 채울지 확인 필요
-   * 쓰러짐은 기준값이 실험 후 확정이라 백엔드 시드에 키가 없다(판정 정의서 6.4)
-   */
-  optional?: boolean
 }
 
 /**
- * 유형별 입력칸. 기본값은 판정 정의서 6.1~6.4 기준값(쓰러짐은 실험 후 확정이라 빈칸)
+ * 유형별 입력칸. 기본값은 판정 정의서 6.1~6.4 기준값
+ * 쓰러짐은 실험 전 임시 기본값(유지 2초, 종료 3초. 판정 정의서 6.4, 12/17 결정)
  * TODO(임시 문구, #185): 침입·배회 말고는 입력칸 이름이 화면설계서·Figma에 없다
  */
 export const RULE_FIELDS: Record<KnownRuleType, readonly RuleFieldDef[]> = {
@@ -43,13 +38,19 @@ export const RULE_FIELDS: Record<KnownRuleType, readonly RuleFieldDef[]> = {
   ],
   leaving: [{ key: 'lookback_ms', label: '침입 확인 기간', defaultMs: 600000 }],
   fall: [
-    { key: 'hold_ms', label: '누운 자세 유지 시간', defaultMs: null, optional: true },
-    { key: 'clear_ms', label: '종료 판정 시간', defaultMs: null, optional: true },
+    { key: 'hold_ms', label: '누운 자세 유지 시간', defaultMs: 2000 },
+    { key: 'clear_ms', label: '종료 판정 시간', defaultMs: 3000 },
   ],
 }
 
 /** 이탈의 선행 이벤트 종류. 화면에 내지 않고 고정값으로 보낸다(판정 정의서 6.3) */
 export const LEAVING_REQUIRES = 'intrusion'
+
+/**
+ * 쓰러짐 누운 자세 비율(가로/세로) 기준. 화면에 내지 않고, 불러온 규칙에 없으면 이 값을 넣어 보낸다
+ * 실험 전 임시 기본값(판정 정의서 6.4, 12/17 결정). 엔진은 이 키가 없으면 쓰러짐 규칙을 판정하지 않는다
+ */
+export const FALL_ASPECT_RATIO_MIN = 1.2
 
 /** 화면 전체 ROI의 roi_id. 카메라 등록 때 백엔드가 쓰러짐 규칙과 함께 만든다(API 설계서 6장) */
 export const ROI_FULL_ID = 'roi-full'
@@ -80,6 +81,7 @@ export function defaultRule(type: KnownRuleType): RoiRule {
     if (field.defaultMs != null) rule[field.key] = field.defaultMs
   }
   if (type === 'leaving') rule.requires = LEAVING_REQUIRES
+  if (type === 'fall') rule.aspect_ratio_min = FALL_ASPECT_RATIO_MIN
   rule.schedule = defaultSchedule(type)
   return rule
 }

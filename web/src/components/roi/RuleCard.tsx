@@ -22,7 +22,7 @@ const FIELD_HINT: Partial<Record<RuleFieldKey, string>> = { dwell_ms: '10초~10�
 
 // 규칙 카드 (화면설계서 W-04 #7 "유형 칩, 기준값, 요일·시간대, 삭제", Figma 디자인 v0.3)
 // - 침입 칩만 빨강(W-01·W-02 종류 글자와 같은 규칙), 나머지는 회색
-// - 쓰러짐 입력칸은 빈칸이면 키를 보내지 않는다. 문서상 엔진 기본값을 쓴다(판정 정의서 3.2·6.4, MQTT 규격서 3.4. 엔진 확인은 lib/roiRules.ts TODO)
+// - 쓰러짐 누운 자세 비율(aspect_ratio_min)은 화면에 두지 않는다(판정 정의서 6.4, 12/17 결정. lib/roiDraft.ts에서 채움)
 // - 모르는 유형은 요약만 보여 주고 받은 그대로 저장한다
 function RuleCard({ roiKey, rule, removable, errors, onValueChange, onScheduleChange, onRemove }: RuleCardProps) {
   const fields = isKnownRuleType(rule.type) ? RULE_FIELDS[rule.type] : null
@@ -50,7 +50,6 @@ function RuleCard({ roiKey, rule, removable, errors, onValueChange, onScheduleCh
                 label={field.label}
                 hint={FIELD_HINT[field.key]}
                 value={rule.values[field.key] ?? ''}
-                placeholder={field.optional ? '엔진 기본값' : undefined}
                 onChange={(text) => onValueChange(field.key, text)}
                 error={errors[ruleErrorPath(roiKey, rule.key, field.key)]}
               />

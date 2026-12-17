@@ -19,7 +19,7 @@ function valueOrDash(text: string | undefined): string {
 
 /**
  * 규칙 요약
- * TODO(임시 문구, #185): 침입 요약과 쓰러짐 종료 판정·엔진 기본값 표기는 Figma에 없다
+ * TODO(임시 문구, #185): 침입 요약과 쓰러짐 종료 판정 표기는 Figma에 없다
  */
 export function ruleSummary(rule: RuleDraft): string {
   const { values } = rule
@@ -34,13 +34,9 @@ export function ruleSummary(rule: RuleDraft): string {
     case 'leaving':
       parts = [`침입 후 ${valueOrDash(values.lookback_ms)} 이내`]
       break
-    case 'fall': {
-      const hold = durationLabel(values.hold_ms)
-      const clear = durationLabel(values.clear_ms)
-      parts = [hold != null ? `누운 자세 ${hold} 이상` : '누운 자세 엔진 기본값']
-      if (clear != null) parts.push(`종료 판정 ${clear}`)
+    case 'fall':
+      parts = [`누운 자세 ${valueOrDash(values.hold_ms)} 이상`, `종료 판정 ${valueOrDash(values.clear_ms)}`]
       break
-    }
     default:
       parts = ['이 화면에서 고칠 수 없는 규칙']
   }
