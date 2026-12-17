@@ -366,6 +366,7 @@ $DC exec gst-engine python3 -c "import torch; print(torch.cuda.is_available(), t
 nvidia-smi   # 엔진 프로세스(python3)가 4060 Ti 에, vLLM 이 5080 에 있는지
 ```
    app-server 에서 cam1 status 의 `fps_infer`가 15 근처, `infer_ms_avg`가 수십 ms 이하면 GPU 추론(12/15: fps_infer 15.0, infer_ms_avg 11.1, model yolo26s-person-v4). 시연 영상 구성(cam1 · cam2 동시, 12/15 당시 `compose.demo.yaml`)에서도 cam1·cam2 모두 15fps 유지(cam2 fps_infer 15.0, infer_ms_avg 14.6), 엔진 VRAM 508MiB
+   - 4대 동시(cam1~cam4, 12/16 연동 · 엔진 VRAM 768MiB): 12/17 11분 연속 측정(WBS 5.3 반복 경계 확인)에서 4대 모두 `fps_infer` 최소 14.8 · 평균 15.0, `infer_ms_avg` 최대 25.0ms, 계속 online. detections 수신 공백(1초 초과) · ts 역전 0, 엔진 재시작 없음. cam1 151.5초 5바퀴 · cam2 60초 11바퀴 모두 바퀴마다 같은 이벤트(cam1 배회 1 · 침입 1, cam2 쓰러짐 1), 경계를 넘어 열린 이벤트 없음 → 모델 공유 · 추론 직렬화 없이 현재 구조 유지(PR #168 다시 볼 조건 확인)
 ```bash
 # app-server (infra/app-server, .env 불러온 뒤)
 docker compose exec mosquitto mosquitto_sub -h mosquitto -p 8883 --cafile /mosquitto/certs/ca.crt \

@@ -194,6 +194,7 @@ ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,profile,wid
 - trespass03 번호판: 택배 트럭 35.67~36.0초, 검정 승용차 72.2~79.8초를 블러 위치 파일로 가림. 주차된 흰 차 · 왼쪽 검은 차와 트럭 36.07초 이후는 원본(AI Hub)에 이미 블러가 있음
 - trespass03 cam1 송출 확인 (12/13, 로컬 compose + `compose.demo.yaml`): RTSP ffprobe h264 Constrained Baseline · 1280x720 · has_b_frames 0 · 15/1. 320초(반복 경계 2회) 수신 4796프레임, 간격 0.067초 일정, 끊김 0, 시각 역전 0
 - demo_fall_night 장면(12/15 60초 판): 0~45초 사람 없음(합성 배경, v4 conf 0.05까지 낮춰도 검출 0), 45초 누운 사람 등장, 약 47초 fall start(조건 만족 2초 뒤), 반복 경계(60초)에서 사람이 사라져 약 1.5초 뒤 track_lost end → 바퀴(60초)당 fall 1건. 12/14 첫 판(15초 반복)은 15초마다 fall 1건이 나와 카드가 계속 쌓여 배경 구간을 붙임
+  - 12/17 팀 GPU 서버 11분 측정: 60초마다 fall 1건은 같지만 지속이 약 6.5초(track_lost)로 12/15(약 14.5초)보다 짧음. 시작이 약 8초 늦어진 것으로 보이며 원인(규칙 · ROI · 모델 설정 변경) 확인 중
 - 샘플 행은 스크립트 동작 확인용입니다. 기본 영상(79.5초, High, 키프레임 2초)은 모든 구간에 사람이 2명 이상 있어 반복 경계 조건을 맞출 수 없습니다 (12/13 확인)
 - 디폴트 영상 꺼내기: `docker create --name tmpcam dockisig/mediamtx-cam1:1.1.0` → `MSYS_NO_PATHCONV=1 docker cp tmpcam:/windows/videos/cam1.mp4 videos/demo/cam1_default.mp4` → `docker rm tmpcam` (`/videos/cam1.mp4`는 이 파일을 가리키는 링크라 Windows에서 바로 복사되지 않음)
 
