@@ -30,13 +30,12 @@ paths:
       -map 0:v:0 -c:v copy
       -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
     runOnInitRestart: true
-  # 실습실 IP 카메라. 수집 MediaMTX가 카메라에서 직접 수신(pull)함
-  # 실제 주소(계정 포함)는 .env 의 CAM2_RTSP_SOURCE 로만 넣고, compose 가 MTX_PATHS_CAM2_SOURCE 환경변수로
-  # 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
+  # 가상 카메라 cam2 (야간 쓰러짐 영상). 평소 대기(publisher). 루트 compose.demo.yaml 을 덧붙이면 컨테이너 안 ffmpeg 가
+  # /videos/cam2.mp4 를 반복 송출 (팀 GPU 서버는 infra/gpu-server/mediamtx.yml 에서 항상 송출)
   cam2:
     source: publisher
     rtspTransport: tcp
-  # 교육장 IP 카메라 cam3(출입구) · cam4(실내). cam2 와 같은 방식. 주소는 .env 의 CAM3_RTSP_SOURCE · CAM4_RTSP_SOURCE
+  # 교육장 실제 카메라 cam3(출입구) · cam4(실내). MediaMTX 가 카메라에서 직접 수신(pull). 주소(계정 포함)는 .env 의 CAM3_RTSP_SOURCE · CAM4_RTSP_SOURCE
   # → compose 가 MTX_PATHS_CAM3/4_SOURCE 로 덮어씀. 비어 있으면 대기(publisher)
   cam3:
     source: publisher

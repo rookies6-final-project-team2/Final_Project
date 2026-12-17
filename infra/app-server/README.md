@@ -29,7 +29,7 @@ Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-
 
 | 호스트에 여는 포트 | 서비스 | 보안 그룹(app-sg) |
 |---|---|---|
-| 80, 443/tcp | nginx | **아직 없음.** 웹을 열 때 실습실 IP/32로 추가 (로그인 적용 후 전체) |
+| 80, 443/tcp | nginx | 106.240.75.208/28 (실습실 대역. 팀원별 공인 IP가 달라 12/16 확장). 지금은 HTTP 80만 사용, 로그인 적용 후 전체 |
 | 8189/udp | mediamtx WebRTC 미디어 | 0.0.0.0/0 |
 | 8883/tcp | mosquitto (TLS), **`10.8.0.1`에만 바인딩** | 열지 않음. 팀 GPU 서버는 터널 안에서 접속 |
 | 51820/udp | 호스트 WireGuard (compose 밖) | 0.0.0.0/0 |
@@ -181,7 +181,7 @@ docker compose up -d
 docker compose ps                                         # backend (healthy), 나머지 Up
 ```
 
-웹 화면을 브라우저로 열려면 보안 그룹에 TCP 80을 실습실 IP/32로 추가합니다(지금은 51820/udp · 8189/udp만 열려 있음).
+웹 화면은 보안 그룹 app-sg의 TCP 80(`106.240.75.208/28`, 실습실 대역, 12/16)으로 엽니다. 위 포트 표 참고.
 
 마이그레이션 전에 backend를 띄우면 MQTT 구독 작업이 바로 끝나는데 healthcheck는 healthy로 보입니다. 그때는 마이그레이션 후 `docker compose restart backend`.
 
@@ -223,4 +223,4 @@ docker compose restart nginx                                          # nginx/de
 
 - HTTPS(443): Let's Encrypt IP 인증서를 받은 뒤 `nginx/default.conf`에 443 server 블록 추가 (3.5, 기동할 때마다 certbot 갱신)
 - WHEP 로그인 연동(`authMethod: http`, 6장 #19, 12/28 전), 팀 GPU 서버 MediaMTX 읽기 계정이 생기면 `.env`의 `CAM1_SOURCE` · `CAM2_SOURCE`
-- cam2는 B-frame이 있어 WebRTC로 재생되지 않음 (팀 GPU 서버 README)
+- 실제 카메라 cam3 · cam4: B-frame이 있으면 WebRTC로 재생되지 않음. 연결 때 `has_b_frames` 확인(팀 GPU 서버 README 3장, 기존 테스트 카메라 IPC-DM5A1-W는 B-frame 있음). cam1 · cam2(가상 카메라)는 B-frame 없음

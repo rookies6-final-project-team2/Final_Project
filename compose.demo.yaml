@@ -4,11 +4,12 @@
 # 영상 파일은 저장소에 올리지 않음 (.gitignore 의 videos/ · *.mp4). 만드는 법은 infra/README.md 2-5
 #   cam1: 주간 침입 · 배회 (AI Hub 이상행동 CCTV trespass03, 151.5초)  → videos/demo/demo_cam1.mp4
 #   cam2: 야간 IR 쓰러짐 (AI Hub 야간 사건사고 IR val R00006 클립 15초 앞에 사람 없는 배경 45초, 60초 반복, 12/15) → videos/demo/demo_fall_night.mp4
-# 실습실 IP 카메라(cam2, CAM2_RTSP_SOURCE)는 시연 중에는 쓰지 않음. 실물 카메라로 돌아가려면 이 파일 없이 띄움
+# cam1 · cam2 는 가상 카메라(12/17 확정). 로컬은 이 파일을 덧붙일 때만 시연 영상이 들어오고, 없으면 cam1 강사 영상 · cam2 대기
+#   (시연 영상이 Git 에 없어서). 팀 GPU 서버는 infra/gpu-server/compose.yaml 이 항상 시연 영상을 송출 (#190)
 services:
   mediamtx:
     environment:
-      # cam2 를 cam1 과 같은 방식(파일 반복 송출)으로 바꿈. mediamtx.yml 의 cam2(실물 카메라 pull)를 환경변수로 덮어씀
+      # cam2 에 야간 쓰러짐 영상을 cam1 과 같은 방식(파일 반복 송출)으로 넣음. mediamtx.yml 의 cam2 는 대기(publisher)
       MTX_PATHS_CAM2_SOURCE: publisher
       MTX_PATHS_CAM2_RUNONINIT: >-
         ffmpeg -nostdin -hide_banner -loglevel warning
