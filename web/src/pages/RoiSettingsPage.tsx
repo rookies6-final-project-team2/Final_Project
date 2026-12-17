@@ -4,6 +4,7 @@ import CameraSelector from '../components/roi/CameraSelector.tsx'
 import RoiCanvas from '../components/roi/RoiCanvas.tsx'
 import RoiCard from '../components/roi/RoiCard.tsx'
 import RoiToolbar, { type CanvasMode } from '../components/roi/RoiToolbar.tsx'
+import { panelCardClass } from '../components/roi/roiFormStyles.ts'
 import StillFrameGrabber from '../components/roi/StillFrameGrabber.tsx'
 import UnsavedChangesDialog from '../components/roi/UnsavedChangesDialog.tsx'
 import { useCameraStill, type CameraStill, type CameraStillStatus } from '../hooks/useCameraStill.ts'
@@ -20,7 +21,6 @@ import {
   isRoiConflict,
   roiSaveErrorMessage,
 } from '../lib/roiSaveError.ts'
-import { formatKstTime } from '../lib/time.ts'
 
 /** [저장] 아래 안내. 409는 화면설계서 문구(Figma는 노랑) */
 interface Notice {
@@ -42,15 +42,12 @@ const SAVED_MESSAGE = '저장했습니다.'
 const INVALID_MESSAGE = '입력값을 확인하십시오.'
 const LOAD_ERROR_MESSAGE = '일시적인 오류가 발생했습니다. 다시 시도하십시오.'
 
-/** 화면설계서 7장 "ROI 안내" */
-const CANVAS_GUIDE = '꼭짓점 3개 이상으로 구역을 그리십시오. 사람의 발 위치를 기준으로 판정합니다.'
-
 /**
- * 도구 막대 오른쪽 안내. 그리기는 화면설계서 W-04 #2 문구
- * TODO(임시 문구, #185): 고르기·꼭짓점 편집 안내는 화면설계서에 없다
+ * 도구 막대 오른쪽 안내. 그리기는 화면설계서 W-04 #2 문구, 고르기는 안내 없음
+ * TODO(임시 문구, #185): 꼭짓점 편집 안내는 화면설계서에 없다. 화면설계서 7장 "ROI 안내"(캔버스 아래)는 2026-12-17 화면에서 뺌
  */
-const MODE_HINT: Record<CanvasMode, string> = {
-  select: '구역을 누르면 선택합니다. Ctrl+Z로 되돌립니다.',
+const MODE_HINT: Record<CanvasMode, string | null> = {
+  select: null,
   draw: '클릭하여 꼭짓점 추가 · 첫 점을 누르면 완료',
   edit: '끌어서 이동 · 가운데 점으로 추가 · Delete로 삭제',
 }
@@ -161,33 +158,38 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
               canUndo={editor.canUndo && !save.isPending}
               hint={MODE_HINT[mode]}
               warning={toolWarning}
+              refresh={
+                still.status === 'unavailable'
+                  ? null
+                  : { disabled: still.status !== 'ready' && still.status !== 'failed', onClick: still.refresh }
+              }
               onModeChange={changeMode}
               onDelete={() => selectedKey != null && editor.deleteRoi(selectedKey)}
               onUndo={editor.undo}
             />
-            <RoiCanvas
-              rois={editor.draft.rois}
-              selectedKey={selectedKey}
-              mode={mode}
-              disabled={save.isPending}
-              frameSize={still.still ?? DEFAULT_FRAME_SIZE}
-              background={still.still?.url ?? null}
-              onSelect={editor.select}
-              onFinishDraw={(polygon) => {
-                editor.addRoi(polygon)
-                changeMode('select')
-              }}
-              onExitMode={() => changeMode('select')}
-              onDragStart={editor.checkpoint}
-              onMoveVertex={(index, point) => selectedKey != null && editor.moveVertex(selectedKey, index, point)}
-              onInsertVertex={(index, point) => selectedKey != null && editor.insertVertex(selectedKey, index, point)}
-              onRemoveVertex={(index) => selectedKey != null && editor.removeVertex(selectedKey, index)}
-              onUndo={editor.undo}
-              onWarn={setToolWarning}
-            />
-            <div className="flex items-start gap-4">
-              <p className="min-w-0 flex-1 text-xs text-faint">{CANVAS_GUIDE}</p>
-              <StillStatus status={still.status} still={still.still} onRefresh={still.refresh} />
+            {/* 캔버스 틀: 도구 막대와 같은 카드. 좌표는 틀 안쪽 캔버스(영상 표시 영역) 기준이라 여백과 상관없다 */}
+            <div className={`flex flex-col gap-2 p-3 ${panelCardClass}`}>
+              <RoiCanvas
+                rois={editor.draft.rois}
+                selectedKey={selectedKey}
+                mode={mode}
+                disabled={save.isPending}
+                frameSize={still.still ?? DEFAULT_FRAME_SIZE}
+                background={still.still?.url ?? null}
+                onSelect={editor.select}
+                onFinishDraw={(polygon) => {
+                  editor.addRoi(polygon)
+                  changeMode('select')
+                }}
+                onExitMode={() => changeMode('select')}
+                onDragStart={editor.checkpoint}
+                onMoveVertex={(index, point) => selectedKey != null && editor.moveVertex(selectedKey, index, point)}
+                onInsertVertex={(index, point) => selectedKey != null && editor.insertVertex(selectedKey, index, point)}
+                onRemoveVertex={(index) => selectedKey != null && editor.removeVertex(selectedKey, index)}
+                onUndo={editor.undo}
+                onWarn={setToolWarning}
+              />
+              <StillNotice status={still.status} still={still.still} />
             </div>
             {still.stream != null && still.webrtcUrl != null && (
               <StillFrameGrabber
@@ -236,45 +238,29 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
   )
 }
 
-interface StillStatusProps {
+interface StillNoticeProps {
   status: CameraStillStatus
   still: CameraStill | null
-  onRefresh: () => void
 }
 
 /**
- * 캔버스 배경(정지 화면) 상태와 [새로 고침] (2026-12-17 결정: 실시간 영상 한 프레임, 실패하면 어두운 바탕)
- * TODO(임시 문구, #185): 정지 화면 상태 문구와 [새로 고침]은 화면설계서·Figma에 없다
+ * 캔버스 아래 정지 화면 안내. 잡지 못했거나 실시간 영상이 없을 때만 보인다 (2026-12-17 결정: 실패하면 어두운 바탕)
+ * 잡는 중·잡음은 표시하지 않는다(캡처 시각 표시는 2026-12-17 뺌)
+ * TODO(임시 문구, #185): 정지 화면 안내 문구는 화면설계서·Figma에 없다
  */
-function StillStatus({ status, still, onRefresh }: StillStatusProps) {
+function StillNotice({ status, still }: StillNoticeProps) {
   const text =
     status === 'unavailable'
       ? '실시간 영상이 없어 어두운 바탕에서 편집합니다.'
-      : status === 'waiting' || status === 'capturing'
-        ? '정지 화면을 불러오는 중입니다.'
-        : status === 'failed'
-          ? still != null
-            ? '정지 화면을 새로 불러오지 못했습니다.'
-            : '정지 화면을 불러오지 못해 어두운 바탕에서 편집합니다.'
-          : `정지 화면 ${formatKstTime(still?.capturedAt)}`
-  const canRefresh = status === 'ready' || status === 'failed'
-
+      : status === 'failed'
+        ? still != null
+          ? '정지 화면을 새로 불러오지 못했습니다.'
+          : '정지 화면을 불러오지 못해 어두운 바탕에서 편집합니다.'
+        : null
   return (
-    <div className="flex shrink-0 items-center gap-3">
-      <p role="status" className={`text-xs ${status === 'failed' ? 'text-amber' : 'text-faint'}`}>
-        {text}
-      </p>
-      {status !== 'unavailable' && (
-        <button
-          type="button"
-          disabled={!canRefresh}
-          onClick={onRefresh}
-          className="h-7 rounded-full border border-line2 px-3 text-xs font-bold text-ivory hover:bg-line disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          새로 고침
-        </button>
-      )}
-    </div>
+    <p role="status" className={`text-xs empty:hidden ${status === 'failed' ? 'text-amber' : 'text-faint'}`}>
+      {text}
+    </p>
   )
 }
 

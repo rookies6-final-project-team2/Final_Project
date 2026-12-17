@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { isRoiFull, normalizePoint, type RoiDraft } from '../../lib/roiDraft.ts'
+import {
+  ROI_DASH,
+  ROI_HALO_CLASS,
+  ROI_HALO_EXTRA,
+  ROI_STROKE_CLASS,
+  ROI_STROKE_NORMAL,
+  ROI_STROKE_SELECTED,
+  roiFillClass,
+} from '../../lib/roiStyle.ts'
 import type { RoiPoint } from '../../types/roi.ts'
 import type { CanvasMode } from './RoiToolbar.tsx'
 
@@ -33,11 +42,6 @@ interface RoiCanvasProps {
 const CLOSE_DISTANCE_PX = 10
 /** 화면 전체 ROI는 화면 어디를 눌러도 고르게 되지 않도록 테두리 근처만 누를 수 있게 한다(px) */
 const FULL_HIT_WIDTH = 16
-/** 선 두께(px). 그리는 중인 점선은 고르지 않은 ROI와 같다 */
-const STROKE_SELECTED = 2
-const STROKE_NORMAL = 1
-/** 선 아래 어두운 바깥선은 선보다 이만큼 두껍다 (밝은 바닥·IR 영상 모두에서 선이 보이게) */
-const HALO_EXTRA = 2
 /** TODO(임시 문구, #185): 꼭짓점 최소 개수 안내는 화면설계서에 없다 */
 const MIN_VERTEX_WARNING = '꼭짓점은 3개 이상이어야 합니다.'
 
@@ -54,9 +58,8 @@ const pct = (v: number) => `${v * 100}%`
 // - 새 ROI 그리기: 누를 때마다 꼭짓점 추가, 첫 점을 누르거나 Enter면 완료(3개 이상). Esc 취소, Ctrl+Z는 마지막 점 지우기
 // - 꼭짓점 편집: 고른 ROI의 꼭짓점을 끌어 옮기고, 변 가운데 점을 끌어 꼭짓점 추가, 고른 꼭짓점은 Delete로 삭제(3개 미만 불가)
 // - Ctrl+Z: 되돌리기 (입력칸 밖에서)
-// - ROI 선·채움은 강조색(amber). 선 아래에 반투명 어두운 바깥선을 깔아 밝은 바닥·IR 영상 모두에서 보이게 한다
-//   고르지 않은 ROI는 점선 1px·채움 25%, 고른 ROI는 실선 2px·채움 35%·"이름 · 선택됨". 이름표는 어두운 반투명 바탕
-//   화면 전체는 채우지 않는다(영상 전체가 덮임). 사용 안 함은 흐리게
+// - ROI 선·바깥선·채움 값은 lib/roiStyle.ts (대시보드 ROI 표시와 같이 씀). 고르지 않은 ROI는 점선, 고른 ROI는 실선·더 진한 채움·"이름 · 선택됨"
+//   이름표는 어두운 반투명 바탕. 화면 전체는 채우지 않는다(영상 전체가 덮임). 사용 안 함은 흐리게
 // - 좌표는 0~1로 자르고 소수 4자리 (자기 교차는 검사하지 않음, 2026-12-17 결정)
 function RoiCanvas(props: RoiCanvasProps) {
   const { rois, selectedKey, mode, disabled, frameSize, background, onSelect } = props
@@ -191,21 +194,21 @@ function RoiCanvas(props: RoiCanvasProps) {
               <polygon
                 points={points}
                 fill="none"
-                strokeWidth={(isSelected ? STROKE_SELECTED : STROKE_NORMAL) + HALO_EXTRA}
+                strokeWidth={(isSelected ? ROI_STROKE_SELECTED : ROI_STROKE_NORMAL) + ROI_HALO_EXTRA}
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"
-                className="stroke-night/60"
+                className={ROI_HALO_CLASS}
               />
               <polygon
                 points={points}
-                strokeWidth={isSelected ? STROKE_SELECTED : STROKE_NORMAL}
-                strokeDasharray={isSelected ? undefined : '8 5'}
+                strokeWidth={isSelected ? ROI_STROKE_SELECTED : ROI_STROKE_NORMAL}
+                strokeDasharray={isSelected ? undefined : ROI_DASH}
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents={clickable ? 'all' : 'none'}
                 onClick={clickable ? () => onSelect(roi.key) : undefined}
-                className={`${roiFillClass(isSelected, full)} stroke-amber ${clickable ? 'cursor-pointer' : ''}`}
+                className={`${roiFillClass(isSelected, full)} ${ROI_STROKE_CLASS} ${clickable ? 'cursor-pointer' : ''}`}
               />
               {full && mode !== 'draw' && (
                 <polygon
@@ -228,19 +231,19 @@ function RoiCanvas(props: RoiCanvasProps) {
             <polyline
               points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
               fill="none"
-              strokeWidth={STROKE_NORMAL + HALO_EXTRA}
+              strokeWidth={ROI_STROKE_NORMAL + ROI_HALO_EXTRA}
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
-              className="stroke-night/60"
+              className={ROI_HALO_CLASS}
             />
             <polyline
               points={drawPreview.map(([x, y]) => `${x},${y}`).join(' ')}
               fill="none"
-              strokeWidth={STROKE_NORMAL}
-              strokeDasharray="8 5"
+              strokeWidth={ROI_STROKE_NORMAL}
+              strokeDasharray={ROI_DASH}
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
-              className="stroke-amber"
+              className={ROI_STROKE_CLASS}
             />
           </g>
         )}
@@ -298,12 +301,6 @@ function RoiCanvas(props: RoiCanvasProps) {
         ))}
     </div>
   )
-}
-
-/** 다각형 안쪽 채움. 화면 전체는 채우지 않는다 */
-function roiFillClass(selected: boolean, full: boolean): string {
-  if (full) return selected ? 'fill-amber/5' : 'fill-transparent'
-  return selected ? 'fill-amber/35' : 'fill-amber/25'
 }
 
 function layer(roi: RoiDraft, selectedKey: string | null): number {

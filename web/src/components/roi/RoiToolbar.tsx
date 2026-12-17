@@ -1,3 +1,5 @@
+import { panelCardClass } from './roiFormStyles.ts'
+
 /** 캔버스 도구: 고르기 / 새 ROI 그리기 / 꼭짓점 편집 */
 export type CanvasMode = 'select' | 'draw' | 'edit'
 
@@ -6,10 +8,12 @@ interface RoiToolbarProps {
   canEditVertices: boolean
   canDelete: boolean
   canUndo: boolean
-  /** 오른쪽 안내 문구 */
-  hint: string
+  /** 오른쪽 안내 문구. 없으면 비운다 */
+  hint: string | null
   /** 안내 대신 보일 경고 (예: 꼭짓점 최소 개수) */
   warning: string | null
+  /** 맨 오른쪽 정지 화면 [새로 고침]. null이면 버튼을 숨긴다(실시간 영상이 없을 때) */
+  refresh: { disabled: boolean; onClick: () => void } | null
   onModeChange: (mode: CanvasMode) => void
   onDelete: () => void
   onUndo: () => void
@@ -22,6 +26,7 @@ const buttonActive = 'border-ivory bg-ivory text-night'
 
 // 편집 도구 (화면설계서 W-04 #2, Figma 디자인 v0.3 "W-04_ROI설정")
 // [새 ROI 그리기] · [꼭짓점 편집]은 켜고 끄는 버튼(다시 누르면 고르기로), [ROI 삭제] · [되돌리기]는 바로 실행
+// 오른쪽: 그리기·꼭짓점 편집 안내(또는 경고)와 정지 화면 [새로 고침]
 function RoiToolbar({
   mode,
   canEditVertices,
@@ -29,6 +34,7 @@ function RoiToolbar({
   canUndo,
   hint,
   warning,
+  refresh,
   onModeChange,
   onDelete,
   onUndo,
@@ -36,7 +42,7 @@ function RoiToolbar({
   const toggle = (target: CanvasMode) => onModeChange(mode === target ? 'select' : target)
 
   return (
-    <div className="flex h-[54px] items-center gap-2 rounded-xl border border-line bg-panel px-3">
+    <div className={`flex h-[54px] items-center gap-2 px-3 ${panelCardClass}`}>
       <button
         type="button"
         aria-pressed={mode === 'draw'}
@@ -68,6 +74,17 @@ function RoiToolbar({
       >
         {warning ?? hint}
       </p>
+      {/* TODO(임시 문구, #185): 정지 화면 [새로 고침]은 화면설계서·Figma에 없다 */}
+      {refresh != null && (
+        <button
+          type="button"
+          disabled={refresh.disabled}
+          onClick={refresh.onClick}
+          className={`${buttonBase} ${buttonIdle} shrink-0`}
+        >
+          새로 고침
+        </button>
+      )}
     </div>
   )
 }

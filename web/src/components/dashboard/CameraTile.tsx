@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import type { CameraEventCounts } from '../../hooks/useCameraEventCounts.ts'
+import { useLiveRoiVisible } from '../../hooks/useLiveRoiVisible.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { Camera } from '../../types/camera.ts'
 import StatusChip from '../StatusChip.tsx'
@@ -26,6 +27,7 @@ function CameraTile({ camera, counts, highlightTracks }: CameraTileProps) {
   // 진행 중이면서 판단 대기인 이벤트가 있을 때만 타일 빨간 테두리 (연결 끊김의 빨간 배지와 구분)
   const hasOpenEvent = (counts.openWaiting ?? 0) > 0
   const liveBoxes = useMemo(() => ({ highlight: highlightTracks }), [highlightTracks])
+  const [showRois] = useLiveRoiVisible()
 
   return (
     <article
@@ -35,12 +37,13 @@ function CameraTile({ camera, counts, highlightTracks }: CameraTileProps) {
       }`}
     >
       {/* 영상 자리. WHEP 실시간 영상(webrtc_url), 연결 끊김이면 가운데에 알린다
-          실시간 검출 박스(S-02)는 영상 위, 아래 칩·배지보다 먼저 그려 아래 층에 둔다 */}
+          ROI 구역(R-01, ROI 표시 토글)·실시간 검출 박스(S-02)는 영상 위, 아래 칩·배지보다 먼저 그려 아래 층에 둔다 */}
       <LiveStreamVideo
         camera={camera}
         idleText="영상 연결 전입니다."
         showRetry
         liveBoxes={liveBoxes}
+        showRois={showRois}
       />
 
       <div className="absolute inset-x-2 top-2 flex items-center gap-2">

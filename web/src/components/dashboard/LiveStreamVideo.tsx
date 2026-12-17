@@ -5,6 +5,7 @@ import { reportLiveStreamFrame } from '../../lib/liveStreams.ts'
 import type { Camera } from '../../types/camera.ts'
 import CameraOfflineNotice from './CameraOfflineNotice.tsx'
 import LiveBoxOverlay from './LiveBoxOverlay.tsx'
+import LiveRoiOverlay from './LiveRoiOverlay.tsx'
 
 interface LiveStreamVideoProps {
   /** 보여 줄 카메라. C-01에 없으면 null (연결하지 않음) */
@@ -20,6 +21,8 @@ interface LiveStreamVideoProps {
    * 영상이 실제로 보일 때만 그린다 (연결 중·실패·연결 끊김에는 그리지 않음). 썸네일은 넘기지 않는다
    */
   liveBoxes?: { highlight: ReadonlySet<number> }
+  /** ROI 구역(R-01)을 그릴 때 true (대시보드 ROI 표시 토글). 영상이 실제로 보일 때만 그린다. 썸네일은 넘기지 않는다 */
+  showRois?: boolean
 }
 
 /** 첫 프레임 전 영상 크기를 모를 때 쓰는 비율 (16:9) */
@@ -35,7 +38,14 @@ const DEFAULT_VIDEO_SIZE = { width: 16, height: 9 }
 //  - 연결을 같이 써도 새로 붙은 <video>(화면 전환, 다른 페이지에서 돌아옴)는 첫 프레임 전까지 검은 화면이라
 //    그동안은 "영상을 연결하는 중입니다."를 보인다
 //  - 첫 프레임을 그리면 연결에도 알려(reportLiveStreamFrame) 연결 단위의 재생 중·10초 실패 판단에 쓴다
-function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false, liveBoxes }: LiveStreamVideoProps) {
+function LiveStreamVideo({
+  camera,
+  size = 'sm',
+  idleText,
+  showRetry = false,
+  liveBoxes,
+  showRois = false,
+}: LiveStreamVideoProps) {
   const offline = isCameraOffline(camera?.status)
   const webrtcUrl = camera?.webrtc_url ?? null
   const { state, stream, retry } = useLiveStream(webrtcUrl, !offline)
@@ -115,6 +125,10 @@ function LiveStreamVideo({ camera, size = 'sm', idleText, showRetry = false, liv
         aria-hidden={!rendered}
         className={`absolute inset-0 size-full object-contain ${rendered ? '' : 'opacity-0'}`}
       />
+      {/* ROI 구역은 검출 박스 아래 층 */}
+      {showRois && camera != null && rendered && (
+        <LiveRoiOverlay cameraId={camera.camera_id} videoSize={videoSize ?? DEFAULT_VIDEO_SIZE} />
+      )}
       {liveBoxes != null && camera != null && rendered && (
         <LiveBoxOverlay
           cameraId={camera.camera_id}

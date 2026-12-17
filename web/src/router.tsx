@@ -5,6 +5,7 @@ import EventDetailPage from './pages/EventDetailPage.tsx'
 import EventListPage from './pages/EventListPage.tsx'
 import LabelReviewPage from './pages/LabelReviewPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
+import RoiIndexPage from './pages/RoiIndexPage.tsx'
 import RoiSettingsPage from './pages/RoiSettingsPage.tsx'
 
 // 화면 경로 (화면설계서 2장). W-00 로그인은 공통 헤더 없이 표시
@@ -16,6 +17,7 @@ export const router = createBrowserRouter([
       { index: true, element: <DashboardPage /> }, // W-01
       { path: 'events', element: <EventListPage /> }, // W-02
       { path: 'events/:eventId', element: <EventDetailPage /> }, // W-03
+      { path: 'roi', element: <RoiIndexPage /> }, // W-04 첫 카메라로 이동
       { path: 'roi/:cameraId', element: <RoiSettingsPage /> }, // W-04
       { path: 'labels/review', element: <LabelReviewPage /> }, // W-05
     ],

@@ -30,6 +30,7 @@ function cameraNotFound() {
 /**
  * R-02 요청 검사. 문제가 없으면 null, 있으면 400 문구
  * 배회 dwell_ms 10초~10분은 API 설계서 6장. 다각형 세 점 이상·0~1 좌표(2.2), roi_id 형식(2.1)·카메라 안 유일은 mock이 함께 본다
+ * TODO(팀 확인, #185): dwell_ms 말고는 R-02 400 조건이 API 설계서에 없다. 백엔드 검사 기준이 정해지면 맞춘다
  */
 function invalidReason(body: Partial<RoiSaveRequest>): string | null {
   if (body.common == null || !Array.isArray(body.rois)) return 'common과 rois가 필요합니다.'
