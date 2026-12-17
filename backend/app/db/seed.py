@@ -4,7 +4,8 @@
 
 기준: 데이터베이스 설계서 v0.7 보완 2.1 (2026-12-10). 카메라 등록 API는 없고 이 스크립트로만 만든다.
 - roi_config는 roi-full과 쓰러짐 규칙만 담고 config_version·updated_at·common은 null이다.
-  fall 판정별 키는 실험 후 확정이라 넣지 않는다(엔진 기본값, 이벤트 판정 정의서 6.4).
+  쓰러짐 규칙은 실험 전 임시 기본값(비율 1.2, 유지 2초, 종료 3초)을 넣는다. 12/14 시연(roi_cam2_fall_night.json)과
+  같은 값이고, 엔진은 이 키가 없으면 ROI 설정 전체를 무효로 본다(12/17 결정, 이벤트 판정 정의서 6.4).
 - cctv/{camera_id}/config/roi로 발행하지 않는다. 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작한다.
 - 이미 있는 camera_id 행은 건드리지 않는다(ON CONFLICT DO NOTHING). 다시 실행해도 웹에서 저장한 roi_config를 덮어쓰지 않는다.
 """
@@ -30,12 +31,15 @@ CAMERAS = [
     {"camera_id": "cam4", "name": "교육장 실내", "site": "교육장", "is_ir": False},
 ]
 
+# 쓰러짐 규칙 임시 기본값 (12/17 결정, 실험 후 확정 전까지. 판정 정의서 6.4, roi_cam2_fall_night.json과 같음)
+FALL_RULE_DEFAULT = {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
+
 ROI_FULL = {
     "roi_id": "roi-full",
     "name": "화면 전체",
     "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]],
     "enabled": True,
-    "rules": [{"type": "fall", "schedule": None}],
+    "rules": [dict(FALL_RULE_DEFAULT)],
 }
 
 

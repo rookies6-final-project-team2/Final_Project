@@ -237,7 +237,7 @@ alembic check                       # 모델과 마이그레이션 차이가 없
 python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
 ```
 
-시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
+시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙(실험 전 임시 기본값 비율 1.2 · 유지 2초 · 종료 3초, 12/17 결정)만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
 
 **이미 등록된 cam2를 시연용으로 바꾸기 (12/14)**: 중간 발표 시연에서 cam2는 실습실 카메라 대신 야간 IR 쓰러짐 데이터셋 영상을 송출합니다(`compose.demo.yaml`). 시드는 이미 있는 카메라를 바꾸지 않으므로, 12/14 이전에 시드를 돌린 DB는 한 번 직접 고칩니다. 관제 웹의 카메라 이름과 VLM 요청의 `is_ir`가 이 값을 씁니다.
 ```bash
@@ -249,9 +249,19 @@ docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDAT
 **cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값). RDS에 넣으면 웹 카메라 4칸이 모두 채워지므로, 팀 GPU 서버에서 cam3 · cam4 수신을 확인한 뒤 실행합니다(그 전에는 영상 없이 상태 확인 중으로 보임).
 ```sql
 INSERT INTO cameras (camera_id, name, site, is_ir, stream_path, roi_config)
-VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb),
-       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb)
+VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb),
+       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb)
 ON CONFLICT (camera_id) DO NOTHING;
+```
+
+**쓰러짐 규칙 임시 기본값 (12/17)**: 엔진은 쓰러짐 규칙에 `aspect_ratio_min` · `hold_ms` · `clear_ms`가 없으면 ROI 설정 전체를 무효로 봅니다. 그래서 시드의 기본 쓰러짐 규칙에 12/14 시연과 같은 임시 기본값(1.2 · 2000 · 3000)을 넣었습니다(판정 정의서 6.4). 12/17 이전에 시드를 돌린 DB(RDS 포함)는 웹에서 아직 저장하지 않은 카메라만 아래 SQL로 한 번 고칩니다(웹에서 저장한 설정은 건드리지 않음).
+```sql
+UPDATE cameras
+SET roi_config = jsonb_set(roi_config, '{rois,0,rules,0}',
+    '{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}'::jsonb)
+WHERE roi_config->>'config_version' IS NULL
+  AND roi_config#>>'{rois,0,roi_id}' = 'roi-full'
+  AND roi_config#>'{rois,0,rules,0}' = '{"type": "fall", "schedule": null}'::jsonb;
 ```
 
 모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
