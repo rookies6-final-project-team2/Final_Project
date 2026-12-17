@@ -1,14 +1,9 @@
 import { useEventList } from '../../hooks/useEventList.ts'
 import type { PendingGroupCollapsed, PendingGroupKey } from '../../hooks/usePendingGroupCollapse.ts'
 import type { PendingEvents } from '../../hooks/usePendingEvents.ts'
-import type { ListSort } from '../../lib/eventListParams.ts'
-import Dropdown, { type DropdownOption } from '../Dropdown.tsx'
+import { SORT_OPTIONS, type ListSort } from '../../lib/eventListParams.ts'
+import Dropdown from '../Dropdown.tsx'
 import PendingEventGroup, { type CardSelectionProps } from './PendingEventGroup.tsx'
-
-const SORT_OPTIONS: DropdownOption<ListSort>[] = [
-  { value: 'desc', label: '최신순' },
-  { value: 'asc', label: '과거순' },
-]
 
 interface PendingEventPanelProps extends CardSelectionProps {
   pending: PendingEvents

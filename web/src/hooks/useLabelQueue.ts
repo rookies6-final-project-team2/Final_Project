@@ -1,17 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client.ts'
 import { fetchEvents } from '../api/events.ts'
+import type { ListSort } from '../lib/eventListParams.ts'
 import type { EventListItem, EventListQuery, EventType } from '../types/event.ts'
 
-/** 대기열 필터 (화면설계서 W-05 #2). 대상(라벨 미입력)·순서(오래된 순)는 고정이라 받지 않는다 */
+/** 대기열 필터 (화면설계서 W-05 #2). 대상(라벨 미입력)은 고정이라 받지 않는다 */
 export interface LabelQueueFilters {
   /** started_at 범위 (epoch ms). 없으면 제한 없음 */
   from?: number
   to?: number
   /** 카메라 단일 선택. 없으면 전체 */
   cameraId?: string
-  /** 종류 다중 선택 (type 반복 = OR) */
-  types: EventType[]
+  /** 종류 다중 선택 (type 반복 = OR). 없으면 전체 */
+  types?: EventType[]
+  /** started_at 정렬. 없으면 과거순(asc, 화면설계서 W-05 #2 기본값) */
+  sort?: ListSort
 }
 
 export interface LabelQueue {
@@ -34,7 +37,7 @@ export function labelQueueQuery(filters: LabelQueueFilters): EventListQuery {
     camera_id: filters.cameraId != null ? [filters.cameraId] : undefined,
     type: filters.types,
     label: ['none'],
-    sort: 'asc',
+    sort: filters.sort ?? 'asc',
   }
 }
 

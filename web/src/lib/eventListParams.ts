@@ -6,6 +6,12 @@ import { isDateString, kstDayEndMs, kstDayStartMs } from './time.ts'
 export type Tab = 'all' | 'waiting' | 'done'
 export type ListSort = 'desc' | 'asc'
 
+/** 정렬 드롭다운 선택지. 대시보드·이벤트 목록·라벨 검토가 같은 문구를 쓴다 */
+export const SORT_OPTIONS: { value: ListSort; label: string }[] = [
+  { value: 'desc', label: '최신순' },
+  { value: 'asc', label: '과거순' },
+]
+
 /** 종류 필터 순서 (Figma: 침입, 배회, 이탈, 쓰러짐) */
 export const ALL_TYPES: EventType[] = ['intrusion', 'loitering', 'leaving', 'fall']
 
