@@ -1,5 +1,4 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import type { CSSProperties } from 'react'
 import type { VideoTab } from '../../hooks/useDashboardSelection.ts'
 import { formatKstTime } from '../../lib/time.ts'
 import type { Camera } from '../../types/camera.ts'
@@ -8,13 +7,9 @@ import type { EventDetail } from '../../types/eventDetail.ts'
 import ClipView from './ClipView.tsx'
 import LiveVideo from './LiveVideo.tsx'
 import SnapshotView from './SnapshotView.tsx'
+import { videoColumnInnerStyle } from './selectedLayout.ts'
 import VideoTabs from './VideoTabs.tsx'
 
-/**
- * 탭 줄과 16:9 영상을 같은 폭의 기둥에 넣는다. 폭은 영역 폭과 (영역 높이 − 탭 줄 36 − 간격 12) × 16/9 중 작은 값
- * 그래서 탭 줄 오른쪽 글자가 늘 영상 오른쪽 끝에 맞는다 (cqw·cqh는 감싼 영역 기준)
- */
-const columnStyle = { width: 'min(100cqw, calc((100cqh - 48px) * 16 / 9))' } as CSSProperties
 
 interface EventVideoAreaProps {
   event: EventListItem
@@ -54,7 +49,7 @@ function EventVideoArea({ event, viewCamera, detailQuery, tab, onTabChange }: Ev
 
   return (
     <div className="flex size-full items-start justify-start [container-type:size]">
-      <div style={columnStyle} className="flex flex-col gap-3">
+      <div style={videoColumnInnerStyle} className="flex flex-col gap-3">
         <div className="flex h-9 min-w-0 items-center gap-3">
           <VideoTabs value={tab} onChange={onTabChange} />
           <p className="ml-auto truncate text-xs text-mute tabular-nums">

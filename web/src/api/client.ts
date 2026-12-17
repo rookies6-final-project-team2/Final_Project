@@ -79,13 +79,23 @@ export async function apiGet<T>(
   return readResponse<T>(res)
 }
 
-/** JSON 본문 POST. 네트워크 오류는 fetch의 TypeError가 그대로 올라간다 */
-export async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+/** JSON 본문 요청. 네트워크 오류는 fetch의 TypeError가 그대로 올라간다 */
+async function apiSend<T>(method: 'POST' | 'PUT', path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
-    method: 'POST',
+    method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
   })
   return readResponse<T>(res)
+}
+
+/** JSON 본문 POST. 네트워크 오류는 fetch의 TypeError가 그대로 올라간다 */
+export function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return apiSend<T>('POST', path, body, signal)
+}
+
+/** JSON 본문 PUT. 네트워크 오류는 fetch의 TypeError가 그대로 올라간다 */
+export function apiPut<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return apiSend<T>('PUT', path, body, signal)
 }

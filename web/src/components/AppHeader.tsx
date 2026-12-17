@@ -1,4 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router'
+import { useCameras } from '../hooks/useCameras.ts'
 
 const menuBase = 'flex h-full items-center border-b-2 text-sm font-bold'
 const menuActive = 'border-ivory text-ivory'
@@ -14,7 +15,10 @@ interface AppHeaderProps {
 function AppHeader({ streamLost = false }: AppHeaderProps) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const isRoiActive = pathname.startsWith('/roi/')
+  // [ROI 설정]은 C-01 첫 카메라의 W-04로 간다. 목록을 받기 전이면 /roi가 받은 뒤 옮겨 준다
+  const firstCamera = useCameras().data?.items[0]
+  const roiPath = firstCamera == null ? '/roi' : `/roi/${encodeURIComponent(firstCamera.camera_id)}`
+  const isRoiActive = pathname === '/roi' || pathname.startsWith('/roi/')
 
   return (
     <header className="flex h-15 items-center gap-10 border-b border-line bg-panel px-6">
@@ -55,9 +59,9 @@ function AppHeader({ streamLost = false }: AppHeaderProps) {
         >
           라벨 검토
         </NavLink>
-        {/* TODO: C-01 목록의 첫 카메라로 교체 (지금은 cam1 고정). 밑줄은 /roi/* 전체에서 표시 */}
+        {/* 밑줄은 어느 카메라의 ROI 설정이든 표시 */}
         <NavLink
-          to="/roi/cam1"
+          to={roiPath}
           className={`${menuBase} ${isRoiActive ? menuActive : menuInactive}`}
         >
           ROI 설정
