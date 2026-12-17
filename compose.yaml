@@ -18,9 +18,8 @@ services:
     volumes:
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro   # 이미지 설정 + Playback(9996) · 공통 녹화(pathDefaults) + cam2 · cam3 · cam4 경로
     environment:
-      # cam2 원본 주소 (계정 포함 → .env 에만). 비어 있으면 cam2 는 대기 상태
-      MTX_PATHS_CAM2_SOURCE: ${CAM2_RTSP_SOURCE:-publisher}
-      # 교육장 카메라 cam3 · cam4 원본 주소 (선택, 계정 포함 → .env 에만). 비어 있으면 대기 상태
+      # cam2 는 가상 카메라(야간 쓰러짐 영상). 평소 대기, compose.demo.yaml 을 덧붙이면 영상 송출
+      # 교육장 실제 카메라 cam3 · cam4 원본 주소 (선택, 계정 포함 → .env 에만). 비어 있으면 대기 상태
       MTX_PATHS_CAM3_SOURCE: ${CAM3_RTSP_SOURCE:-publisher}
       MTX_PATHS_CAM4_SOURCE: ${CAM4_RTSP_SOURCE:-publisher}
 
