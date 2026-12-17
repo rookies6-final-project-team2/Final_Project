@@ -2,14 +2,14 @@
 
 카메라 구성(12/17 확정, #190): **cam1 · cam2 = 가상 카메라**(시연 영상 반복 송출), **cam3 · cam4 = 교육장 실제 카메라**.
 팀 GPU 서버의 MediaMTX가 cam1 · cam2 영상을 컨테이너 안에서 반복 송출하고, cam3 · cam4는 relay 없이 카메라에서 직접 수신(pull)합니다. 엔진(9장)은 같은 서버에서 네 경로를 받습니다.
-**녹화는 기본 꺼짐**이고, 필요한 카메라만 `.env`의 `CAMn_RECORD=yes`로 켭니다(7장. cam3 · cam4는 오탐 데이터 수집용).
+**녹화는 4대 모두 기본 켬**이고, 필요 없는 카메라만 `.env`의 `CAMn_RECORD=no`로 끕니다(7장).
 로컬 PC에서 확인한 구성(12/08 멘토 컨펌, `infra/mediamtx/mediamtx.yml`)과 같은 이미지 · 같은 녹화 규칙을 쓰고, 공유 서버에 맞게 몇 가지만 바꿨습니다.
 
 ```
 videos/demo_cam1.mp4 ──ffmpeg 반복──▶ cam1 ┐
 videos/demo_fall_night.mp4 ─────────▶ cam2 ├─ [GPU 서버 rootless docker: team2-mediamtx]
 [cam3 교육장 출입구] ──RTSP/TCP pull──▶ cam3 │     ├─ RTSP     127.0.0.1:8554/camN (터널 모드에서는 10.8.0.2:8554, 5장)
-[cam4 교육장 실내]   ──RTSP/TCP pull──▶ cam4 ┘     ├─ 녹화     ~/team2-cctv/recordings/camN/*.mp4 (CAMn_RECORD=yes 인 카메라만, 1일 보관)
+[cam4 교육장 실내]   ──RTSP/TCP pull──▶ cam4 ┘     ├─ 녹화     ~/team2-cctv/recordings/camN/*.mp4 (CAMn_RECORD=no 로 끈 카메라 빼고, 1일 보관)
                                                    ├─ Playback 127.0.0.1:9996 (녹화 구간 조회 · 재생, 터널 모드에서는 10.8.0.2:9996)
                                                    └─ API      127.0.0.1:9997 (team2 / MTX_API_PASS)
 ```
@@ -19,7 +19,7 @@ videos/demo_fall_night.mp4 ─────────▶ cam2 ├─ [GPU 서�
 | `compose.yaml` | MediaMTX(cam1 · cam2 시연 영상 마운트, cam3 · cam4 주소, 카메라별 녹화 스위치) + 엔진(gst-engine, 9장. ROI 기본값 cam1 trespass03 · cam2 fall_night). 포트 127.0.0.1 바인딩, `restart: unless-stopped`, 로그 10MB x 3 |
 | `compose.wg.yaml` | WireGuard(wg0, 10.8.0.2)가 생긴 뒤에만 함께 사용. RTSP · Playback 을 10.8.0.2 로 옮김 (rootless docker 는 두 주소에 동시에 못 엶) |
 | `compose.gpu.yaml` | 엔진을 RTX 4060 Ti 로 추론 (CDI, 9-4) |
-| `mediamtx.yml` | cam1 · cam2(파일 반복 송출) · cam3 · cam4(카메라 pull) 경로 + 녹화 규칙(기본 끔) + Playback + API(비밀번호). RTSP TCP 만, 안 쓰는 서버(RTMP · HLS · WebRTC · SRT · MoQ) 끔 |
+| `mediamtx.yml` | cam1 · cam2(파일 반복 송출) · cam3 · cam4(카메라 pull) 경로 + 녹화 규칙(기본 켬, 카메라별로 끔) + Playback + API(비밀번호). RTSP TCP 만, 안 쓰는 서버(RTMP · HLS · WebRTC · SRT · MoQ) 끔 |
 | `.env.example` | `.env` 로 복사해 카메라 주소 · 녹화 스위치 · API 비밀번호 · 엔진 값 입력 |
 | `.gitignore` | 서버에만 두는 `recordings/` · `certs/` · `roi/` · `models/` · `videos/` |
 | `check.sh` | 카메라 한 대의 상태 확인 (컨테이너, 로그, API, ffprobe, 녹화 파일, Playback, 디스크). `bash check.sh cam3` |
@@ -31,7 +31,7 @@ videos/demo_fall_night.mp4 ─────────▶ cam2 ├─ [GPU 서�
 | cam1 · cam2 | cam1 강사 영상, cam2 대기. 시연 영상은 루트 `compose.demo.yaml`을 덧붙일 때만 | 항상 시연 영상 (`videos/`) | 시연 영상이 Git 에 없어 로컬은 선택, 서버는 고정 |
 | 경로 | cam1~cam4 · webcam | cam1~cam4 | webcam 은 로컬 PC 전용 |
 | 포트 | 모든 주소 | 127.0.0.1 (+ 터널 모드 10.8.0.2) | 실습실 LAN 에 열지 않음 |
-| 녹화 | 켬, 1d | **기본 끔**, 카메라별 `CAMn_RECORD=yes`, 1d (`RECORD_DELETE_AFTER`) | 필요한 카메라만 녹화 (cam3 · cam4 오탐 데이터 수집) |
+| 녹화 | 켬, 1d | 켬, 1d (`RECORD_DELETE_AFTER`). 카메라별로 `CAMn_RECORD=no`로 끌 수 있음 | 디스크가 모자라면 필요 없는 카메라만 끔 |
 | 녹화 위치 | 컨테이너 안 | 호스트 `./recordings` | 컨테이너를 다시 만들어도 남음 |
 | API | 꺼짐 | 켬, `team2` + 비밀번호 | 상태 확인용. 공유 서버라 비밀번호 필수 |
 | publish | 누구나 | 컨테이너 안에서 cam1 · cam2 · timetest 만 | 실제 카메라(cam3 · cam4)에 다른 영상이 들어가지 않게 |
@@ -97,7 +97,7 @@ cd ~/team2-cctv && sed -i 's/\r$//' compose.yaml compose.wg.yaml mediamtx.yml .e
 cd ~/team2-cctv
 cp .env.example .env && chmod 600 .env
 sed -i "s/^MTX_API_PASS=.*/MTX_API_PASS=$(openssl rand -hex 16)/" .env
-nano .env        # 실제 카메라를 쓸 때 CAM3_RTSP_SOURCE · CAM4_RTSP_SOURCE (계정 포함). 녹화가 필요하면 CAMn_RECORD=yes
+nano .env        # 실제 카메라를 쓸 때 CAM3_RTSP_SOURCE · CAM4_RTSP_SOURCE (계정 포함). 녹화를 끌 카메라만 CAMn_RECORD=no
 ```
 
 - 비밀번호 특수문자는 URL 인코딩 (`@` → `%40`, `:` → `%3A`, `/` → `%2F`, `#` → `%23`), `$` 는 `$$`
@@ -140,7 +140,7 @@ INF [path cam2] stream is available and online, 1 track (H264)
 INF [path cam3] [RTSP source] started                       (cam3 · cam4 주소를 넣었을 때)
 INF [path cam3] stream is available and online, 1 track (H264)
 ```
-- 녹화를 켠 카메라는 `[recorder] recording 1 track (H264)` 도 나옴. `WAR path 'camN': recordPath without '%z' ...` 는 서머타임 경고. 한국은 서머타임이 없고 PC 설정과 파일 이름 규칙을 맞추려고 그대로 둠 (무시)
+- 녹화하는 카메라는 `[recorder] recording 1 track (H264)` 도 나옴. `WAR path 'camN': recordPath without '%z' ...` 는 서머타임 경고. 한국은 서머타임이 없고 PC 설정과 파일 이름 규칙을 맞추려고 그대로 둠 (무시)
 - `ERR [path cam3] [RTSP source] ...` 가 반복되면 실제 카메라 연결 실패. 5초마다 다시 시도하며, 카메라가 켜지면 재시작 없이 붙음
 
 ### 4-1. 확인 (결과를 스레드에 붙여 주세요)
@@ -155,8 +155,8 @@ cd ~/team2-cctv && bash check.sh cam3    # 기본 cam3. cam4 · cam1 · cam2 도
 | 2. 로그 | `stream is available and online, 1 track (H264)`, 반복되는 ERR 없음 |
 | 3. API | `ready: True`, `source: rtspSource`(cam3 · cam4) 또는 `rtspSession`(cam1 · cam2, 컨테이너 안 송출), `tracks: ['H264']`, 다시 실행하면 `bytesReceived` 증가 |
 | 4. ffprobe (서버 MediaMTX 경유) | 3단계와 같은 규격. cam1 · cam2 는 1280x720 · 15/1 · Constrained Baseline · has_b_frames 0. `co located POCs unavailable` 한 줄은 B-frame 스트림 중간부터 열 때 나오는 메시지 (무시) |
-| 5. 녹화 파일 | `CAMn_RECORD=yes` 인 카메라만 `recordings/camN/YYYY-MM-DD_HH-MM-SS-ffffff.mp4` 가 생기고 크기가 계속 커짐. 꺼져 있으면 "녹화 폴더 없음"이 정상 |
-| 6. Playback | 녹화를 켠 카메라는 `[{"start":"...","duration":...}]` 처럼 구간이 나옴. 꺼져 있으면 빈 목록 |
+| 5. 녹화 파일 | `recordings/camN/YYYY-MM-DD_HH-MM-SS-ffffff.mp4` 가 생기고 크기가 계속 커짐. `CAMn_RECORD=no`로 끈 카메라는 "녹화 폴더 없음"이 정상 |
+| 6. Playback | 녹화하는 카메라는 `[{"start":"...","duration":...}]` 처럼 구간이 나옴. 꺼져 있으면 빈 목록 |
 | 7. 디스크 | 아래 4-2 로 하루 사용량 계산 |
 
 파일 이름 · Playback 시각은 **UTC** 입니다 (한국 시간 = +9시간, PC 녹화와 같은 규칙).
@@ -164,11 +164,12 @@ cd ~/team2-cctv && bash check.sh cam3    # 기본 cam3. cam4 · cam1 · cam2 도
 ### 4-2. 녹화 용량 계산 → 보관 기간 정하기
 
 ```bash
-cd ~/team2-cctv; f=$(ls -t recordings/cam3/*.mp4 | head -1)   # 녹화를 켠 카메라
+cd ~/team2-cctv; f=$(ls -t recordings/cam3/*.mp4 | head -1)   # 녹화하는 카메라
 a=$(stat -c %s "$f"); sleep 60; b=$(stat -c %s "$f")
 python3 -c "m=($b-$a)/1e6; print(f'{m:.1f} MB/분, {m*60/1000:.2f} GB/시간, 하루 9시간 {m*540/1000:.1f} GB')"
 ```
-- 서버는 매일 18시에 꺼지므로 하루 녹화는 켜져 있는 시간(약 9시간)만큼입니다. 녹화를 켠 카메라 수만큼 곱합니다
+- 서버는 매일 18시에 꺼지므로 하루 녹화는 켜져 있는 시간(약 9시간)만큼입니다. 녹화하는 카메라 수만큼 곱합니다
+- 기본(4대 모두 녹화) 기준: 시연 영상(cam1 · cam2) 약 1.8Mbps → 1대 하루 약 7GB, 4대 약 30GB 안팎(1일 보관). 실제 카메라(cam3 · cam4)는 해상도 · 비트레이트에 따라 더 클 수 있으니 위 명령으로 재서 더함
 - `하루 GB x RECORD_DELETE_AFTER 일수` 가 `df -h ~` 의 여유보다 충분히 작아야 함. 크면 `.env` 의 `RECORD_DELETE_AFTER` 를 줄이고 `docker compose up -d` (설정만 바뀌면 컨테이너를 다시 만들어 반영)
 - 오래된 파일 삭제는 MediaMTX 가 실행 중일 때 자동으로 합니다
 
@@ -204,22 +205,26 @@ cd ~/team2-cctv && bash check.sh cam1 | head -8    # Up (몇 분 전 시작), ca
 - `docker compose down` 으로 멈추면 부팅 후에도 안 뜹니다 (unless-stopped). 다시 켜려면 `docker compose up -d`
 - 잠깐 멈출 때는 `docker compose stop` / `docker compose start`
 
-## 7. 녹화 켜기 · 끄기 (오탐 데이터 수집)
+## 7. 녹화 끄기 · 켜기
 
-녹화는 **기본 꺼짐**입니다(`mediamtx.yml`의 `pathDefaults.record: false`). 필요한 카메라만 `.env`에서 켭니다.
+녹화는 **4대 모두 기본 켬**입니다(`mediamtx.yml`의 `pathDefaults.record: true`, compose의 `CAMn_RECORD` 기본 `yes`). 디스크를 아껴야 할 때만 필요 없는 카메라를 `.env`에서 끕니다.
 
-| 카메라 | 켜는 경우 |
+녹화를 쓰는 곳 (끈 카메라는 아래가 모두 동작하지 않음)
+
+| 쓰는 곳 | 근거 |
 |---|---|
-| cam3 · cam4 (실제 카메라) | 오탐 데이터 수집(자주 나오는 오탐 객체를 학습 데이터로 모아 모델 재학습, 12/01 멘토 조언) |
-| cam1 · cam2 (가상 카메라) | 이벤트 상세(W-03) 녹화 영상 재생, VLM 구간 판정(배회 · 쓰러짐), 이벤트 클립 업로드가 필요할 때. 꺼 두면 이벤트 상세는 "녹화 없음"으로 보임 |
+| 이벤트 상세 영상 재생(E-04), 이벤트 클립 S3 업로드(E-02 clip) | API 설계서 7.3 · 7.4 |
+| VLM 구간 판정(배회 · 쓰러짐) | API 설계서 10.3 |
+| 영상 조회 1일 | 요구사항 RQ-STR-4, 인프라 구성도 3.4 |
+| 탐지 단계 오탐 수집(녹화에서 프레임 추출, 모델 재학습) | 12/17 논의. 주로 cam3 · cam4 |
 
 ```bash
 cd ~/team2-cctv
-nano .env                                   # 예: CAM3_RECORD=yes, CAM4_RECORD=yes
+nano .env                                   # 예: 끌 때 CAM2_RECORD=no, 다시 켤 때 그 줄을 지우거나 yes
 $DC up -d --force-recreate mediamtx         # $DC 는 9-3 과 같은 명령. 몇 초간 영상이 끊김(엔진은 자동 재연결)
 $DC logs mediamtx | grep recorder           # [path cam3] [recorder] recording 1 track (H264)
 ```
-- 끌 때는 값을 `no`로 바꾸거나 줄을 지우고 같은 명령을 실행합니다
+- 다시 켤 때는 값을 `yes`로 바꾸거나 줄을 지우고 같은 명령을 실행합니다. 끄기 전에 `df -h ~` 로 여유 공간부터 확인합니다(4-2)
 - 녹화는 `~/team2-cctv/recordings/camN/` 에 1시간 단위 fmp4(.mp4) 로 쌓이고, `RECORD_DELETE_AFTER`(기본 1일)가 지나면 지워집니다. 오탐 데이터로 남길 장면은 그 전에 공유 드라이브로 옮깁니다 (Git 에는 올리지 않음, 비식별 처리 전 영상)
 - 특정 구간만 꺼낼 때 (한국 시간 14:30:00 부터 60초 = UTC 05:30:00):
   ```bash
@@ -288,7 +293,7 @@ scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주�
 | `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | app-server `.env`의 `MQTT_ENGINE_CAM1_PASSWORD` · `MQTT_ENGINE_CAM2_PASSWORD`와 같은 값 |
 | `ROI_CONFIG_PATH` | **비워 둠.** 비우면 `roi_cam1_trespass03.json`(cam1 영상에 맞춤). 12/17 이전 `.env`에 `/config/roi/roi_cam1_demo.json`이 있으면 지움(남아 있으면 cam1이 낮 시험용 ROI로 돎) |
 | `ROI_CONFIG_PATH_CAM2` | 비워 둠. 비우면 `roi_cam2_fall_night.json` |
-| `CAM1_RECORD` ~ `CAM4_RECORD` | 녹화 스위치(기본 no, 7장) |
+| `CAM1_RECORD` ~ `CAM4_RECORD` | 녹화 스위치(기본 yes, 끌 카메라만 no, 7장) |
 | `CAM3_RTSP_SOURCE` · `CAM4_RTSP_SOURCE` | 교육장 카메라 원본 주소(선택, 계정 포함). 비우면 cam3 · cam4 경로는 대기 상태 |
 | `RTSP_URL_CAM3` · `_CAM4` | 엔진이 받을 주소(선택). `rtsp://mediamtx:8554/cam3` · `cam4`. 비우면 받지 않음 |
 | `ENGINE_MQTT_PASSWORD_CAM3` · `_CAM4` | app-server `.env`의 `MQTT_ENGINE_CAM3_PASSWORD` · `MQTT_ENGINE_CAM4_PASSWORD`와 같은 값 |

@@ -1,13 +1,13 @@
 # 팀 GPU 서버용 MediaMTX 설정 (12/17 카메라 구성 확정, #190)
 #   cam1 · cam2: 가상 카메라. 컨테이너 안 ffmpeg 가 시연 영상(/videos/cam1.mp4 · cam2.mp4)을 반복 송출
 #   cam3 · cam4: 교육장 실제 카메라. 카메라에서 직접 수신(pull)
-#   녹화는 기본 끔. 카메라별로 .env 의 CAMn_RECORD=yes 로 켬 (compose 가 MTX_PATHS_CAMn_RECORD 로 덮어씀)
+#   녹화는 기본 켬(4대 모두). 필요 없는 카메라만 .env 의 CAMn_RECORD=no 로 끔 (compose 가 MTX_PATHS_CAMn_RECORD 로 덮어씀)
 # 로컬 PC용 infra/mediamtx/mediamtx.yml 과 같은 녹화 설정(pathDefaults)을 쓰고, 서버에 맞게 아래만 다르다
 #   - cam2 도 cam1 과 같은 파일 반복 송출(로컬 PC 는 compose.demo.yaml 을 덧붙일 때만), webcam 경로 없음
-#   - 녹화 기본 끔(로컬 PC 는 켬). 오탐 데이터 수집 등 필요한 카메라만 켬
+#   - 녹화는 로컬 PC 와 같이 기본 켬. 카메라별로 .env 에서 끌 수 있음 (디스크 절약)
 #   - 공유 서버라서 쓰지 않는 서버(RTMP · HLS · WebRTC · SRT · MoQ)는 끔. 웹 WebRTC 는 app-server 송출 MediaMTX 가 맡음
 #   - Control API(9997)를 켜고 비밀번호를 둠 (값은 .env 의 MTX_API_PASS → compose 가 환경변수로 넣음)
-#   - 녹화를 켠 카메라의 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 1d, 영상 조회 기간 1일, 요구사항 RQ-STR-4)
+#   - 녹화 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 1d, 영상 조회 기간 1일, 요구사항 RQ-STR-4)
 # compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
 logLevel: info
 
@@ -55,10 +55,12 @@ apiAddress: :9997
 playback: yes
 playbackAddress: :9996
 
-# 공통 녹화 설정. 서버는 기본 끔(record: false)이고 카메라별로 켬. 켠 카메라는 영상이 들어올 때만 파일이 생김
+# 공통 녹화 설정 (로컬 PC 와 같음). 영상이 들어올 때만 파일이 생김
+# 녹화를 쓰는 곳: 이벤트 상세 영상 재생(E-04) · 이벤트 클립 업로드(E-02 clip, API 설계서 7.3 · 7.4), VLM 구간 판정(10.3),
+#   영상 조회 1일(RQ-STR-4), 탐지 단계 오탐 수집(녹화에서 프레임 추출)
 # 파일 이름의 시각은 컨테이너 시간대(UTC) 기준 → 한국 시간은 +9시간
 pathDefaults:
-  record: false   # compose 가 MTX_PATHS_CAMn_RECORD(.env 의 CAMn_RECORD, 기본 no)로 카메라별 덮어씀
+  record: true   # compose 가 MTX_PATHS_CAMn_RECORD(.env 의 CAMn_RECORD, 기본 yes)로 카메라별 덮어씀
   recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
   recordFormat: fmp4
   recordPartDuration: 1s
@@ -95,7 +97,7 @@ paths:
     source: publisher
     rtspTransport: tcp
   # 시간축·지연 시험(WBS 5.1 · 5.3, #137) 전용 경로. 컨테이너 안 송출기(ffmpeg)가 직접 게시할 때만 영상이 들어옴
-  # 녹화본 시간축을 보는 시험이라 이 경로만 녹화를 켬(나머지 녹화 설정은 pathDefaults 와 같음). 사용법: infra/scripts/timing/README.md
+  # 녹화본 시간축을 보는 시험이라 CAMn_RECORD 와 관계없이 항상 녹화(나머지 녹화 설정은 pathDefaults 와 같음). 사용법: infra/scripts/timing/README.md
   timetest:
     source: publisher
     record: true

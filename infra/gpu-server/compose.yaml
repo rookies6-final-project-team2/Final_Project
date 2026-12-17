@@ -15,7 +15,7 @@ services:
       - "127.0.0.1:9996:9996"   # Playback API (녹화 구간 조회 · 재생)
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
-      - ${RECORD_DIR:-./recordings}:/recordings   # 녹화 파일 (호스트에 남김. 녹화는 카메라별로 켤 때만, 아래 CAMn_RECORD)
+      - ${RECORD_DIR:-./recordings}:/recordings   # 녹화 파일 (호스트에 남김. 카메라별로 끌 수 있음, 아래 CAMn_RECORD)
       # 가상 카메라 영상 (공유 드라이브에서 받아 videos/ 에 둠, Git 에 올리지 않음. README 9-1)
       #   파일이 없으면 docker 가 같은 이름의 빈 폴더를 만들어 송출이 실패하므로 기동 전에 올려 둠
       - ${CAM1_VIDEO:-./videos/demo_cam1.mp4}:/videos/cam1.mp4:ro         # cam1 주간 침입 · 배회 (trespass03, 151.5초 반복). 이미지 안 강사 영상을 가림
@@ -26,12 +26,12 @@ services:
       MTX_PATHS_CAM4_SOURCE: ${CAM4_RTSP_SOURCE:-publisher}
       MTX_AUTHINTERNALUSERS_1_PASS: ${MTX_API_PASS:?.env 에 MTX_API_PASS 를 넣으세요}
       MTX_PATHDEFAULTS_RECORDDELETEAFTER: ${RECORD_DELETE_AFTER:-1d}
-      # 녹화는 기본 끔(mediamtx.yml pathDefaults). 카메라별로 .env 에서 yes 로 켬 (README 7장)
-      #   cam3 · cam4: 오탐 데이터 수집(모델 재학습)할 때. cam1 · cam2: 이벤트 상세 영상 재생 · VLM 구간 판정이 필요할 때
-      MTX_PATHS_CAM1_RECORD: ${CAM1_RECORD:-no}
-      MTX_PATHS_CAM2_RECORD: ${CAM2_RECORD:-no}
-      MTX_PATHS_CAM3_RECORD: ${CAM3_RECORD:-no}
-      MTX_PATHS_CAM4_RECORD: ${CAM4_RECORD:-no}
+      # 녹화는 기본 켬(4대 모두). 필요 없는 카메라만 .env 에서 no 로 끔 (README 7장)
+      #   이벤트 상세 영상 재생 · 클립 업로드 · VLM 구간 판정 · 영상 조회 1일 · 오탐 수집이 녹화를 씀
+      MTX_PATHS_CAM1_RECORD: ${CAM1_RECORD:-yes}
+      MTX_PATHS_CAM2_RECORD: ${CAM2_RECORD:-yes}
+      MTX_PATHS_CAM3_RECORD: ${CAM3_RECORD:-yes}
+      MTX_PATHS_CAM4_RECORD: ${CAM4_RECORD:-yes}
     logging:                    # 공유 서버 디스크 보호: 로그는 10MB x 3개까지만
       driver: json-file
       options:

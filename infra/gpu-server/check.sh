@@ -36,7 +36,7 @@ docker exec $C ffprobe -v error -rtsp_transport tcp -select_streams v:0 \
   -show_entries stream=codec_name,profile,width,height,r_frame_rate,avg_frame_rate,has_b_frames,pix_fmt \
   -of default=nw=1 rtsp://127.0.0.1:8554/$CAM 2>&1 | head -20
 
-echo; echo "== 5. 녹화 파일 (${REC_DIR}/$CAM, 최근 5개. .env 의 CAMn_RECORD=yes 일 때만 생김)"
+echo; echo "== 5. 녹화 파일 (${REC_DIR}/$CAM, 최근 5개. .env 에서 CAMn_RECORD=no 로 끈 카메라는 없음)"
 ls -lh --time-style=+%m-%d_%H:%M "${REC_DIR}/$CAM" 2>/dev/null | tail -5 || echo "녹화 폴더 없음 (녹화 꺼짐)"
 du -sh "${REC_DIR}" 2>/dev/null
 
