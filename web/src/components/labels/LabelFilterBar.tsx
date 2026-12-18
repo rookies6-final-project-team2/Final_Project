@@ -21,8 +21,7 @@ interface LabelFilterBarProps {
 // 필터 줄 (화면설계서 W-05 #2): 기간, 카메라, 종류(다중), 정렬
 // 정렬은 대시보드·이벤트 목록과 같은 드롭다운·문구("정렬 최신순 / 과거순"). 기본값은 과거순(화면설계서 W-05 #2)
 // 대상(라벨 미입력) 고정 표시는 두지 않는다(12/17 팀 결정). 대기열 조건 label=none은 그대로
-// TODO(임시 규칙, #193): 기간 기본값을 전체 기간으로 둔다(W-02와 같음). 화면설계서 W-05 #2 기본값은 최근 7일이지만
-// 개발용 mock(11월 날짜)이 보이도록 했다. 운영 전에 최근 7일로 바꾼다
+// 기간 기본값은 최근 7일(화면설계서 W-05 #2). 기본값·"전체 기간" 처리는 LabelReviewPage에서 한다
 function LabelFilterBar({ filters, onChange, sort, onSortChange }: LabelFilterBarProps) {
   const cameras = useCameras()
   const cameraItems = cameras.data?.items ?? []

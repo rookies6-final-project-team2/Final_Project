@@ -18,15 +18,21 @@ import type { EventListItem } from '../../types/event.ts'
 import type { LabelPutRequest } from '../../types/label.ts'
 import LabelInfoCards from './LabelInfoCards.tsx'
 import LabelInputPanel from './LabelInputPanel.tsx'
+import LabelLoadMore from './LabelLoadMore.tsx'
 import LabelProgress from './LabelProgress.tsx'
 import LabelQueue from './LabelQueue.tsx'
 import LabelVideoPanel from './LabelVideoPanel.tsx'
 
 interface LabelWorkspaceProps {
-  /** 대기열 (받은 시점에 고정, useLabelQueue) */
+  /** 대기열 (받은 순서대로 고정, [더 불러오기]로 뒤에 이어 붙음. useLabelQueue) */
   items: EventListItem[]
-  /** 받은 시점의 미입력 건수 */
+  /** 처음 받을 때의 전체 미입력 건수 */
   total: number
+  /** 서버에 남은 이벤트가 있음 */
+  hasMore: boolean
+  loadingMore: boolean
+  loadMoreFailed: boolean
+  onLoadMore: () => void
   /** 대기열 위 제목·필터 영역. 진행률(제목 줄 오른쪽)을 받아 그린다 */
   renderTop: (progress: ReactNode) => ReactNode
 }
@@ -46,13 +52,35 @@ const outcomeOf = (body: LabelPutRequest): QueueOutcome =>
 // - [건너뛰기]는 두지 않는다(12/17 팀 결정). 판단이 애매하면 대기열에서 다른 행을 눌러 옮긴다
 // - 행을 누르면 그 항목으로 옮기고 고르던 값은 버린다(이 회차에 저장한 항목이면 저장한 값으로 채움)
 // - 저장 중에는 다른 항목으로 옮기거나 단축키를 쓰지 않는다
-function LabelWorkspace({ items, total, renderTop }: LabelWorkspaceProps) {
+// - 받은 항목을 모두 입력한 뒤 [더 불러오기]로 새 항목이 붙으면 그 첫 항목으로 옮긴다
+function LabelWorkspace({
+  items,
+  total,
+  hasMore,
+  loadingMore,
+  loadMoreFailed,
+  onLoadMore,
+  renderTop,
+}: LabelWorkspaceProps) {
   const ids = items.map((item) => item.event_id)
   const [currentIndex, setCurrentIndex] = useState<number | null>(items.length > 0 ? 0 : null)
   const [outcomes, setOutcomes] = useState<Record<string, QueueOutcome>>({})
   const [savedBodies, setSavedBodies] = useState<Record<string, LabelPutRequest>>({})
   const [draft, setDraft] = useState<LabelDraft>(EMPTY_DRAFT)
   const save = useSaveLabel()
+
+  // [더 불러오기]로 항목이 늘었을 때, 모두 입력해 둔 상태였으면 새로 받은 첫 항목으로 옮긴다(렌더 중에 맞춤)
+  const [prevLength, setPrevLength] = useState(items.length)
+  if (items.length !== prevLength) {
+    setPrevLength(items.length)
+    if (currentIndex == null && items.length > prevLength) {
+      setCurrentIndex(prevLength)
+      setDraft(EMPTY_DRAFT)
+    }
+  }
+  const loadMore = (
+    <LabelLoadMore loading={loadingMore} failed={loadMoreFailed} onLoad={onLoadMore} />
+  )
 
   const current = currentIndex != null ? items[currentIndex] : null
   const eventId = current?.event_id ?? null
@@ -120,12 +148,19 @@ function LabelWorkspace({ items, total, renderTop }: LabelWorkspaceProps) {
           onSelect={(index) => {
             if (!save.isPending) goTo(index)
           }}
+          footer={hasMore ? loadMore : undefined}
         />
 
         {currentIndex == null ? (
           // TODO(임시 문구, #193): 대기열에 모두 라벨을 입력했을 때 문구는 화면설계서에 없다
+          // 서버에 남은 이벤트가 있으면 받은 것만 끝난 것이라 [더 불러오기]를 함께 둔다
           <div className="col-span-2 flex flex-col items-center justify-center gap-4 rounded-xl border border-line2 bg-panel">
-            <p className="text-sm text-mute">대기열의 이벤트에 모두 라벨을 입력했습니다.</p>
+            <p className="text-sm text-mute">
+              {hasMore
+                ? '불러온 이벤트에 모두 라벨을 입력했습니다.'
+                : '대기열의 이벤트에 모두 라벨을 입력했습니다.'}
+            </p>
+            {hasMore && loadMore}
           </div>
         ) : (
           <>

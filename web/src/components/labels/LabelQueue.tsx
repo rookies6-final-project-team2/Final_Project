@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   hasRecommendationMismatch,
   queueReviewText,
@@ -17,14 +17,17 @@ interface LabelQueueProps {
   /** 지금 보는 항목 위치. 다 돌았으면 null */
   currentIndex: number | null
   onSelect: (index: number) => void
+  /** 목록 맨 아래(스크롤 안)에 둘 내용. 남은 이벤트가 있을 때 [더 불러오기] */
+  footer?: ReactNode
 }
 
 // 검토 대기열 (화면설계서 W-05 #3, Figma "W-05_라벨 검토")
 // 행: "발생 시각 카메라 · 종류" / "VLM 결과 · 관제 판단" / 배회·쓰러짐의 권고와 판단이 다르면 "권고·판단 불일치"
 // 오른쪽 상태: ✓ 사람 / 오탐 / 검토 중은 칩, 미입력은 글자. 입력 건수는 진행률에만 둔다(12/17 팀 의견)
 // 행을 누르면 그 항목으로 옮긴다. 지금 항목이 바뀌면 보이는 곳으로 스크롤한다
+// 머리줄 숫자는 지금까지 받은 건수(전체 미입력 건수는 진행률). 남은 이벤트가 있으면 목록 맨 아래에 [더 불러오기]
 // 목록 높이는 가운데 열 높이를 따르고, 넘치면 상자 안에서 스크롤한다(감싼 칸이 높이를 정하도록 absolute)
-function LabelQueue({ items, outcomes, currentIndex, onSelect }: LabelQueueProps) {
+function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQueueProps) {
   const listRef = useRef<HTMLOListElement>(null)
   const currentRef = useRef<HTMLButtonElement>(null)
   // scrollIntoView는 창까지 함께 스크롤하므로 목록 상자만 움직인다
@@ -90,6 +93,7 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect }: LabelQueueProps
               </li>
             )
           })}
+          {footer != null && <li className="flex justify-center px-4 py-4">{footer}</li>}
         </ol>
       </div>
     </section>
