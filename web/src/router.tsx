@@ -1,0 +1,23 @@
+import { createBrowserRouter } from 'react-router'
+import AppLayout from './components/AppLayout.tsx'
+import DashboardPage from './pages/DashboardPage.tsx'
+import EventDetailPage from './pages/EventDetailPage.tsx'
+import EventListPage from './pages/EventListPage.tsx'
+import LabelReviewPage from './pages/LabelReviewPage.tsx'
+import LoginPage from './pages/LoginPage.tsx'
+import RoiSettingsPage from './pages/RoiSettingsPage.tsx'
+
+// 화면 경로 (화면설계서 2장). W-00 로그인은 공통 헤더 없이 표시
+export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> }, // W-00
+  {
+    element: <AppLayout />,
+    children: [
+      { index: true, element: <DashboardPage /> }, // W-01
+      { path: 'events', element: <EventListPage /> }, // W-02
+      { path: 'events/:eventId', element: <EventDetailPage /> }, // W-03
+      { path: 'roi/:cameraId', element: <RoiSettingsPage /> }, // W-04
+      { path: 'labels/review', element: <LabelReviewPage /> }, // W-05
+    ],
+  },
+])

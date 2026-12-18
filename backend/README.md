@@ -2,16 +2,430 @@
 
 MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 발송.
 
-- 입력: 엔진이 발행하는 MQTT 메시지 → 규격은 `docs/interface/mqtt_message_spec.md`
-- 출력: 웹용 API / SSE → 규격은 `docs/interface/api_spec.md`
-- 프레임워크·DB: 추후 확정 (확정되면 이 문서에 기록)
-- 컨테이너화 시 `Dockerfile` 을 이 폴더에 두고 루트 `compose.yaml` 에 서비스 추가
+- 입력: 엔진이 발행하는 MQTT 메시지 → [MQTT 메시지 규격서](https://docs.google.com/document/d/1IC5NPZc2t74nnrA2kH7XhERFyG2w68dWjfR_NBA9ugA)
+- 출력: 웹용 API / SSE → [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM)
+- DB: [데이터베이스 설계서](https://docs.google.com/document/d/1R-oqP8MymziAk1PY3bsvz74Sq7DC9USO8xCNoKDvta0) v0.7 보완(2026-12-10) 기준
+- 프레임워크·DB: Python 3.12, FastAPI, aiomqtt, PostgreSQL 17(RDS 17.12, 로컬 컨테이너 postgres:17, 12/10 확정), SQLAlchemy 2.0(async, asyncpg) · Alembic
+- 컨테이너: `Dockerfile`(python:3.12-slim-bookworm), 루트 `compose.yaml`의 `backend` 서비스(profiles local). 아래 "컨테이너로 실행"
 
-## 실행 방법
-(작성 예정)
+## 폴더
 
-## 환경변수
-(작성 예정 · 값은 루트 `.env`에 두고 `.env.example`에 이름만 추가)
+| 경로 | 내용 |
+|---|---|
+| `app/db/models.py` | 테이블 5개 (cameras, detection_frames, operators, dispatches, events) |
+| `app/db/seed.py` | 카메라 시드 (cam1~cam4, 멱등) |
+| `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
+| `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
+| `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
+| `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답, E-02 `GET /api/v1/events/{event_id}` 상세 |
+| `app/api/cameras.py` | C-01 `GET /api/v1/cameras` |
+| `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
+| `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
+| `app/query/` | E-01·E-02·C-01 SQL (키셋 페이지네이션, 인덱스 사용) |
+| `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
+| `app/realtime/live.py` | S-02 카메라별 최신 검출 |
+| `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
+| `app/mqtt/subscriber.py` | MQTT 구독 루프 (고정 client ID, clean_session=false, 끊기면 재접속) |
+| `app/ingest/` | 저장 로직. `service.py` 메시지 처리, `events.py` events upsert·engine_offline 종료, `detections.py` 프레임 저장·삭제, `status.py` engine_status, `cleanup.py` 주기 삭제 |
+| `tests/test_schema.py` | 스키마 스모크 테스트 (샘플 메시지 저장, CHECK·FK 확인) |
+| `tests/test_mqtt_schemas.py` | MQTT 메시지 검증 테스트 (DB 불필요) |
+| `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
+| `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제, 커밋 뒤 훅 호출) |
+| `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01 (DB 필요) |
+| `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
+| `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
 ## 의존성 설치
-(작성 예정 · 의존성 파일은 이 폴더 안에 둠: `requirements.txt` / `build.gradle` / `package.json` 등 프레임워크 확정 후)
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/Scripts/activate   # Git Bash (macOS·Linux는 .venv/bin/activate)
+pip install -r requirements.txt
+```
+
+## W-03 개발용 조회 mock (#145)
+
+`backend/`에서 의존성을 설치한 뒤 아래 명령으로 별도 서버를 실행한다.
+DB·MQTT 설정 없이 사용할 수 있고 `python -m app`으로 실행하는 일반 서버에는 mock이 등록되지 않는다.
+
+```bash
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+웹에서 연결하려면 별도 PowerShell 창에서 저장소 루트 기준으로 실행한다.
+
+```powershell
+Set-Location web
+npm ci
+$env:VITE_ENABLE_MOCK = 'false'
+$env:API_PROXY_TARGET = 'http://127.0.0.1:8001'
+npm run dev
+```
+
+이 설정은 MSW를 끄고 모든 API 요청을 조회 서버로 보낸다. 실제 DB 이벤트와 출동 처리는 지원하지 않는다.
+C-01(`GET /api/v1/cameras`)과 S-01(`GET /api/v1/stream`)은 404를 반환한다.
+카메라 필터 목록이 비고 헤더에 연결 끊김이 표시되며 SSE는 5초마다 재연결을 시도한다.
+목록·상세·ROI만 확인하려면 웹 실행 없이 아래 요청을 사용한다.
+
+```bash
+curl "http://127.0.0.1:8001/api/v1/events?type=intrusion&review_status=WAITING"
+curl http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000001
+curl http://127.0.0.1:8001/api/v1/cameras/cam1/rois
+```
+
+### E-01 목록과 E-02 이벤트 상세
+
+목록에서 얻은 `event_id`로 `GET /api/v1/events/{event_id}`를 호출한다.
+시나리오는 고정되어 있어 조회 순서에 따라 바뀌지 않는다. 없는 ID에는 404 `EVENT_NOT_FOUND`를 반환한다.
+아래 번호는 예시 URL의 마지막 두 자리에 넣는다.
+
+| 끝 두 자리 | W-03에서 확인할 내용 |
+| --- | --- |
+| 01 | 침입, 판단 대기. 결정자와 출동 정보 없음 |
+| 02 | 침입, 출동 안 함. 결정자·판단 시각 표시 |
+| 03 · 13 | 침입, 같은 출동의 대상 7·8. 발송 완료, 인상착의 생성 중 |
+| 04 · 14 | 침입, 같은 출동의 대상 104·114. 처리 완료, 대상별 인상착의 표시 |
+| 05 | 배회, 구간 판정 요약·행동·출동 권고 |
+| 06 | 쓰러짐 확인, 출동 권고 |
+| 07 | 쓰러짐 오탐 의심. 즉시 판정은 사람, 구간 판정은 오탐으로 우선순위 LOW |
+| 08 | 이탈. 01의 대상 101이 출입구에서 사라져 발생과 동시에 종료(`instant`). 관제 판단은 대기 |
+
+이벤트 유형(`type`)과 탐지 진행 상태(`state`)는 별개다. 관제 판단은 목록의 `review_status`와
+상세의 `review.status`, 출동 단계는 `dispatch_status`와 `dispatch.status`로 확인한다.
+오탐 의심(`suspected_false_positive`)과 사람이 입력한 라벨(`operator_label`)도 독립적이다.
+
+[기존 목록 예시](../docs/interface/mock/api/events_list.json) 3건도 포함한다.
+진행 중 판정 대기, 즉시 판정 오탐 의심, 영상 보관 만료를 확인할 수 있다.
+목록의 `clip_status`는 구간 **판정** 상태이며 상세의 `clip.status`는 **녹화** 상태다.
+
+### 침입 시각과 로컬 영상 설정 (스냅샷·MP4 재생 시 필요)
+
+24초·12fps 원본을 기준으로 대상 7은 198번째 프레임에 진입해 210에서 발생, 232에서 이탈한다.
+대상 8은 각각 202, 214, 223이다(프레임 번호는 0부터 시작). 재생 요청 범위는 진입 10초 전부터
+종료 10초 후까지다. 배회·쓰러짐은 판정 카드용 예시로 영상이 없다.
+
+폴더를 지정하지 않으면 03·13은 가상 좌표를 사용한다. `clip.status`가 `ready`여도
+`snapshot`과 `clip.url`은 null이며 E-04는 502를 반환한다.
+
+재생하려면 [#145](https://github.com/rookies6-final-project-team2/Final_Project/issues/145) 작성자에게
+팀 내부 채널로 원본 두 파일을 요청한다. 저장소 밖의 같은 폴더에 저장하고 기존 mock 서버를 중지한 뒤
+`backend/`에서 실행한다. 폴더 경로는 따옴표 없이 입력한다.
+
+```powershell
+python -m pip install imageio-ffmpeg
+$env:W03_SAMPLE_DIR = (Resolve-Path -LiteralPath (Read-Host '샘플 폴더 경로')).Path
+Get-FileHash "$env:W03_SAMPLE_DIR\dataset-test.mp4", "$env:W03_SAMPLE_DIR\dataset-bbox-keyframes.json" | Format-List Path,Hash
+python -m uvicorn app.mock:app --host 127.0.0.1 --port 8001
+```
+
+서버는 영상 처리 전에 두 파일의 SHA-256을 확인한다. 파일이 없거나 아래 값과 다르면 파일명을 표시하고
+시작을 중단한다. JSON 줄바꿈만 바뀌어도 해시가 달라지므로 원본을 그대로 사용한다.
+
+- `dataset-test.mp4` · `5E993CAA1F5A5F07E26A6E03A8369E8F73092AB3679D3513FA15835E9BFAE536`
+- `dataset-bbox-keyframes.json` · `5CD64D9DA43B66EEBBB2A76FF616AD174B99DBE1EA4639EA974DEB0B7906403D`
+
+서버는 시작할 때 두 대상의 발생 프레임을 JPEG로 추출해 메모리에만 보관한다.
+`snapshot.url`은 같은 서버의 상대 경로이며 `snapshot.bbox`는 해당 프레임의 정규화 좌표다.
+원본 영상과 좌표 파일은 커밋하지 않는다.
+
+### E-04 구간 영상 재생
+
+서버 시작 시 원본을 변경하지 않고 임시 폴더에 H.264 MP4를 만든다. 정상 종료 시 임시 파일을 정리한다.
+영상·스냅샷·검출 좌표는 03과 13 두 건에만 연결한다. 나머지 11건에는 재생 구간이 없다. 녹화 중간 단절은 제외했다.
+
+| ID 끝 두 자리 | 재생 방법 | 영상 범위 |
+| --- | --- | --- |
+| 13 (B · 대상 8) | `clip.url` 직접 재생 또는 E-04 | 마지막 빈 프레임을 복제해 종료 후 10초까지 재생. 녹화 공백 없음 |
+| 03 (A · 대상 7) | E-04 | 원본 24초에서 재생 종료. 남은 구간은 E-02 `clip.gaps`에 표시 |
+
+03의 검출 공백 중에는 영상이 계속 재생된다. 연장한 빈 화면에는 추가 검출이 없다.
+박스를 그릴 때는 `segments[0].start_at + video.currentTime * 1000`으로 E-03의 시각을 찾는다.
+
+다른 PowerShell 창에서 아래 명령을 차례로 실행한다. Range 요청은 206, 전체 영상 요청은 200이다.
+`segment_start_at`은 생략하거나 E-02의 `segments[0].start_at`을 사용한다.
+
+```powershell
+$hostUrl = 'http://127.0.0.1:8001'
+$events = "$hostUrl/api/v1/events"
+$a = "$events/14500000-0000-4000-8000-000000000003"
+$b = "$events/14500000-0000-4000-8000-000000000013"
+Invoke-RestMethod "${events}?include_total=true"
+Invoke-RestMethod "$hostUrl/api/v1/cameras/cam1/rois"
+$detail = Invoke-RestMethod $a
+Invoke-RestMethod "$a/detections?step=5"
+$start = $detail.clip.segments[0].start_at
+curl.exe -s -D - -o NUL -r 0-99 "$a/clip?segment_start_at=$start"
+"$a/clip"
+"$a/clip?segment_start_at=$start"
+$hostUrl + (Invoke-RestMethod $b).clip.url
+```
+
+마지막 세 주소를 브라우저에서 열어 재생·탐색합니다. A는 17.50초 후 녹화가 끝납니다. B는 마지막 빈 프레임을 연장해 21.75초 동안 재생됩니다.
+
+```powershell
+curl.exe -i "$events/c4e7b913-5a2f-4d86-b0e1-9f3a7c2d8e45/clip" # 409 CLIP_RECORDING
+curl.exe -i "$events/3f1c2a9e-6b1d-4c3e-9a51-2d7c0f8e4b11/clip" # 404 CLIP_EXPIRED
+curl.exe -i "$events/14500000-0000-4000-8000-000000000005/clip" # 404 CLIP_UNAVAILABLE
+curl.exe -i "$a/clip?segment_start_at=0" # 404 CLIP_SEGMENT_NOT_FOUND
+# 서버 창에서 Ctrl+C로 중지하고 $env:W03_SAMPLE_DIR = $null 설정 후 서버를 재시작한다.
+# 아래 요청은 이 창에서 실행한다.
+curl.exe -i "$a/clip" # 502 UPSTREAM_ERROR
+```
+
+### E-03 구간 검출 조회
+
+```bash
+curl "http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/detections?step=3"
+```
+
+- `W03_SAMPLE_DIR`를 설정하면 근거 프레임과 같은 키프레임 JSON을 보간한다. 미설정 시에는
+  화면 개발용 가상 경로를 사용한다. 두 경우 모두 768×432, 12fps이고 신뢰도 0.9는 예시값이다.
+- `frames[]`는 E-02의 대상 한 명만 담는다. 끝번호 03과 13으로 같은 시각의 두 대상을 비교할 수 있다.
+  `ts`는 UTC epoch 밀리초, `bbox`는 정규화한 [x1, y1, x2, y2]다. 대상이 보이지 않으면
+  `bbox`와 `conf`는 null이다.
+- `gaps[]`는 검출 데이터가 없는 구간이다. `start_ts` 이상 `end_ts` 미만에서는 이전 박스를 숨긴다.
+  03은 발생 0.5초 후부터 0.5초 동안 검출만 끊긴다. 원본이 끝난 뒤에도 검출은 없으며,
+  검출 샘플이 없는 이벤트는 전체 재생 범위가 공백이다.
+- `step`은 공백을 계산한 뒤 남은 프레임에서 매 N번째 항목을 반환한다(첫 항목부터, 기본 1).
+  양의 정수가 아니면 400 `INVALID_PARAMETER`, 미등록 이벤트는 404 `EVENT_NOT_FOUND`다.
+
+### R-01 ROI 조회
+
+- `cam1`은 `roi-store`(매장 내부), `roi-entrance`(출입구), `roi-full`(화면 전체)을 반환한다.
+  W-03에서 이벤트의 `roi_id`와 일치하는 항목을 찾아 `name`과 `polygon`을 사용한다.
+  각 점은 영상 좌상단 기준으로 정규화한 `[x, y]`다. 실제 영상 표시 영역의 너비와 높이를 각각 곱해 그린다.
+- `cam2`는 최초 저장 전 상태로 `roi-full`만 반환한다. 두 카메라 모두 엔진 적용 정보는 `applied=null`이다.
+- 형식이 잘못된 ID는 400 `INVALID_PARAMETER`, 미등록 ID는 404 `CAMERA_NOT_FOUND`를 반환한다.
+  조회 전용으로 PUT은 405이며 실제 판정·저장·엔진 설정 변경은 수행하지 않는다.
+
+## 환경변수
+
+값은 루트 `.env`에 둡니다. `.env.example`에는 이름만 있습니다.
+
+| 이름 | 설명 |
+|---|---|
+| `DATABASE_URL` | `postgresql+asyncpg://사용자:비밀번호@호스트:포트/DB이름`. RDS는 끝에 `?ssl=require` |
+| `MQTT_HOST` | 브로커 주소. 필수. 로컬 `localhost`, AWS는 터널 안 주소 |
+| `MQTT_PORT` | 기본 1883. AWS는 8883 |
+| `MQTT_CLIENT_ID` | 기본 `backend-1`. 고정 값이어야 꺼져 있던 동안의 events를 브로커가 쌓아 둠. 같은 ID로 두 개를 띄우면 서로 접속을 끊음 |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | 브로커 계정 (AWS `backend`). 로컬은 비움 |
+| `MQTT_CA_PATH` | 팀 자체 CA 파일 경로. 값이 있으면 TLS로 접속 |
+| `BACKEND_HOST`, `BACKEND_PORT` | uvicorn 바인딩. 기본 `127.0.0.1`, `8000`. 컨테이너는 Dockerfile이 `BACKEND_HOST=0.0.0.0` |
+| `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 6 |
+| `DETECTION_CLEANUP_INTERVAL_SEC` | 삭제 주기. 기본 600 (10분) |
+| `DETECTION_CLEANUP_BATCH_LIMIT` | 1회 삭제 행 수 상한. 기본 100000. 넘는 행은 다음 주기에 지움 |
+| `WEBRTC_BASE_URL` | C-01 `webrtc_url`의 기준 주소. `webrtc_url = {WEBRTC_BASE_URL}/{stream_path}/whep`. 로컬 MediaMTX는 `http://localhost:8889`, AWS는 `https://{host}/webrtc`. 비우면 `webrtc_url`은 null |
+| `LIVE_DETECTIONS_INTERVAL_MS` | S-02 전송 주기(ms). 기본 200(초당 5회). WBS 5.5·5.7 실측 후 조정 |
+
+## 실행 방법
+
+### 로컬 DB
+
+```bash
+docker compose --profile local up -d postgres   # 루트에서. .env에 POSTGRES_USER·PASSWORD·DB 필요
+```
+
+### DB 마이그레이션·시드
+
+```bash
+cd backend
+set -a; source ../.env; set +a      # DATABASE_URL 불러오기
+alembic upgrade head                # 최신 스키마 적용
+alembic downgrade base              # 전부 되돌리기 (로컬 확인용)
+alembic check                       # 모델과 마이그레이션 차이가 없는지 확인
+python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
+```
+
+시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
+
+**이미 등록된 cam2를 시연용으로 바꾸기 (12/14)**: 중간 발표 시연에서 cam2는 실습실 카메라 대신 야간 IR 쓰러짐 데이터셋 영상을 송출합니다(`compose.demo.yaml`). 시드는 이미 있는 카메라를 바꾸지 않으므로, 12/14 이전에 시드를 돌린 DB는 한 번 직접 고칩니다. 관제 웹의 카메라 이름과 VLM 요청의 `is_ir`가 이 값을 씁니다.
+```bash
+# 로컬 postgres 컨테이너 (RDS는 같은 SQL을 psql로 실행)
+docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE cameras SET name = '\''가상 카메라 2'\'', site = '\''야간 거리(IR)'\'', is_ir = true WHERE camera_id = '\''cam2'\'';"'
+```
+실습실 카메라로 되돌릴 때는 `name = '실습실 테스트 카메라', site = '실습실', is_ir = false`로 같은 SQL을 실행합니다.
+
+**cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값). RDS에 넣으면 웹 카메라 4칸이 모두 채워지므로, 팀 GPU 서버에서 cam3 · cam4 수신을 확인한 뒤 실행합니다(그 전에는 영상 없이 상태 확인 중으로 보임).
+```sql
+INSERT INTO cameras (camera_id, name, site, is_ir, stream_path, roi_config)
+VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb),
+       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "schedule": null}]}]}'::jsonb)
+ON CONFLICT (camera_id) DO NOTHING;
+```
+
+모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
+
+### 백엔드 실행 (MQTT 구독·저장)
+
+```bash
+docker compose up -d mosquitto                   # 루트에서. 로컬 브로커 (1883, 익명)
+cd backend
+set -a; source ../.env; set +a                   # DATABASE_URL, MQTT_HOST 등
+python -m app                                    # http://127.0.0.1:8000, Ctrl+C로 종료
+```
+
+`uvicorn app.main:app`으로 직접 띄우면 Windows에서 aiomqtt가 동작하지 않습니다(ProactorEventLoop). `python -m app`은 SelectorEventLoop로 띄웁니다.
+
+uvicorn 워커는 1개로 고정합니다(`--workers`를 쓰지 않음). 워커가 여럿이면 같은 `MQTT_CLIENT_ID`로 서로 접속을 끊고, SSE 재전송 버퍼(3.15)도 프로세스마다 따로 생깁니다. 같은 이유로 컨테이너와 `python -m app`을 동시에 띄우지 않습니다.
+
+샘플 발행으로 저장을 확인합니다(PowerShell, 루트에서).
+
+```powershell
+$publisher = '.\docs\interface\samples\publish_samples.ps1'
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario intrusion   # 두 번 실행해도 events 1행
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario basic       # status·detections
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario offline     # 진행 중 이벤트 engine_offline 종료
+powershell -ExecutionPolicy Bypass -File $publisher -Scenario status      # online으로 복구
+```
+
+```bash
+# 루트에서, .env를 불러온 셸
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "select event_id, type, state, last_seq, end_reason, quick_status, clip_status from events"
+```
+
+### 컨테이너로 실행
+
+루트에서 실행합니다. `.env`에 `POSTGRES_USER`·`POSTGRES_PASSWORD`·`POSTGRES_DB`가 필요합니다. 컨테이너 안 접속 주소는 compose가 덮어씁니다(`DATABASE_URL` → `postgres:5432`, `MQTT_HOST` → `mosquitto`). 그래서 `.env`의 `DATABASE_URL`·`MQTT_HOST`는 PC에서 `python -m app`으로 실행할 때 쓰던 `localhost` 값 그대로 둡니다.
+
+```bash
+docker compose --profile local build backend                              # 이미지 빌드
+docker compose --profile local up -d postgres mosquitto                   # DB·브로커 먼저
+docker compose --profile local run --rm backend alembic upgrade head      # 마이그레이션 (기동 때 자동으로 하지 않음)
+docker compose --profile local run --rm backend python -m app.db.seed     # cam1~cam4 등록
+docker compose --profile local up -d backend                              # 마이그레이션 뒤 기동
+docker compose ps backend                                                 # STATUS (healthy)
+curl http://127.0.0.1:8000/api/v1/health                                  # {"status":"ok"}
+docker compose logs -f backend
+docker compose --profile local down                                       # 정리 (-v 를 붙이면 DB 볼륨도 지움)
+```
+
+- 마이그레이션 전에 backend를 띄우지 않습니다. 테이블이 없으면 MQTT 구독 작업이 시작하자마자 끝나는데, 헬스체크는 프로세스만 보므로 healthy로 표시됩니다. 이 상태가 되면 마이그레이션 뒤 `docker compose restart backend`로 다시 띄웁니다. 시드는 backend가 떠 있는 동안 돌려도 됩니다(등록 카메라 목록을 30초마다 다시 읽음).
+- 포트는 `127.0.0.1:8000`에만 엽니다. AWS app-server용 compose는 infra가 따로 관리합니다(호스트에 포트를 열지 않고 Nginx가 프록시).
+- healthcheck는 H-01(`/api/v1/health`)을 5초마다 호출합니다(timeout 3s, 10회, start_period 10s). slim 이미지에 curl이 없어 python으로 호출합니다. 이 응답은 프로세스가 살아 있는지만 보며 DB·MQTT 연결은 보지 않습니다.
+- `POSTGRES_PASSWORD`는 compose가 `DATABASE_URL`에 그대로 넣으므로 `@ : / ? #` 등이 있으면 접속에 실패합니다. 영문·숫자로 쓰거나 URL 인코딩이 필요 없는 값으로 정합니다.
+- 이미지 안에서는 root가 아닌 `backend` 사용자로 실행하고, `.env`는 이미지에 넣지 않습니다(`.dockerignore`).
+
+### 테스트
+
+```bash
+cd backend
+alembic upgrade head && pytest -q
+```
+
+`DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`·`test_events_api.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다. SSE·S-02·오류 형식 테스트는 DB 없이 돕니다.
+
+## 스키마 규칙
+
+- 시각은 UTC epoch 밀리초 BIGINT. DB 기본값 없이 앱이 넣습니다.
+- 열거값은 모두 TEXT이고 DB CHECK가 없습니다. 허용 목록은 API 입력(Pydantic)에서 검증합니다. MQTT에서 오는 `type`·`state`·`end_reason`·`ts_source`는 모르는 값도 저장합니다(MQTT 규격서 1.4).
+- DB CHECK는 두 개뿐입니다.
+  - `cameras.camera_id`: 소문자·숫자·하이픈(`[a-z0-9-]+`)
+  - `events.false_positive_type`: `operator_label`이 `FALSE_POSITIVE`일 때만 값이 있고, 그때는 필수
+- events·detection_frames는 cameras FK라 등록되지 않은 카메라의 메시지는 저장되지 않습니다(구독 쪽에서 경고 로그만 남김, 3.14).
+- `operators.user_id`, `dispatches.dispatch_id`는 TEXT이고 값은 백엔드가 발급하는 UUID v4 문자열입니다.
+- detection_frames는 `recv_ts` 기준 6시간이 지난 행을 주기적으로 지웁니다(삭제 작업은 3.14 이후). `(recv_ts)` 인덱스가 이 용도입니다.
+
+## MQTT 저장 규칙 (3.14)
+
+기준: MQTT 메시지 규격서 v0.9 보완 4.3, 데이터베이스 설계서 v0.7 보완 2장·4장.
+
+- 구독: `cctv/+/detections` QoS 0, `cctv/+/events`·`cctv/+/status` QoS 1. MQTT 3.1.1, clean_session=false
+- 버리는 메시지(경고 로그): JSON 오류, 필수 필드 누락, `schema_version` major가 1이 아님, 토픽과 payload의 `camera_id`가 다름, 등록되지 않은 `camera_id`
+- 모르는 필드는 무시하고, 모르는 열거값(type·state·end_reason·ts_source)은 저장만 하고 저장 후 훅(3.15 SSE)은 부르지 않음
+- events는 한 문장 upsert로 저장
+  - 처음 보는 `event_id`면 state와 상관없이 생성. start가 아니면 `quick_status` SKIPPED, `vlm_input` null
+  - start면 `vlm_input` = {snapshot, bbox, frame_objects}, snapshot이 있으면 `quick_status` PENDING(없으면 SKIPPED)
+  - `clip_status`는 loitering·fall만 PENDING, 나머지 null
+  - 이미 있으면 `last_seq`보다 큰 seq만 반영. 이미 end인 이벤트는 end만 반영(start·update 무시)
+  - 갱신 컬럼: state, last_seq, last_event_ts, ended_at, end_reason, updated_at. 나머지는 생성 때 값 유지
+- status는 `cameras.engine_status`에 저장. LWT처럼 ts가 null이면 받은 시각으로 채움
+- status offline이면 그 카메라의 진행 중 이벤트를 `end_reason` engine_offline으로 닫음. `ended_at` = max(그 카메라에서 마지막으로 받은 detections ts(메모리), 이벤트의 last_event_ts). 이후 엔진의 실제 end가 오면 엔진 값으로 덮어씀
+- detections는 메모리 버퍼에 모아 1초마다 한 번에 INSERT(같은 프레임은 한 번만). 종료할 때 남은 버퍼를 저장
+- events·status 저장 중 DB 연결이 끊기면 3초 간격으로 될 때까지 재시도. detections는 실패한 묶음을 버림
+
+### 알려진 제한
+
+- aiomqtt(paho)는 QoS 1 메시지를 받자마자 브로커에 확인(PUBACK)을 보냅니다. 받은 뒤 DB에 저장하기 전에 프로세스가 죽으면 그 메시지는 다시 오지 않습니다. start를 잃어도 다음 update·end로 이벤트는 만들어지고 snapshot·frame_objects만 잃습니다(quick_status SKIPPED).
+- engine_offline의 마지막 detections ts는 메모리에만 있어서, 백엔드 재시작 직후에는 이벤트의 last_event_ts를 씁니다.
+- 백엔드가 다시 접속하면 retain된 status를 다시 받습니다. 엔진이 offline 상태로 남아 있으면 그사이 쌓였던 events로 열린 이벤트도 바로 engine_offline으로 닫힙니다.
+
+## API·SSE (3.15 1차)
+
+기준: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM) v0.7 보완 2.3·2.4·4장·4.1·5장·7.1. 1차에는 인증이 없습니다(2차 A-01~04). Base URL은 `/api/v1`입니다.
+
+| ID | 경로 | 내용 |
+|---|---|---|
+| H-01 | `GET /health` | `{"status":"ok"}` |
+| E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
+| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
+| C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
+| S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
+| S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
+
+### E-01 쿼리
+
+같은 키를 반복하면 OR, 다른 키끼리는 AND입니다. 값이 잘못되면 400 `INVALID_PARAMETER`입니다.
+
+| 쿼리 | 값 |
+|---|---|
+| `camera_id` (반복) | 소문자·숫자·하이픈. 없는 카메라는 빈 목록 |
+| `type` (반복) | intrusion, loitering, leaving, fall |
+| `state` (반복) | open(ended_at null), closed |
+| `review_status` (반복) | WAITING, REJECTED, DISPATCHED (reviewed_at·dispatch_id로 계산) |
+| `priority` (반복) | NORMAL, LOW |
+| `clip_status` (반복) | PENDING, DONE, FAILED, TIMEOUT |
+| `label` (반복) | PERSON, FALSE_POSITIVE, none(라벨 없음). 생략하면 제한 없음 |
+| `from`, `to` | started_at 범위(epoch ms), 양 끝 포함 |
+| `sort` | desc(기본, 시작 최신순), asc, priority(NORMAL 먼저, 같으면 시작 최신순) |
+| `updated_since` | updated_at이 이 값 이상인 이벤트. 있으면 sort와 상관없이 updated_at·event_id 오름차순 |
+| `cursor` | 앞 응답의 `next_cursor`. 같은 쿼리에 cursor만 더함. 다른 sort의 커서는 400 |
+| `size` | 1~100, 기본 20 |
+| `include_total` | true면 같은 필터의 전체 개수 `total_count` |
+
+정렬마다 DB 설계서 4장 인덱스로 키셋 조회합니다(OFFSET 없음). 같은 밀리초는 event_id로 순서를 정합니다. 1차에는 VLM·출동·라벨이 없어 `quick_status`·`clip_status`·`priority`는 저장값, `summary`·`dispatch_needed`·`operator_label`·`dispatch_*`·`reviewed_at`은 null입니다.
+
+### S-01 알림 규칙
+
+- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료) = event_id, updated_at, priority. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
+- 저장 트랜잭션이 커밋된 뒤 알립니다. 알림을 받고 E-01을 조회하면 그 값이 보입니다.
+- SSE id는 백엔드 시작 시각(epoch ms)부터 1씩 늘어납니다. 최근 1000건을 메모리 버퍼에 두고, `Last-Event-ID`로 재연결하면 그 다음 것부터 다시 보냅니다. 버퍼 밖(오래 끊김·백엔드 재시작)이면 다시 보내지 않고 새 메시지부터 보냅니다.
+- `camera.status`는 status를 받을 때마다 보내지만, 버퍼(재전송 대상)에는 카메라 state가 바뀐 것만 id를 붙여 넣습니다. state가 같은 status와 ping은 id 없이 보냅니다.
+- `camera_id`를 반복 쿼리로 주면 그 카메라의 알림만 받습니다.
+- 모르는 열거값이 있는 MQTT 메시지는 저장만 하고 알리지 않습니다(E-01에는 나옴).
+- 구독자 큐는 100건입니다. 넘치면 그 연결만 끊고, 브라우저 EventSource가 `Last-Event-ID`로 다시 붙어 버퍼에서 이어 받습니다. 10초 안에 보내지 못하는 연결도 끊습니다.
+- 서버를 끄면 열린 SSE 연결을 먼저 닫고 종료합니다(남은 detections 저장이 빠지지 않음).
+
+### 웹 재연결 절차 (S-01)
+
+1. EventSource가 끊기면 브라우저가 `Last-Event-ID`를 붙여 자동으로 다시 연결합니다.
+2. 다시 연결되면 마지막으로 받은 이벤트의 `updated_at`(없으면 목록을 받은 시각)으로 `GET /events?updated_since={값}`을 `next_cursor`가 null이 될 때까지 조회해 event_id로 합칩니다. 같은 밀리초 경계를 포함하므로 중복은 event_id로 덮어씁니다.
+3. `GET /cameras`로 카메라 상태·마지막 프레임 시각을 다시 맞춥니다.
+4. 버퍼 밖이었는지는 알려 주지 않으므로(1차) 재연결마다 2·3을 합니다.
+
+### S-02 규칙
+
+- MQTT detections를 받는 즉시(DB 저장과 별개로) 카메라별 최신 값만 남기고 `LIVE_DETECTIONS_INTERVAL_MS`(기본 200ms)마다 바뀐 카메라만 보냅니다.
+- data = camera_id, ts, objects[]: {track_id, bbox}. conf는 보내지 않습니다. objects가 빈 목록이면 그대로 보냅니다(웹이 박스를 지움).
+- id·`Last-Event-ID` 재전송은 없습니다. 연결 직후 카메라별 마지막 값을 한 번 보냅니다. `camera_id` 반복 쿼리로 거릅니다.
+- 엔진 status가 offline이 되면 그 카메라의 마지막 값을 objects 빈 목록으로 바꿔 보냅니다(ts는 마지막 검출 ts). 꺼진 카메라의 예전 박스가 연결 중인 화면과 새로 연결한 화면에 남지 않습니다.
+
+### 오류 본문
+
+모든 오류는 `{"error":{"code":"...","message":"..."}}`입니다. 잘못된 쿼리 400 `INVALID_PARAMETER`, 없는 경로 404 `NOT_FOUND`, 허용하지 않는 메서드 405 `METHOD_NOT_ALLOWED`, 처리되지 않은 오류 500 `INTERNAL_ERROR`(내용은 로그에만)입니다.
+
+### 확인 (Git Bash)
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/stream                                   # 창 1: 알림 대기
+# 창 2(PowerShell): publish_samples.ps1 -Scenario status, -Scenario intrusion
+curl -N -H "Last-Event-ID: <받은 id>" http://127.0.0.1:8000/api/v1/stream    # 그 다음부터 재전송
+curl -s "http://127.0.0.1:8000/api/v1/events?size=5&include_total=true"
+curl -s "http://127.0.0.1:8000/api/v1/events?review_status=WAITING&sort=priority"
+curl -s -i "http://127.0.0.1:8000/api/v1/events?size=0"                       # 400
+curl -s http://127.0.0.1:8000/api/v1/cameras
+curl -N "http://127.0.0.1:8000/api/v1/stream/detections?camera_id=cam1"       # -Scenario basic
+```
+
+웹 연결 확인은 `web/.env.local`에 `VITE_ENABLE_MOCK=false`, `API_PROXY_TARGET=http://127.0.0.1:8000`을 두고 `npm run dev`로 띄웁니다. Windows에서 `localhost`가 `::1`로 풀리면 127.0.0.1에만 열린 백엔드에 붙지 못하므로 프록시 대상은 `127.0.0.1`로 씁니다.

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "camera_id": "cam1",
+  "state": "offline",
+  "ts": null,
+  "last_frame_ts": null,
+  "fps_in": null,
+  "fps_infer": null,
+  "delay_ms_avg": null,
+  "infer_ms_avg": null,
+  "active_events": null,
+  "config_source": null,
+  "config_version": null,
+  "engine_version": null,
+  "model": null,
+  "last_error": null
+}

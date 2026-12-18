@@ -1,0 +1,4 @@
+# torch는 CUDA 버전에 맞춰 따로 설치 (학습 환경: torch 2.11.0+cu128)
+ultralytics==8.4.220
+opencv-python
+numpy

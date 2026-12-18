@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "camera_id": "cam2",
+  "config_version": 1,
+  "updated_at": 1797235200000,
+  "common": {"min_conf": 0.10, "track_lost_ms": 1500, "cooldown_ms": 10000},
+  "rois": [
+    {
+      "roi_id": "roi-full",
+      "name": "화면 전체",
+      "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]],
+      "enabled": true,
+      "rules": [
+        {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}
+      ]
+    }
+  ]
+}

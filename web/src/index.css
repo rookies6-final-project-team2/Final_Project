@@ -1,0 +1,79 @@
+@import 'tailwindcss';
+
+/* 디자인 토큰 (화면설계서 4.1·4.2). 색은 이 토큰으로만 쓰고 컴포넌트에 hex를 직접 쓰지 않는다 */
+@theme {
+  /* 배경·선 */
+  --color-night: #0b1120;
+  --color-panel: #131a2a;
+  --color-raised: #1a2234;
+  --color-line: #232c40;
+  --color-line2: #2e3850;
+
+  /* 글자 */
+  --color-ivory: #e9edf5;
+  --color-mute: #97a1b5;
+  --color-faint: #626d84;
+
+  /* 강조 */
+  --color-red: #f04b4b;
+  --color-amber: #f2b84b;
+  --color-green: #4cc38a;
+
+  /* 이벤트 종류 글자 강조 (W-01 카드·W-02 표). red는 raised·line 배경에서 글자 대비 4.5 미만이라 밝게 둔다 */
+  --color-type-alert: #ff7a7a;
+
+  /* 글꼴 */
+  --font-sans: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+}
+
+/*
+ * 대시보드 선택 상태 오른쪽 열 높이가 480px보다 낮을 때 (예: 1280×720에서 371px)
+ * 오른쪽 열(SelectedEventView의 aside, container 이름 side-column)의 자식에만 쓴다
+ */
+@custom-variant side-short (@container side-column (max-height: 479px));
+
+/* 상자 안 세로 스크롤바: 얇고 어둡게 (다크 테마) */
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line2) transparent;
+
+  /* scrollbar-width를 모르는 브라우저(구형 WebKit)용 */
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--color-line2);
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/*
+ * 이벤트 표 grid의 스크롤바 자리 확보. 머리줄·스크롤 상자·높이 제한 없는 행 영역에 모두 주면
+ * 스크롤바가 생겨도 열 위치가 같다 (VLM 요약 열 1fr이 스크롤바 폭만큼 줄지 않음)
+ */
+@utility event-grid-gutter {
+  @apply scroll-thin;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+}
+
+/* 행 6개 높이 상자 안 세로 스크롤 (max-height는 컴포넌트에서 상수로 지정) */
+@utility event-scroll-box {
+  @apply scroll-thin;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  /* 시각·숫자는 tabular-nums (화면설계서 4.2) */
+  body {
+    @apply bg-night font-sans text-ivory tabular-nums antialiased;
+  }
+}

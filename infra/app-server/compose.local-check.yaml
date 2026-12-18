@@ -1,0 +1,12 @@
+# PC(Docker Desktop)에서 app-server 구성을 미리 확인할 때만 덧붙임. 서버에서는 쓰지 않음
+#   RDS 대신 postgres:17 컨테이너를 띄움. .env 의 DATABASE_URL 은 아래 계정으로
+#   DATABASE_URL=postgresql+asyncpg://app:app-local-check@db:5432/app
+# 사용법: README.md "PC에서 미리 확인"
+services:
+  db:
+    image: postgres:17
+    container_name: app-check-db
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app-local-check
+      POSTGRES_DB: app

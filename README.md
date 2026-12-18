@@ -94,10 +94,10 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | | 8888 | HLS | ✅ |
 | | 9997 / 9996 | Control API / Playback API (녹화 구간 재생) | ✅ (설정에 따라) |
 | `gst-engine` | - | RTSP 수신 → 프레임·타임스탬프 추출 (외부 공개 없음) | ✅ 수신부 |
-| MQTT 브로커 | 1883 | 엔진 → 백엔드 메시지 | 예정 |
-| `backend` | 추후 확정 | API · SSE | 예정 |
+| `mosquitto` | 1883 | MQTT 브로커, 엔진 → 백엔드 메시지 (로컬). 배포는 WireGuard 터널 안 `10.8.0.1:8883` | ✅ |
+| `backend` | 8000 (로컬은 `127.0.0.1`만, 배포는 Nginx가 프록시하고 호스트에 열지 않음) | MQTT 구독·저장, API · SSE, 헬스체크 `/api/v1/health` | 구독·저장 ✅ (`--profile local`) |
 | `vlm` | 추후 확정 | VLM 판정 | 예정 |
-| `web` | 추후 확정 | 대시보드 | 예정 |
+| `web` | 5173 (개발 서버, Vite) · 배포는 Nginx 443 | 대시보드 | 초기 구성 (12/09) |
 
 - 이 표의 서비스 이름·포트는 산출물 문서 전체에서 동일하게 씁니다. 바뀌면 이 표를 먼저 고칩니다.
 
@@ -112,7 +112,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 ├── web/            # 대시보드, 이벤트 페이지, 모바일 출동 알림 화면
 ├── infra/          # MediaMTX 설정, AWS 배포 설정, 인프라 가이드(infra/README.md)
 ├── docs/           # 아키텍처·결정사항 / docs/interface/: MQTT·API·VLM 입출력 규격 (작성 시 생성)
-├── .github/        # PR 템플릿
+├── .github/        # PR 템플릿, GitHub Actions 워크플로 (CI · 이미지 빌드·push)
 ├── compose.yaml    # 전체 서비스 통합 실행
 ├── .env.example    # 환경변수 샘플 (공개돼도 되는 값만)
 ├── CONVENTION.md   # 개발 컨벤션 (커밋 · 브랜치 · PR · 릴리스 · 이미지 태그)
@@ -133,10 +133,12 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 |---|---|---|---|
 | 영상 중계 | MediaMTX, FFmpeg (RTSP · WebRTC · HLS · Playback) | `compose.yaml` | `dockisig/mediamtx-cam1:1.1.0` (강사 제공) |
 | AI 엔진 | Python **3.12**, GStreamer **1.24**, numpy | `engine/Dockerfile` | `ubuntu:24.04` 기반 `rookies6-engine` |
-| 탐지 모델 | YOLO(Ultralytics) 등, PyTorch, CUDA | `model/` (추후) | |
+| 탐지 모델 | YOLO26s(Ultralytics), 운영 `yolo26s-person-v4`(imgsz 960, conf 0.10, 12/14 시연 모델로 변경. 이전 v3), PyTorch, CUDA | `model/` (가중치는 공유 드라이브) | |
 | VLM | 추후 확정 (모델 · 호스팅 방식) | `vlm/` (추후) | |
-| Messaging | MQTT(Mosquitto), SSE | | |
-| Backend / Frontend / DB / Mobile | 추후 확정 | | |
+| Messaging | MQTT(Mosquitto **2.1.2**), SSE | `compose.yaml`, `infra/mosquitto/mosquitto.conf` | `eclipse-mosquitto:2.1.2-alpine` |
+| Backend | Python **3.12**, FastAPI, aiomqtt(MQTT 구독), SSE (12/07 확정) | `backend/` (12/9 뼈대) | |
+| DB | PostgreSQL, SQLAlchemy · Alembic (12/07 확정, 버전은 12/9 DB 구현 때 기재) | `backend/` | |
+| Frontend / Mobile | 웹: React **19** + Vite **8** + TypeScript **6**, ESLint 10 (12/09) / 모바일 앱: 추후 확정 (전승호) | `web/package.json` | |
 | Infra | Docker, Docker Compose, Docker Hub, AWS | | |
 | Hardware | IR 지원 RTSP IP 카메라, GPU 서버 (Core Ultra 9 285K · RTX 5080 · 2TB) | | |
 
@@ -229,7 +231,7 @@ copy .env.example .env
 | 사람 탐지 모델 | `model/` | 데이터 확보 전략 수립 단계 | [model/README.md](model/README.md) |
 | AI 엔진 | `engine/` | ✅ RTSP 수신 · 프레임별 타임스탬프 · 재연결 → 다음: YOLO 연결, MQTT 발행 | [engine/README.md](engine/README.md) |
 | VLM | `vlm/` | 모델 · 호스팅 방식 검토 | [vlm/README.md](vlm/README.md) |
-| 백엔드 | `backend/` | 프레임워크 · DB 확정 전 | [backend/README.md](backend/README.md) |
+| 백엔드 | `backend/` | FastAPI + PostgreSQL 확정(12/07), 뼈대 12/9 → 개발 중에는 `docs/interface/samples/` mock으로 테스트 | [backend/README.md](backend/README.md) |
 | 웹 | `web/` | 프레임워크 확정 전 · WebRTC 영상은 지금 테스트 가능 | [web/README.md](web/README.md) |
 | 인프라 | `infra/` | ✅ 가상 카메라 + 엔진 이미지 구성 | [infra/README.md](infra/README.md) |
 

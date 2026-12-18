@@ -1,0 +1,103 @@
+# 팀 GPU 서버용 MediaMTX 설정 (12/17 카메라 구성 확정, #190)
+#   cam1 · cam2: 가상 카메라. 컨테이너 안 ffmpeg 가 시연 영상(/videos/cam1.mp4 · cam2.mp4)을 반복 송출
+#   cam3 · cam4: 교육장 실제 카메라. 카메라에서 직접 수신(pull)
+#   녹화는 기본 켬(4대 모두). 필요 없는 카메라만 .env 의 CAMn_RECORD=no 로 끔 (compose 가 MTX_PATHS_CAMn_RECORD 로 덮어씀)
+# 로컬 PC용 infra/mediamtx/mediamtx.yml 과 같은 녹화 설정(pathDefaults)을 쓰고, 서버에 맞게 아래만 다르다
+#   - cam2 도 cam1 과 같은 파일 반복 송출(로컬 PC 는 compose.demo.yaml 을 덧붙일 때만), webcam 경로 없음
+#   - 녹화는 로컬 PC 와 같이 기본 켬. 카메라별로 .env 에서 끌 수 있음 (디스크 절약)
+#   - 공유 서버라서 쓰지 않는 서버(RTMP · HLS · WebRTC · SRT · MoQ)는 끔. 웹 WebRTC 는 app-server 송출 MediaMTX 가 맡음
+#   - Control API(9997)를 켜고 비밀번호를 둠 (값은 .env 의 MTX_API_PASS → compose 가 환경변수로 넣음)
+#   - 녹화 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 1d, 영상 조회 기간 1일, 요구사항 RQ-STR-4)
+# compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
+logLevel: info
+
+# rootless docker 는 RTSP UDP 포트 전달이 번거로워 TCP 만 사용
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+moq: no
+
+# 접근 권한
+#  0번: 누구나 RTSP 읽기 · 녹화 재생 (포트는 127.0.0.1 · WireGuard 주소에만 열려 있음)
+#  1번: Control API 는 team2 계정 + 비밀번호. 비밀번호는 환경변수 MTX_AUTHINTERNALUSERS_1_PASS 로 덮어씀
+#       (rootless docker 에서는 호스트의 요청이 127.0.0.1 이 아닌 주소로 들어와 기본 "localhost 만 허용" 규칙이 맞지 않음)
+#  2번: 컨테이너 안(127.0.0.1)의 ffmpeg 만 cam1 · cam2(가상 카메라) · timetest(시간축 시험)에 publish
+#       cam3 · cam4(실제 카메라)는 넣지 않음 → 실물 카메라 경로에 다른 영상을 밀어 넣을 수 없음
+authInternalUsers:
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: read
+      - action: playback
+  - user: team2
+    pass: set-in-env-MTX_API_PASS
+    ips: []
+    permissions:
+      - action: api
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+        path: cam1
+      - action: publish
+        path: cam2
+      - action: publish
+        path: timetest
+
+api: yes
+apiAddress: :9997
+
+# Playback 서버 (녹화 구간 조회 · 재생 API)
+playback: yes
+playbackAddress: :9996
+
+# 공통 녹화 설정 (로컬 PC 와 같음). 영상이 들어올 때만 파일이 생김
+# 녹화를 쓰는 곳: 이벤트 상세 영상 재생(E-04) · 이벤트 클립 업로드(E-02 clip, API 설계서 7.3 · 7.4), VLM 구간 판정(10.3),
+#   영상 조회 1일(RQ-STR-4), 탐지 단계 오탐 수집(녹화에서 프레임 추출)
+# 파일 이름의 시각은 컨테이너 시간대(UTC) 기준 → 한국 시간은 +9시간
+pathDefaults:
+  record: true   # compose 가 MTX_PATHS_CAMn_RECORD(.env 의 CAMn_RECORD, 기본 yes)로 카메라별 덮어씀
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1h
+  # 기본 1d. compose 가 MTX_PATHDEFAULTS_RECORDDELETEAFTER 로 덮어씀 (.env 의 RECORD_DELETE_AFTER)
+  recordDeleteAfter: 1d
+
+paths:
+  # 가상 카메라 cam1: 주간 침입 · 배회 시연 영상. compose 가 videos/demo_cam1.mp4 를 /videos/cam1.mp4 로 마운트(이미지 안 강사 영상을 가림)
+  # 엔진과 app-server 송출 MediaMTX 가 읽음
+  cam1:
+    runOnInit: >-
+      ffmpeg -nostdin -hide_banner -loglevel warning
+      -re -stream_loop -1 -i /videos/cam1.mp4
+      -map 0:v:0 -c:v copy
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
+    runOnInitRestart: true
+  # 가상 카메라 cam2: 야간 IR 쓰러짐 시연 영상(60초). compose 가 videos/demo_fall_night.mp4 를 /videos/cam2.mp4 로 마운트. cam1 과 같은 방식
+  cam2:
+    runOnInit: >-
+      ffmpeg -nostdin -hide_banner -loglevel warning
+      -re -stream_loop -1 -i /videos/cam2.mp4
+      -map 0:v:0 -c:v copy
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam2
+    runOnInitRestart: true
+  # 교육장 실제 카메라 (cam3 출입구 · cam4 실내). 서버 MediaMTX 가 카메라에서 직접 수신(pull)
+  # 주소(계정 포함)는 .env 의 CAM3/4_RTSP_SOURCE 로만 넣고 compose 가 아래 source 를 덮어씀. 비어 있으면 대기(publisher)
+  # sourceOnDemand 기본값(no) → 보는 사람이 없어도 항상 받음. 카메라가 끊기면 자동 재연결
+  # 2번 권한(컨테이너 안 publish)에 넣지 않음 → 실물 카메라 경로에 다른 영상을 밀어 넣을 수 없음
+  cam3:
+    source: publisher
+    rtspTransport: tcp
+  cam4:
+    source: publisher
+    rtspTransport: tcp
+  # 시간축·지연 시험(WBS 5.1 · 5.3, #137) 전용 경로. 컨테이너 안 송출기(ffmpeg)가 직접 게시할 때만 영상이 들어옴
+  # 녹화본 시간축을 보는 시험이라 CAMn_RECORD 와 관계없이 항상 녹화(나머지 녹화 설정은 pathDefaults 와 같음). 사용법: infra/scripts/timing/README.md
+  timetest:
+    source: publisher
+    record: true

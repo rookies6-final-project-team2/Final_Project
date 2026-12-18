@@ -1,0 +1,30 @@
+# 시연용 송출 영상(3.4)으로 cam1 · cam2 를 바꿔 띄울 때만 compose.yaml 위에 덧붙여 씀
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx gst-engine
+#   (GPU PC 는 -f compose.gpu.yaml 도 덧붙임)
+# 영상 파일은 저장소에 올리지 않음 (.gitignore 의 videos/ · *.mp4). 만드는 법은 infra/README.md 2-5
+#   cam1: 주간 침입 · 배회 (AI Hub 이상행동 CCTV trespass03, 151.5초)  → videos/demo/demo_cam1.mp4
+#   cam2: 야간 IR 쓰러짐 (AI Hub 야간 사건사고 IR val R00006 클립 15초 앞에 사람 없는 배경 45초, 60초 반복, 12/15) → videos/demo/demo_fall_night.mp4
+# cam1 · cam2 는 가상 카메라(12/17 확정). 로컬은 이 파일을 덧붙일 때만 시연 영상이 들어오고, 없으면 cam1 강사 영상 · cam2 대기
+#   (시연 영상이 Git 에 없어서). 팀 GPU 서버는 infra/gpu-server/compose.yaml 이 항상 시연 영상을 송출 (#190)
+services:
+  mediamtx:
+    environment:
+      # cam2 에 야간 쓰러짐 영상을 cam1 과 같은 방식(파일 반복 송출)으로 넣음. mediamtx.yml 의 cam2 는 대기(publisher)
+      MTX_PATHS_CAM2_SOURCE: publisher
+      MTX_PATHS_CAM2_RUNONINIT: >-
+        ffmpeg -nostdin -hide_banner -loglevel warning
+        -re -stream_loop -1 -i /videos/cam2.mp4
+        -map 0:v:0 -c:v copy
+        -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam2
+      MTX_PATHS_CAM2_RUNONINITRESTART: "yes"
+    volumes:
+      # 이미지 안 /videos/cam1.mp4 (강사 기본 영상) 를 시연 영상으로 가림. mediamtx.yml 의 cam1 runOnInit 은 그대로
+      - ${DEMO_CAM1_VIDEO:-./videos/demo/demo_cam1.mp4}:/videos/cam1.mp4:ro
+      - ${DEMO_CAM2_VIDEO:-./videos/demo/demo_fall_night.mp4}:/videos/cam2.mp4:ro
+
+  gst-engine:
+    environment:
+      # 시연 영상에 맞춘 ROI. .env 에 값이 있으면 그 값을 씀
+      ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1_trespass03.json}
+      RTSP_URL_CAM2: ${RTSP_URL_CAM2:-rtsp://mediamtx:8554/cam2}
+      ROI_CONFIG_PATH_CAM2: ${ROI_CONFIG_PATH_CAM2:-/config/roi/roi_cam2_fall_night.json}
