@@ -36,7 +36,7 @@ function DispatchActions({ checkedCount, onReject, onDispatch }: DispatchActions
             type="button"
             disabled={disabled}
             onClick={onDispatch}
-            className="h-12 rounded-full bg-red text-sm font-bold text-ivory hover:bg-red/85 disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-12 rounded-full bg-red-fill text-sm font-bold text-ivory hover:bg-red-fill/85 disabled:cursor-not-allowed disabled:opacity-40"
           >
             출동
           </button>

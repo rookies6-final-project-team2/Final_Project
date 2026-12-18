@@ -71,7 +71,7 @@ function ReviewDecisionCard({ detail }: ReviewDecisionCardProps) {
           <button
             type="button"
             onClick={() => open('dispatch')}
-            className="h-11 rounded-full bg-red text-sm font-bold text-ivory hover:bg-red/85"
+            className="h-11 rounded-full bg-red-fill text-sm font-bold text-ivory hover:bg-red-fill/85"
           >
             출동
           </button>

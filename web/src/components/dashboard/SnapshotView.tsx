@@ -115,7 +115,7 @@ function SnapshotView({ query }: SnapshotViewProps) {
             }}
             className="absolute rounded-sm border-2 border-red"
           >
-            <span className="absolute bottom-full left-[-2px] mb-0.5 rounded-sm bg-red px-1.5 text-[11px] font-bold whitespace-nowrap text-ivory">
+            <span className="absolute bottom-full left-[-2px] mb-0.5 rounded-sm bg-red-fill px-1.5 text-[11px] font-bold whitespace-nowrap text-ivory">
               대상 #{snapshot.track_id}
             </span>
           </div>

@@ -117,7 +117,7 @@ function EventRow({ item, markLowPriority = false, bundle }: EventRowProps) {
       />
 
       {recommendation === 'needed' ? (
-        <span className="text-center font-bold text-red">필요</span>
+        <span className="text-center font-bold text-type-alert">필요</span>
       ) : recommendation === 'not_needed' ? (
         <span className="text-center text-mute">불필요</span>
       ) : (

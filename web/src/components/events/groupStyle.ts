@@ -4,7 +4,7 @@
 export type GroupTone = 'red' | 'amber' | 'neutral'
 
 export const GROUP_STYLE: Record<GroupTone, { marker: string; title: string; badge: string }> = {
-  red: { marker: 'bg-red', title: 'text-red', badge: 'bg-red/15 text-red' },
+  red: { marker: 'bg-red', title: 'text-red', badge: 'bg-red/15 text-type-alert' },
   amber: { marker: 'bg-amber', title: 'text-amber', badge: 'bg-amber/15 text-amber' },
   neutral: { marker: 'bg-faint', title: 'text-mute', badge: 'bg-raised text-mute' },
 }

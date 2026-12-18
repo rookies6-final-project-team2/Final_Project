@@ -8,18 +8,23 @@
   --color-raised: #1a2234;
   --color-line: #232c40;
   --color-line2: #2e3850;
+  /* 입력칸 테두리. 테두리로 입력칸임을 알아보므로 주변 배경(night·panel·raised) 대비 3:1 이상 (WCAG 1.4.11) */
+  --color-field-line: #66728e;
 
   /* 글자 */
   --color-ivory: #e9edf5;
   --color-mute: #97a1b5;
-  --color-faint: #626d84;
+  /* 보조 글자. raised 배경에서도 글자 대비 4.5:1 이상 (WCAG 1.4.3, #214) */
+  --color-faint: #808aa0;
 
   /* 강조 */
   --color-red: #f04b4b;
+  /* 빨강을 채운 버튼·배지 바탕. ivory 글자와 대비 4.5:1 이상. 점·테두리·글자는 red를 쓴다 */
+  --color-red-fill: #c83030;
   --color-amber: #f2b84b;
   --color-green: #4cc38a;
 
-  /* 이벤트 종류 글자 강조 (W-01 카드·W-02 표). red는 raised·line 배경에서 글자 대비 4.5 미만이라 밝게 둔다 */
+  /* 빨강 글자 강조: 이벤트 종류(W-01 카드·W-02 표), 옅은 빨강 바탕 칩·배지의 글자. red는 raised·line·옅은 빨강 바탕에서 글자 대비 4.5 미만이라 밝게 둔다 */
   --color-type-alert: #ff7a7a;
 
   /* 글꼴 */
