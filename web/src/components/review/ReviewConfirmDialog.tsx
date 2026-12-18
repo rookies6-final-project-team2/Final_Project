@@ -113,7 +113,7 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
   const confirmLabel = isPending ? '처리 중…' : failure === 'failed' ? '다시 시도' : copy.confirm
   const confirmClass =
     kind === 'dispatch'
-      ? 'bg-red text-ivory hover:bg-red/85'
+      ? 'bg-red-fill text-ivory hover:bg-red-fill/85'
       : 'bg-ivory text-night hover:bg-ivory/85'
 
   return (

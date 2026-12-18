@@ -74,7 +74,7 @@ function LiveBoxOverlay({ cameraId, highlight, videoSize }: LiveBoxOverlayProps)
               key={box.key}
               style={style}
               className={`absolute px-1 text-[11px] leading-4 font-bold whitespace-nowrap tabular-nums ${
-                highlighted ? 'bg-red text-ivory' : 'bg-ivory text-night'
+                highlighted ? 'bg-red-fill text-ivory' : 'bg-ivory text-night'
               }`}
             >
               {highlighted ? `대상 #${box.trackId}` : `#${box.trackId}`}

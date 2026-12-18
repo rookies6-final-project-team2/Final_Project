@@ -64,7 +64,7 @@ function PendingEventPanel({
         {remaining != null && (
           <span
             aria-label={`남은 ${remaining}건`}
-            className="min-w-6 rounded-full bg-red px-2 text-center text-[13px] font-bold text-ivory"
+            className="min-w-6 rounded-full bg-red-fill px-2 text-center text-[13px] font-bold text-ivory"
           >
             {remaining}
           </span>

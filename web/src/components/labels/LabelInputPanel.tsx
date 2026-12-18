@@ -145,7 +145,7 @@ function LabelInputPanel({
                 value={draft.memo}
                 onChange={(e) => onDraftChange({ ...draft, memo: e.target.value })}
                 placeholder="기타 오탐 원인 입력 (예: 진열대 위 인형)"
-                className="h-10 rounded-lg border border-line2 bg-night px-3 text-[13px] text-ivory placeholder:text-faint focus:border-ivory focus:outline-none"
+                className="h-10 rounded-lg border border-field-line bg-night px-3 text-[13px] text-ivory placeholder:text-faint focus:border-ivory focus:outline-none"
               />
             </>
           )}
