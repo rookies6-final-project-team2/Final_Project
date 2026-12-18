@@ -3,6 +3,7 @@ import type { ApiErrorBody } from '../types/api.ts'
 import { cameraHandlers } from './handlers/cameras.ts'
 import { dispatchHandlers } from './handlers/dispatches.ts'
 import { eventHandlers } from './handlers/events.ts'
+import { labelHandlers } from './handlers/labels.ts'
 import { liveDetectionHandlers } from './handlers/liveDetections.ts'
 import { roiHandlers } from './handlers/rois.ts'
 import { streamHandlers } from './handlers/stream.ts'
@@ -15,6 +16,7 @@ export const handlers: RequestHandler[] = [
   ...roiHandlers,
   ...eventHandlers,
   ...dispatchHandlers,
+  ...labelHandlers,
   ...streamHandlers,
   ...liveDetectionHandlers,
   // mock 전용: 아직 mock이 없는 API는 백엔드로 넘기지 않고 501로 끝낸다 (반드시 목록 맨 끝)

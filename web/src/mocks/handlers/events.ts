@@ -6,7 +6,7 @@ import type { EventDetections } from '../../types/eventDetections.ts'
 import { DETAIL_SERVER_ERROR_EVENT_ID } from '../fixtures/detailScenarios.ts'
 import { toEventDetail } from '../fixtures/eventDetails.ts'
 import { toEventDetections } from '../fixtures/eventDetections.ts'
-import { mockEvents } from '../fixtures/events.ts'
+import { bulkUnlabeledEvents, isBulkEvent, mockEvents } from '../fixtures/events.ts'
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 
@@ -50,15 +50,30 @@ const CLIP_ERRORS: Record<string, [number, string, string]> = {
   unavailable: [404, 'CLIP_UNAVAILABLE', '이 구간의 녹화가 없습니다.'],
 }
 
-// 커서는 불투명 문자열. mock은 offset을 base64로 감싼다
-const encodeCursor = (offset: number) => btoa(`offset:${offset}`)
-function decodeCursor(cursor: string): number | null {
+// 커서는 불투명 문자열 (API 설계서 2.3). mock은 base64로 감싼다
+// - 발생 시각 정렬(desc·asc): 마지막 항목의 started_at·event_id. 그 사이 목록에서 빠지거나 더해진 이벤트가 있어도
+//   다음 페이지가 밀리지 않는다(W-05에서 저장한 뒤 [더 불러오기]해도 건너뛰는 항목이 없음)
+// - 그 밖의 정렬(priority, updated_since): 몇 번째부터인지(offset)
+type Cursor = { offset: number } | { startedAt: number; eventId: string }
+const encodeOffsetCursor = (offset: number) => btoa(`offset:${offset}`)
+const encodeKeyCursor = (e: EventListItem) => btoa(`key:${e.started_at}:${e.event_id}`)
+function decodeCursor(cursor: string): Cursor | null {
   try {
-    const match = /^offset:(\d+)$/.exec(atob(cursor))
-    return match ? Number(match[1]) : null
+    const raw = atob(cursor)
+    const offset = /^offset:(\d+)$/.exec(raw)
+    if (offset) return { offset: Number(offset[1]) }
+    const key = /^key:(\d+):(.+)$/.exec(raw)
+    if (key) return { startedAt: Number(key[1]), eventId: key[2] }
+    return null
   } catch {
     return null
   }
+}
+
+/** 발생 시각 정렬에서 e가 커서 항목보다 뒤인지 (compareStarted와 같은 순서) */
+function isAfterKey(e: EventListItem, key: { startedAt: number; eventId: string }, dir: 1 | -1) {
+  if (e.started_at !== key.startedAt) return (e.started_at - key.startedAt) * dir > 0
+  return dir === 1 ? e.event_id > key.eventId : e.event_id < key.eventId
 }
 
 // 같은 밀리초에서도 순서가 유지되도록 event_id를 함께 쓴다 (API 설계서 7.1)
@@ -135,10 +150,13 @@ export const eventHandlers = [
     }
 
     const cursorParam = params.get('cursor')
-    const offset = cursorParam == null ? 0 : decodeCursor(cursorParam)
-    if (offset == null) {
+    const cursor = cursorParam == null ? null : decodeCursor(cursorParam)
+    if (cursorParam != null && cursor == null) {
       return invalidParameter('cursor 값이 올바르지 않습니다.')
     }
+    // 발생 시각 정렬이면 started_at·event_id 커서를 쓴다
+    const keyDir: 1 | -1 | null =
+      updatedSince != null || sort === 'priority' ? null : sort === 'asc' ? 1 : -1
 
     // 필터 → 정렬 → 커서로 나누기 (API 설계서 2.3)
     const filtered = mockEvents.filter(
@@ -167,11 +185,22 @@ export const eventHandlers = [
       return compareStarted(a, b, -1)
     })
 
-    const items = sorted.slice(offset, offset + size)
-    const nextOffset = offset + size
+    let start = 0
+    if (cursor != null && 'offset' in cursor) start = cursor.offset
+    else if (cursor != null) {
+      if (keyDir == null) return invalidParameter('cursor 값이 올바르지 않습니다.')
+      const index = sorted.findIndex((e) => isAfterKey(e, cursor, keyDir))
+      start = index === -1 ? sorted.length : index
+    }
+    const items = sorted.slice(start, start + size)
+    const hasNext = start + size < sorted.length
     const body: EventListResponse = {
       items,
-      next_cursor: nextOffset < sorted.length ? encodeCursor(nextOffset) : null,
+      next_cursor: !hasNext
+        ? null
+        : keyDir != null
+          ? encodeKeyCursor(items[items.length - 1])
+          : encodeOffsetCursor(start + size),
     }
     if (params.get('include_total') === 'true') {
       body.total_count = sorted.length
@@ -216,3 +245,21 @@ export const eventHandlers = [
     return errorResponse(502, 'UPSTREAM_ERROR', 'mock에는 재생할 영상이 없습니다.')
   }),
 ]
+
+/**
+ * 화면 확인용 콘솔 함수 (mock 모드에서만 window.__mockEvents). 새로고침하면 사라진다
+ * - addUnlabeled(count): 최근 7일에 라벨 없는 이벤트를 더한다(기본 7000건 = 하루 약 1,000건 × 7일). 더한 뒤 W-05를 다시 연다
+ * - removeAdded(): addUnlabeled로 더한 이벤트를 모두 뺀다
+ */
+export const mockEventControls = {
+  addUnlabeled(count = 7000) {
+    if (!Number.isInteger(count) || count < 1) return console.warn('[mockEvents] count는 1 이상의 정수입니다.')
+    mockEvents.push(...bulkUnlabeledEvents(count))
+    console.info(`[mockEvents] 라벨 없는 이벤트 ${count}건을 더했습니다. 라벨 검토 화면을 다시 여십시오.`)
+  },
+  removeAdded() {
+    const before = mockEvents.length
+    for (let i = mockEvents.length - 1; i >= 0; i--) if (isBulkEvent(mockEvents[i])) mockEvents.splice(i, 1)
+    console.info(`[mockEvents] 더한 이벤트 ${before - mockEvents.length}건을 뺐습니다.`)
+  },
+}

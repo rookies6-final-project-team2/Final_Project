@@ -2,6 +2,7 @@ import { useCameras } from '../../hooks/useCameras.ts'
 import { reviewStatusDisplay, typeLabel } from '../../lib/eventDisplay.ts'
 import {
   ALL_TYPES,
+  SORT_OPTIONS,
   isDefaultFilters,
   reviewStatusOptionsFor,
   type EventListFilters,
@@ -15,11 +16,6 @@ import Dropdown, { MultiDropdown, type DropdownOption } from '../Dropdown.tsx'
 
 // 드롭다운 값은 문자열이라 "전체"를 ALL로 둔다
 const ALL = 'ALL'
-
-const SORT_OPTIONS: DropdownOption<ListSort>[] = [
-  { value: 'desc', label: '최신순' },
-  { value: 'asc', label: '과거순' },
-]
 
 /**
  * 카메라 필터 선택지: 전체 + C-01 카메라 이름. 불러오기 전·실패면 전체만

@@ -668,9 +668,10 @@ const scenarioEvents: EventListItem[] = [
     priority: 'NORMAL',
     quick_status: 'PERSON',
     clip_status: 'DONE',
-    dispatch_needed: false,
+    // W-05 "권고·판단 불일치" 확인용: 출동 권고인데 출동 안 함 (화면설계서 W-05 #3)
+    dispatch_needed: true,
     review_status: 'REJECTED',
-    summary: '손님이 진열대 사이에서 상품을 고름',
+    summary: '한 사람이 진열장 앞에서 오래 머무름',
   }),
   buildEvent({
     event_id: 'f801c59f-c126-455d-84e3-5b006d12d48b',
@@ -1286,3 +1287,34 @@ export const mockEvents: EventListItem[] = [
   ...suspectedEvents,
   ...relativeEvents,
 ]
+
+// 화면 확인용 대량 데이터 (원본 mock 아님): W-05 [더 불러오기] 확인. 콘솔 __mockEvents.addUnlabeled(n)로 더한다 (handlers/events.ts)
+// 가상 카메라 반복 송출 측정값(cam1 151.5초마다 2건, cam2 60초마다 1건 → 약 47:60)대로 카메라를 나누고,
+// 오늘 KST 포함 최근 7일 범위(W-05 기본 기간)에 고르게 둔다. 모두 라벨 없음·판단 대기
+const BULK_TYPES: EventListItem['type'][] = ['intrusion', 'loitering', 'leaving', 'fall']
+const BULK_SUMMARIES = ['출입문 앞을 지나간 사람', '진열대 앞에 서 있는 사람', '바닥의 그림자', '카트를 밀고 지나감']
+let bulkSerial = 0
+
+export function bulkUnlabeledEvents(count: number, now: number = Date.now()): EventListItem[] {
+  const rangeStart = kstDayStartMs(todayKst(now)) - 6 * DAY
+  const step = (now - rangeStart) / count
+  return Array.from({ length: count }, (_, i) => {
+    const serial = bulkSerial++
+    const startedAt = Math.floor(rangeStart + (i + 0.5) * step)
+    return buildEvent({
+      event_id: `5a5a0000-0000-4000-8000-${serial.toString(16).padStart(12, '0')}`,
+      camera_id: serial % 107 < 47 ? 'cam1' : 'cam2',
+      type: BULK_TYPES[serial % BULK_TYPES.length],
+      track_id: 10_000 + serial,
+      started_at: startedAt,
+      ended_at: startedAt + sec(30),
+      priority: serial % 5 === 0 ? 'LOW' : 'NORMAL',
+      quick_status: serial % 5 === 0 ? 'NOT_PERSON' : 'PERSON',
+      review_status: 'WAITING',
+      summary: BULK_SUMMARIES[serial % BULK_SUMMARIES.length],
+    })
+  })
+}
+
+/** bulkUnlabeledEvents로 만든 이벤트인지 */
+export const isBulkEvent = (e: EventListItem) => e.event_id.startsWith('5a5a0000-')

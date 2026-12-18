@@ -21,8 +21,15 @@ interface EventClipPlayerProps {
   detail: EventDetail
   /** E-02 다시 불러오기 (녹화 반영 대기, 구간 변경) */
   refetch: () => Promise<unknown>
-  /** 이 이벤트의 ROI (R-01). 찾지 못하면 null */
+  /** 이 이벤트의 ROI (R-01). 찾지 못했거나 감시 구역을 그리지 않는 화면이면 null */
   roi: Roi | null
+  /** 영상 위아래에 놓이는 다른 요소의 높이 합(px). 화면마다 달라 감싼 쪽이 준다. 기본은 W-03 배치 */
+  reservedHeight?: number
+  /**
+   * "탐지 박스"·"감시 구역" 켜고 끄기를 보일지. 기본 true(W-03)
+   * false면 토글 없이 탐지 박스를 항상 그린다(W-05 라벨 검토, 12/17 팀 결정). 감시 구역은 roi를 넘긴 경우에만 그린다
+   */
+  showOverlayToggles?: boolean
 }
 
 /**
@@ -31,7 +38,11 @@ interface EventClipPlayerProps {
  *       + 영상 아래(간격 · 시간축 약 50 · 재생 컨트롤 36 · 패널 안쪽 14 ≈ 100) + 아래 여백 24
  * 1440×900에서는 상한(1067px)이 왼쪽 열(약 926px)보다 넓어 Figma 배치 그대로다. 아주 낮은 창에서도 560px보다 작아지지 않는다
  */
-const columnStyle: CSSProperties = { width: 'min(100%, max(560px, calc((100dvh - 300px) * 16 / 9)))' }
+const W03_RESERVED_HEIGHT = 300
+
+function columnStyle(reservedHeight: number): CSSProperties {
+  return { width: `min(100%, max(560px, calc((100dvh - ${reservedHeight}px) * 16 / 9)))` }
+}
 
 /** 영상 크기를 알기 전 (E-03 width·height도 없을 때) */
 const DEFAULT_VIDEO_SIZE = { width: 16, height: 9 }
@@ -57,7 +68,13 @@ const toggleClass = 'flex cursor-pointer items-center gap-1.5 text-[13px] text-m
 // - bbox: 재생 중인 구간 시작 시각 + video.currentTime × 1000으로 E-03 프레임을 찾는다 (lib/detectionAt.ts)
 // - 재생이 실패하면 같은 주소의 오류 코드를 한 번 확인해 6장 문구로 나눈다(<video>는 응답 코드를 알려 주지 않음)
 //   같은 출처 주소일 때만 확인한다. TODO(팀 확인, #164): S3 presigned URL(clip.url)은 다른 출처라 CORS로 확인할 수 없어 일반 오류 문구
-function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
+function EventClipPlayer({
+  detail,
+  refetch,
+  roi,
+  reservedHeight = W03_RESERVED_HEIGHT,
+  showOverlayToggles = true,
+}: EventClipPlayerProps) {
   const playback = clipPlayback(detail)
   const segments = playback.kind === 'play' ? playback.segments : []
   const segmentsKey = segments.map((s) => s.src).join('|')
@@ -157,7 +174,7 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
 
   if (playback.kind === 'message' || range == null || eventRange == null || segment == null) {
     return (
-      <div style={columnStyle} className="mx-auto flex flex-col gap-3">
+      <div style={columnStyle(reservedHeight)} className="mx-auto flex flex-col gap-3">
         <VideoFrame message={playback.kind === 'message' ? playback.text : CLIP_MESSAGES.none} />
         {range != null && eventRange != null && (
           <ClipTimeline
@@ -274,7 +291,7 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
   const total = range.end_at - range.start_at
 
   return (
-    <div style={columnStyle} className="mx-auto flex flex-col gap-3">
+    <div style={columnStyle(reservedHeight)} className="mx-auto flex flex-col gap-3">
       {activeFailure != null ? (
         <VideoFrame
           message={FAILURE_MESSAGES[activeFailure]}
@@ -328,26 +345,28 @@ function EventClipPlayer({ detail, refetch, roi }: EventClipPlayerProps) {
         <p className="text-[13px] text-mute tabular-nums">
           {formatClock(elapsed)} / {formatClock(total)}
         </p>
-        <div className="ml-auto flex items-center gap-4">
-          <label className={toggleClass}>
-            <input
-              type="checkbox"
-              checked={showBoxes}
-              onChange={(e) => setShowBoxes(e.target.checked)}
-              className="size-3.5 accent-ivory"
-            />
-            탐지 박스
-          </label>
-          <label className={toggleClass}>
-            <input
-              type="checkbox"
-              checked={showRoi}
-              onChange={(e) => setShowRoi(e.target.checked)}
-              className="size-3.5 accent-ivory"
-            />
-            감시 구역
-          </label>
-        </div>
+        {showOverlayToggles && (
+          <div className="ml-auto flex items-center gap-4">
+            <label className={toggleClass}>
+              <input
+                type="checkbox"
+                checked={showBoxes}
+                onChange={(e) => setShowBoxes(e.target.checked)}
+                className="size-3.5 accent-ivory"
+              />
+              탐지 박스
+            </label>
+            <label className={toggleClass}>
+              <input
+                type="checkbox"
+                checked={showRoi}
+                onChange={(e) => setShowRoi(e.target.checked)}
+                className="size-3.5 accent-ivory"
+              />
+              감시 구역
+            </label>
+          </div>
+        )}
       </div>
     </div>
   )

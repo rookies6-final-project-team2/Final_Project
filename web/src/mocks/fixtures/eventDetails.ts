@@ -3,6 +3,7 @@ import type { EventDetail } from '../../types/eventDetail.ts'
 import { mockCameras } from './cameras.ts'
 import { detailScenarios } from './detailScenarios.ts'
 import { mockEvents } from './events.ts'
+import { storedLabelDetails } from './labels.ts'
 
 // E-02 상세 mock: 목록 mock(fixtures/events.ts) 한 행을 API 설계서 7.2 모양으로 바꾼다
 // 목록과 상세가 같은 원본을 써서 값이 어긋나지 않는다. 목록에 없는 값은 아래 규칙으로 채운다
@@ -198,6 +199,8 @@ export function toEventDetail(item: EventListItem): EventDetail {
             memo: null,
             labeled_by: MOCK_OPERATOR,
             labeled_at: item.updated_at,
+            // L-01 mock으로 저장한 값이 있으면 그것을 쓴다 (handlers/labels.ts)
+            ...storedLabelDetails.get(item.event_id),
           }
         : null,
   }
