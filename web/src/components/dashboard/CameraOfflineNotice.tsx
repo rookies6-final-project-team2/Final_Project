@@ -15,7 +15,7 @@ function CameraOfflineNotice({ status, size = 'sm' }: CameraOfflineNoticeProps) 
   return (
     <span
       role="status"
-      className={`absolute inset-0 flex items-center justify-center gap-1.5 font-bold text-red ${
+      className={`absolute inset-0 flex items-center justify-center gap-1.5 font-bold text-type-alert ${
         size === 'sm' ? 'text-sm' : 'text-xs'
       }`}
     >

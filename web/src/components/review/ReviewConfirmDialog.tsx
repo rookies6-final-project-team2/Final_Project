@@ -136,7 +136,7 @@ function ReviewConfirmDialog({ kind, targets, onClose }: ReviewConfirmDialogProp
         {copy.guide(summary.count)}
       </p>
       {message && (
-        <p role="alert" className="mt-3 text-[13px] font-medium leading-4 break-keep text-red">
+        <p role="alert" className="mt-3 text-[13px] font-medium leading-4 break-keep text-type-alert">
           {message}
         </p>
       )}

@@ -47,7 +47,7 @@ function LoadMoreSentinel({
     <div ref={ref} className="flex h-10 items-center gap-3 px-3.5 text-xs text-mute">
       {isFetchNextPageError ? (
         <>
-          <span className="text-red">다음 목록을 불러오지 못했습니다.</span>
+          <span className="text-type-alert">다음 목록을 불러오지 못했습니다.</span>
           <button
             type="button"
             onClick={fetchNextPage}

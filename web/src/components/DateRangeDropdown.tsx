@@ -145,7 +145,7 @@ function DateRangeDropdown({ label, from, to, onChange }: DateRangeDropdownProps
               />
             </div>
             {invalidOrder && (
-              <p role="alert" className="mt-2 text-xs text-red">
+              <p role="alert" className="mt-2 text-xs text-type-alert">
                 시작일은 종료일보다 늦을 수 없습니다.
               </p>
             )}
