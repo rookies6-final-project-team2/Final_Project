@@ -17,22 +17,25 @@ function RoiIndexPage() {
   if (first != null) return <Navigate to={`/roi/${encodeURIComponent(first.camera_id)}`} replace />
 
   return (
-    <div className="flex min-h-[360px] flex-col items-center justify-center gap-4 rounded-xl border border-line2 bg-panel px-6 text-center">
-      {cameras.isError ? (
-        <>
-          <p role="alert" className="text-sm text-ivory">
-            카메라 목록을 불러오지 못했습니다.
-          </p>
-          <button type="button" onClick={() => void cameras.refetch()} className={outlineButton}>
-            다시 시도
-          </button>
-        </>
-      ) : cameras.data != null ? (
-        <p className="text-sm text-mute">등록된 카메라가 없습니다.</p>
-      ) : (
-        <p className="text-sm text-mute">불러오는 중입니다.</p>
-      )}
-    </div>
+    <>
+      <h1 className="sr-only">ROI 설정</h1>
+      <div className="flex min-h-[360px] flex-col items-center justify-center gap-4 rounded-xl border border-line2 bg-panel px-6 text-center">
+        {cameras.isError ? (
+          <>
+            <p role="alert" className="text-sm text-ivory">
+              카메라 목록을 불러오지 못했습니다.
+            </p>
+            <button type="button" onClick={() => void cameras.refetch()} className={outlineButton}>
+              다시 시도
+            </button>
+          </>
+        ) : cameras.data != null ? (
+          <p className="text-sm text-mute">등록된 카메라가 없습니다.</p>
+        ) : (
+          <p className="text-sm text-mute">불러오는 중입니다.</p>
+        )}
+      </div>
+    </>
   )
 }
 

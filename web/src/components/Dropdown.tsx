@@ -30,6 +30,8 @@ interface ListboxProps {
 
 // 펼침 목록 공통부: 바깥 클릭·Esc로 닫기, 방향키·Home·End로 이동, Enter·Space로 고르기
 // 포커스는 버튼에 두고 aria-activedescendant로 현재 항목을 알린다
+// 버튼은 선택 전용 combobox 역할(ARIA 1.2). button 역할에는 aria-activedescendant를 쓸 수 없다(WCAG 4.1.2, #210)
+// 이름은 흐린 이름 + 현재 값 (예: "정렬 과거순")
 function Listbox({
   label,
   display,
@@ -43,6 +45,8 @@ function Listbox({
   const [activeIndex, setActiveIndex] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const listId = useId()
+  const labelId = `${listId}-label`
+  const valueId = `${listId}-value`
   const count = optionLabels.length
 
   const close = useCallback(() => setOpen(false), [])
@@ -104,6 +108,8 @@ function Listbox({
     <div ref={rootRef} className="relative">
       <button
         type="button"
+        role="combobox"
+        aria-labelledby={`${labelId} ${valueId}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -112,8 +118,8 @@ function Listbox({
         onKeyDown={onKeyDown}
         className={dropdownButtonClass(open)}
       >
-        <span className="text-faint">{label}</span>
-        <span className="text-ivory">{display}</span>
+        <span id={labelId} className="text-faint">{label}</span>
+        <span id={valueId} className="text-ivory">{display}</span>
         <Chevron open={open} />
       </button>
 

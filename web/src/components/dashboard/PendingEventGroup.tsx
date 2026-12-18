@@ -87,6 +87,9 @@ function PendingEventGroup({
   }, [list.items, recordAnchor])
 
   const isEmpty = list.isSuccess && list.items.length === 0
+  // aria-controls는 대상 영역(빈 상태 문구 또는 목록)이 그려졌을 때만 건다. 불러오는 중·오류 문구에는 id가 없다(#210)
+  const bodyShown =
+    !collapsed && (isEmpty || (!list.isPending && !(list.isError && list.items.length === 0)))
   const bodyId = useId()
   const style = GROUP_STYLE[tone]
   const renderCard = (item: EventListItem, inBundle = false) => (
@@ -108,7 +111,7 @@ function PendingEventGroup({
         <button
           type="button"
           aria-expanded={!collapsed}
-          aria-controls={collapsed ? undefined : bodyId}
+          aria-controls={bodyShown ? bodyId : undefined}
           onClick={onToggleCollapsed}
           className="group flex w-full cursor-pointer items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ivory"
         >
