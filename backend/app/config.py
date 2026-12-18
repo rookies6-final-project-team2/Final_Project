@@ -55,7 +55,7 @@ class MqttSettings:
 
 @dataclass(frozen=True)
 class RetentionSettings:
-    """detection_frames 보관 (DB 설계서 v0.7 보완 2.2: recv_ts 기준 6시간, 주기 삭제)."""
+    """detection_frames 보관 (DB 설계서 v0.7 보완 2.2: recv_ts 기준 5일(120시간), 주기 삭제. 12/17 6시간 → 5일, 오탐 후보 수집용)."""
 
     retention_hours: int
     interval_sec: int
@@ -64,7 +64,7 @@ class RetentionSettings:
     @classmethod
     def from_env(cls) -> "RetentionSettings":
         return cls(
-            retention_hours=_int_env("DETECTION_RETENTION_HOURS", 6),
+            retention_hours=_int_env("DETECTION_RETENTION_HOURS", 120),
             interval_sec=_int_env("DETECTION_CLEANUP_INTERVAL_SEC", 600),
             # 1회 삭제 행 수 상한. 넘는 행은 다음 주기에 지운다.
             batch_limit=_int_env("DETECTION_CLEANUP_BATCH_LIMIT", 100_000),

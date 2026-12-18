@@ -45,14 +45,14 @@ class Camera(Base):
 
 
 class DetectionFrame(Base):
-    """2.2 detection_frames 프레임별 검출 (초기 보관 6시간, recv_ts 기준)"""
+    """2.2 detection_frames 프레임별 검출 (보관 5일, recv_ts 기준. 12/17 6시간 → 5일)"""
 
     __tablename__ = "detection_frames"
     __table_args__ = (
         PrimaryKeyConstraint("camera_id", "engine_run_id", "frame_seq"),
         # 카메라별 재생 범위의 박스 조회
         Index(None, "camera_id", "ts"),
-        # recv_ts 기준 6시간이 지난 행 주기 삭제
+        # recv_ts 기준 5일이 지난 행 주기 삭제
         Index(None, "recv_ts"),
     )
 
