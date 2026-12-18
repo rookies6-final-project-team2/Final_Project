@@ -5,14 +5,18 @@ interface LabelProgressProps {
   currentIndex: number | null
   /** 이 화면에서 저장한 건수 */
   saved: number
+  /** 서버에 아직 받지 않은 이벤트가 있음 ([더 불러오기]) */
+  hasMore: boolean
 }
 
 // 진행률 (화면설계서 W-05 #1, Figma "W-05_라벨 검토"): "미입력 n건 중 k번째", 입력 건수, 진행 막대
 // 막대는 저장한 건수 / n. "입력 n"은 막대와 함께 여기에만 둔다(대기열 머리줄에는 두지 않음, 12/17 팀 의견)
 // TODO(임시 문구, #193): 모두 입력한 뒤의 진행률 문구는 화면설계서에 없다
-function LabelProgress({ total, currentIndex, saved }: LabelProgressProps) {
+// 받은 항목을 모두 입력했지만 남은 이벤트가 있으면 "모두 입력" 대신 "미입력 n건"만 보인다
+function LabelProgress({ total, currentIndex, saved, hasMore }: LabelProgressProps) {
   const ratio = total > 0 ? Math.min(1, saved / total) : 0
-  const title = currentIndex == null ? `미입력 ${total}건 모두 입력` : `미입력 ${total}건 중 ${currentIndex + 1}번째`
+  let title = `미입력 ${total}건 중 ${(currentIndex ?? 0) + 1}번째`
+  if (currentIndex == null) title = hasMore ? `미입력 ${total}건` : `미입력 ${total}건 모두 입력`
 
   return (
     // 필터 줄 오른쪽 끝(ml-auto). 줄바꿈 판단은 240px 기준이라 그만큼 남으면 같은 줄에 남고,

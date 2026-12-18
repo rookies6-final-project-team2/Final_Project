@@ -137,7 +137,7 @@ function LabelWorkspace({
   return (
     <>
       {renderTop(
-        <LabelProgress total={total} currentIndex={currentIndex} saved={savedCount} />,
+        <LabelProgress total={total} currentIndex={currentIndex} saved={savedCount} hasMore={hasMore} />,
       )}
 
       <div className="grid grid-cols-[clamp(260px,21vw,360px)_minmax(0,1fr)_clamp(320px,24vw,420px)] items-stretch gap-4">
