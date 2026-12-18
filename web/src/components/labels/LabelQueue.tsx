@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   hasRecommendationMismatch,
   queueReviewText,
@@ -27,19 +27,51 @@ interface LabelQueueProps {
 // 행을 누르면 그 항목으로 옮긴다. 지금 항목이 바뀌면 보이는 곳으로 스크롤한다
 // 머리줄 숫자는 지금까지 받은 건수(전체 미입력 건수는 진행률). 남은 이벤트가 있으면 목록 맨 아래에 [더 불러오기]
 // 목록 높이는 가운데 열 높이를 따르고, 넘치면 상자 안에서 스크롤한다(감싼 칸이 높이를 정하도록 absolute)
+// 키보드: 대기열은 Tab 정지점 하나(지금 항목 행)만 두고 ↑↓·Home·End로 행 사이 포커스를 옮긴다. Enter·Space로 그 항목을 연다
+// 행마다 Tab이 멈추면 500건일 때 입력 패널까지 Tab 500번이 필요해서다(WCAG 2.1.1·2.4.3, #210)
 function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQueueProps) {
   const listRef = useRef<HTMLOListElement>(null)
   const currentRef = useRef<HTMLButtonElement>(null)
+  // Tab으로 들어오는 행. 지금 항목이 바뀌면 그 행으로 맞춘다(렌더 중에 맞춤)
+  const [focusIndex, setFocusIndex] = useState(currentIndex ?? 0)
+  const [prevCurrent, setPrevCurrent] = useState(currentIndex)
+  if (currentIndex !== prevCurrent) {
+    setPrevCurrent(currentIndex)
+    if (currentIndex != null) setFocusIndex(currentIndex)
+  }
+  const tabIndexRow = Math.min(focusIndex, Math.max(items.length - 1, 0))
+
   // scrollIntoView는 창까지 함께 스크롤하므로 목록 상자만 움직인다
-  useEffect(() => {
+  const scrollRowIntoList = (row: HTMLElement | null) => {
     const list = listRef.current
-    const row = currentRef.current
     if (list == null || row == null) return
     const top = row.offsetTop - list.offsetTop
     const bottom = top + row.offsetHeight
     if (top < list.scrollTop) list.scrollTop = top
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight
+  }
+  useEffect(() => {
+    scrollRowIntoList(currentRef.current)
   }, [currentIndex])
+
+  const rowButton = (index: number) =>
+    listRef.current?.querySelector<HTMLButtonElement>(`[data-row="${index}"]`) ?? null
+
+  const onListKeyDown = (e: KeyboardEvent<HTMLOListElement>) => {
+    const from = Number((e.target as HTMLElement).dataset.row)
+    if (!Number.isInteger(from) || e.altKey || e.ctrlKey || e.metaKey) return
+    let to: number | null = null
+    if (e.key === 'ArrowDown') to = Math.min(from + 1, items.length - 1)
+    else if (e.key === 'ArrowUp') to = Math.max(from - 1, 0)
+    else if (e.key === 'Home') to = 0
+    else if (e.key === 'End') to = items.length - 1
+    if (to == null) return
+    e.preventDefault()
+    setFocusIndex(to)
+    const row = rowButton(to)
+    row?.focus({ preventScroll: true })
+    scrollRowIntoList(row)
+  }
 
   return (
     <section aria-labelledby="label-queue-title" className="relative min-h-[480px] rounded-xl border border-line2 bg-panel">
@@ -52,7 +84,7 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQu
             {items.length}
           </span>
         </div>
-        <ol ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <ol ref={listRef} onKeyDown={onListKeyDown} className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           {items.map((item, index) => {
             const current = index === currentIndex
             const outcome = outcomes[item.event_id]
@@ -62,6 +94,9 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQu
                 <button
                   ref={current ? currentRef : undefined}
                   type="button"
+                  data-row={index}
+                  tabIndex={index === tabIndexRow ? 0 : -1}
+                  onFocus={() => setFocusIndex(index)}
                   aria-current={current ? 'true' : undefined}
                   onClick={() => onSelect(index)}
                   className={`flex w-full flex-col gap-1 border-l-2 py-2.5 pr-3.5 pl-3.5 text-left ${
