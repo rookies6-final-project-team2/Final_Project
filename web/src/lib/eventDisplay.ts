@@ -11,7 +11,7 @@ export interface StatusDisplay {
 
 /** 칩 테두리·글자·배경 클래스. Tailwind가 찾을 수 있게 전체 클래스 이름을 그대로 적는다 */
 export const toneChipClass: Record<Tone, string> = {
-  red: 'border-red/60 bg-red/10 text-red',
+  red: 'border-red/60 bg-red/10 text-type-alert',
   amber: 'border-amber/60 bg-amber/10 text-amber',
   green: 'border-green/60 bg-green/10 text-green',
   gray: 'border-line2 bg-raised text-mute',

@@ -24,7 +24,7 @@
   --color-amber: #f2b84b;
   --color-green: #4cc38a;
 
-  /* 이벤트 종류 글자 강조 (W-01 카드·W-02 표). red는 raised·line 배경에서 글자 대비 4.5 미만이라 밝게 둔다 */
+  /* 빨강 글자 강조: 이벤트 종류(W-01 카드·W-02 표), 옅은 빨강 바탕 칩·배지의 글자. red는 raised·line·옅은 빨강 바탕에서 글자 대비 4.5 미만이라 밝게 둔다 */
   --color-type-alert: #ff7a7a;
 
   /* 글꼴 */
