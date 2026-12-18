@@ -74,7 +74,7 @@ function EventRow({ item, markLowPriority = false, bundle }: EventRowProps) {
       tabIndex={0}
       onClick={openDetail}
       onKeyDown={onRowKeyDown}
-      className={`${eventGridCols} h-10 cursor-pointer border-t border-line/60 text-sm whitespace-nowrap text-ivory hover:bg-line focus-visible:bg-line focus-visible:outline-none ${topBorderClass} ${
+      className={`${eventGridCols} h-10 cursor-pointer border-t border-line/60 text-sm whitespace-nowrap text-ivory hover:bg-line focus-visible:bg-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ivory ${topBorderClass} ${
         recommendation === 'needed'
           ? 'shadow-[inset_2px_0_0_var(--color-red)]'
           : ''

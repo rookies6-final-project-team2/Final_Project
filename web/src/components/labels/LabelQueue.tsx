@@ -99,16 +99,19 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQu
                   onFocus={() => setFocusIndex(index)}
                   aria-current={current ? 'true' : undefined}
                   onClick={() => onSelect(index)}
-                  className={`flex w-full flex-col gap-1 border-l-2 py-2.5 pr-3.5 pl-3.5 text-left ${
+                  // 포커스 테두리는 안쪽에 그린다(목록 상자가 스크롤 영역이라 바깥 테두리는 잘린다)
+                  className={`flex w-full flex-col gap-1 border-l-2 py-2.5 pr-3.5 pl-3.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ivory ${
                     current ? 'border-ivory bg-raised' : 'border-transparent hover:bg-raised/60'
                   }`}
                 >
                   <span className="flex w-full items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[13px]">
-                      <span className="font-bold text-ivory tabular-nums">{formatKst(item.started_at)}</span>{' '}
-                      <span className="text-mute">
-                        {item.camera_name ?? item.camera_id} · {typeLabel(item.type)}
-                      </span>
+                    {/* 순서는 "시각 카메라 · 종류". 폭이 모자라면 카메라명만 줄이고 종류는 항상 보인다(#210) */}
+                    <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[13px] whitespace-nowrap">
+                      <span className="shrink-0 font-bold text-ivory tabular-nums">{formatKst(item.started_at)}</span>{' '}
+                      <span title={item.camera_name ?? item.camera_id} className="min-w-0 truncate text-mute">
+                        {item.camera_name ?? item.camera_id}
+                      </span>{' '}
+                      <span className="shrink-0 text-mute">· {typeLabel(item.type)}</span>
                     </span>
                     {outcome == null && !current ? (
                       <span className="shrink-0 text-xs text-mute">{status.label}</span>

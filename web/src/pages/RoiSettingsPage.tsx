@@ -64,7 +64,13 @@ const primaryButton =
 // 카메라를 바꾸면 편집 상태를 새로 만든다(key)
 function RoiSettingsPage() {
   const { cameraId = '' } = useParams()
-  return <RoiSettingsEditor key={cameraId} cameraId={cameraId} />
+  // 화면 제목은 보이지 않게 둔다(다른 화면과 같음. 헤더 메뉴가 화면 이름을 보여 준다)
+  return (
+    <>
+      <h1 className="sr-only">ROI 설정</h1>
+      <RoiSettingsEditor key={cameraId} cameraId={cameraId} />
+    </>
+  )
 }
 
 // 화면 구성: 위 카메라 선택, 왼쪽 도구 막대·편집 캔버스(폭에 맞게 늘어남), 오른쪽 설정 패널(폭 400)
