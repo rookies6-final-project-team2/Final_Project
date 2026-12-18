@@ -107,13 +107,14 @@ function EventCard({
         <div id={`${nameId}-sub`} className="pointer-events-none relative flex min-w-0 items-center gap-2 pl-[26px]">
           <span className={`shrink-0 text-sm ${typeTextClass(item)}`}>
             {typeLabel(item.type)}
-          </span>
+          </span>{' '}
+          {/* 버튼 이름에 쓰이는 줄이라 칩 사이에 공백 글자를 둔다(화면에는 gap만 보임) */}
           {/* 출동 권고는 테두리 색으로만 보이므로 화면 읽기 프로그램용 글자를 둔다 */}
-          {recommended && <span className="sr-only">출동 권고</span>}
+          {recommended && <span className="sr-only">출동 권고 </span>}
           {/* 오른쪽 끝 묶음: 상태 칩 → VLM 칩 */}
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {/* 카드마다 칩이 같은 세로줄에 오도록 폭 고정: 상태는 "진행 중", VLM은 "VLM 판정 실패" 기준 */}
-            <StatusChip label={state.label} tone={state.tone} width="sm" />
+            <StatusChip label={state.label} tone={state.tone} width="sm" />{' '}
             <StatusChip label={vlm.label} tone={vlm.tone} width="lg" />
           </div>
         </div>

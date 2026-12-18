@@ -25,10 +25,11 @@ function CameraNameChip({ camera }: CameraNameChipProps) {
       className="inline-flex h-[26px] min-w-0 items-center gap-1.5 rounded-full border border-line2 bg-night/75 px-2.5 text-xs backdrop-blur-sm"
     >
       <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT_CLASS[status.tone]}`} />
-      <span className="sr-only">{status.label}</span>
-      <span className="truncate font-bold text-ivory">{camera.name}</span>
+      {/* 썸네일 버튼 이름에 쓰이므로 사이에 공백 글자를 둔다(화면에는 gap만 보임) */}
+      <span className="sr-only">{status.label}</span>{' '}
+      <span className="truncate font-bold text-ivory">{camera.name}</span>{' '}
       <span className="shrink-0 text-mute">{camera.camera_id}</span>
-      {camera.is_ir && <span className="shrink-0 text-mute">· IR</span>}
+      {camera.is_ir && <span className="shrink-0 text-mute"> · IR</span>}
     </span>
   )
 }
