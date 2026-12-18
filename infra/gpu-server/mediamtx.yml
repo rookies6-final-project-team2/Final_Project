@@ -7,7 +7,7 @@
 #   - 녹화는 로컬 PC 와 같이 기본 켬. 카메라별로 .env 에서 끌 수 있음 (디스크 절약)
 #   - 공유 서버라서 쓰지 않는 서버(RTMP · HLS · WebRTC · SRT · MoQ)는 끔. 웹 WebRTC 는 app-server 송출 MediaMTX 가 맡음
 #   - Control API(9997)를 켜고 비밀번호를 둠 (값은 .env 의 MTX_API_PASS → compose 가 환경변수로 넣음)
-#   - 녹화 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 1d, 영상 조회 기간 1일, 요구사항 RQ-STR-4)
+#   - 녹화 보관 기간은 .env 의 RECORD_DELETE_AFTER (기본 5d, 검출 기록 보관과 같음 #198, 요구사항 RQ-STR-4)
 # compose.yaml 에서 /mediamtx.yml 로 마운트해 이미지 기본 설정을 통째로 대체함 (MediaMTX v1.21.4 기준)
 logLevel: info
 
@@ -57,7 +57,7 @@ playbackAddress: :9996
 
 # 공통 녹화 설정 (로컬 PC 와 같음). 영상이 들어올 때만 파일이 생김
 # 녹화를 쓰는 곳: 이벤트 상세 영상 재생(E-04) · 이벤트 클립 업로드(E-02 clip, API 설계서 7.3 · 7.4), VLM 구간 판정(10.3),
-#   영상 조회 1일(RQ-STR-4), 탐지 단계 오탐 수집(녹화에서 프레임 추출)
+#   영상 조회 5일(RQ-STR-4), 탐지 단계 오탐 수집(검출 기록 5일과 같은 기간 동안 녹화에서 프레임 추출)
 # 파일 이름의 시각은 컨테이너 시간대(UTC) 기준 → 한국 시간은 +9시간
 pathDefaults:
   record: true   # compose 가 MTX_PATHS_CAMn_RECORD(.env 의 CAMn_RECORD, 기본 yes)로 카메라별 덮어씀
@@ -65,8 +65,8 @@ pathDefaults:
   recordFormat: fmp4
   recordPartDuration: 1s
   recordSegmentDuration: 1h
-  # 기본 1d. compose 가 MTX_PATHDEFAULTS_RECORDDELETEAFTER 로 덮어씀 (.env 의 RECORD_DELETE_AFTER)
-  recordDeleteAfter: 1d
+  # 기본 5d(#198). compose 가 MTX_PATHDEFAULTS_RECORDDELETEAFTER 로 덮어씀 (.env 의 RECORD_DELETE_AFTER)
+  recordDeleteAfter: 5d
 
 paths:
   # 가상 카메라 cam1: 주간 침입 · 배회 시연 영상. compose 가 videos/demo_cam1.mp4 를 /videos/cam1.mp4 로 마운트(이미지 안 강사 영상을 가림)

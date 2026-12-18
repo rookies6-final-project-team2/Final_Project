@@ -17,7 +17,8 @@ pathDefaults:
   recordFormat: fmp4
   recordPartDuration: 1s
   recordSegmentDuration: 1h
-  recordDeleteAfter: 1d
+  # 5일 = 검출 기록 보관과 같음, 팀 GPU 서버와 같은 값 (#198). 디스크가 모자라면 로컬에서만 줄여도 됨
+  recordDeleteAfter: 5d
 
 paths:
   webcam:
