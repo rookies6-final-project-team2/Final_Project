@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client.ts'
 import { useEventDetail } from '../../hooks/useEventDetail.ts'
 import { useLabelShortcuts } from '../../hooks/useLabelShortcuts.ts'
@@ -52,6 +52,9 @@ const outcomeOf = (body: LabelPutRequest): QueueOutcome =>
 // - [건너뛰기]는 두지 않는다(12/17 팀 결정). 판단이 애매하면 대기열에서 다른 행을 눌러 옮긴다
 // - 행을 누르면 그 항목으로 옮기고 고르던 값은 버린다(이 회차에 저장한 항목이면 저장한 값으로 채움)
 // - 저장 중에는 다른 항목으로 옮기거나 단축키를 쓰지 않는다
+// - 단축키 1·2는 입력 패널 안에서만 듣는다. 항목이 바뀌면(저장 후 다음, 행 선택, 더 불러오기) 패널로 초점을 옮겨
+//   바로 1·2를 쓸 수 있게 한다. 처음 그릴 때는 초점이 아무 데도 없을(body) 때만 옮긴다
+//   (필터를 바꾸면 새 대기열을 받는 동안 필터 줄이 다시 그려져 초점이 body로 빠지므로 이때도 패널로 옮겨진다)
 // - 받은 항목을 모두 입력한 뒤 [더 불러오기]로 새 항목이 붙으면 그 첫 항목으로 옮긴다
 function LabelWorkspace({
   items,
@@ -68,6 +71,7 @@ function LabelWorkspace({
   const [savedBodies, setSavedBodies] = useState<Record<string, LabelPutRequest>>({})
   const [draft, setDraft] = useState<LabelDraft>(EMPTY_DRAFT)
   const save = useSaveLabel()
+  const panelRef = useRef<HTMLElement>(null)
 
   // [더 불러오기]로 항목이 늘었을 때, 모두 입력해 둔 상태였으면 새로 받은 첫 항목으로 옮긴다(렌더 중에 맞춤)
   const [prevLength, setPrevLength] = useState(items.length)
@@ -129,8 +133,20 @@ function LabelWorkspace({
       onPerson: () => setDraft((d) => chooseLabel(d, 'PERSON')),
       onFalsePositive: () => setDraft((d) => chooseLabel(d, 'FALSE_POSITIVE')),
     },
+    panelRef,
     currentIndex != null && !save.isPending,
   )
+
+  // 항목이 바뀌면 입력 패널로 초점 (위 주석). 처음(이전 값 undefined)은 초점이 body일 때만
+  // 같은 항목으로 다시 실행되면(개발 모드 StrictMode의 두 번 실행) 옮기지 않는다
+  const focusedId = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const prev = focusedId.current
+    focusedId.current = eventId
+    if (eventId == null || prev === eventId) return
+    if (prev === undefined && document.activeElement !== document.body) return
+    panelRef.current?.focus({ preventScroll: true })
+  }, [eventId])
 
   const failure = saveLabelFailure(save.error)
 
@@ -146,7 +162,10 @@ function LabelWorkspace({
           outcomes={outcomes}
           currentIndex={currentIndex}
           onSelect={(index) => {
-            if (!save.isPending) goTo(index)
+            if (save.isPending) return
+            goTo(index)
+            // 지금 항목을 다시 누르면 eventId가 그대로라 아래 effect가 돌지 않으므로 여기서 초점을 옮긴다
+            if (index === currentIndex) panelRef.current?.focus({ preventScroll: true })
           }}
           footer={hasMore ? loadMore : undefined}
         />
@@ -175,6 +194,7 @@ function LabelWorkspace({
               )}
             </div>
             <LabelInputPanel
+              ref={panelRef}
               draft={draft}
               onDraftChange={setDraft}
               comparison={detail != null ? compareWithVlm(detail, draft.label) : null}

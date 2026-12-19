@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type Ref } from 'react'
 import type { SaveLabelFailure } from '../../hooks/useSaveLabel.ts'
 import { UNSUPPORTED_MESSAGE } from '../../lib/apiErrorMessage.ts'
 import {
@@ -23,6 +23,8 @@ interface LabelInputPanelProps {
   /** invalid일 때 보여 줄 서버 message */
   failureMessage: string | null
   onSave: () => void
+  /** 단축키 범위이자 항목이 바뀔 때 초점을 옮길 곳 (LabelWorkspace) */
+  ref?: Ref<HTMLElement>
 }
 
 /** 화면설계서 6장 "서버 오류" */
@@ -46,7 +48,7 @@ const comparisonBoxClass = {
 } as const
 
 // 라벨 입력 (화면설계서 W-05 #6~#10, 7장 "라벨 검토 질문"·"기타 메모 입력칸", Figma "W-05_라벨 검토"·"_기타 선택")
-// - [1 사람]·[2 오탐] (단축키는 페이지가 듣는다), 오탐이면 원인 칩 1개 필수, 기타일 때만 메모 입력칸
+// - [1 사람]·[2 오탐] (단축키는 이 패널 안에 초점이 있을 때만, useLabelShortcuts), 오탐이면 원인 칩 1개 필수, 기타일 때만 메모 입력칸
 // - VLM 판정과 일치·불일치 (결과가 없으면 안내 문구)
 // - [저장](저장 뒤 다음 미입력 항목으로 옮김). 오탐인데 원인을 안 고르면 저장 비활성. 저장 실패는 버튼 위에 안내
 // - [건너뛰기 S]는 두지 않는다(12/17 팀 결정)
@@ -58,6 +60,7 @@ function LabelInputPanel({
   failure,
   failureMessage,
   onSave,
+  ref,
 }: LabelInputPanelProps) {
   const titleId = useId()
   const causeId = useId()
@@ -73,8 +76,10 @@ function LabelInputPanel({
 
   return (
     <section
+      ref={ref}
+      tabIndex={-1}
       aria-labelledby={titleId}
-      className="flex h-full flex-col gap-5 rounded-xl border border-line2 bg-panel px-[18px] py-5"
+      className="flex h-full flex-col gap-5 rounded-xl border border-line2 bg-panel px-[18px] py-5 focus-visible:outline-2 focus-visible:outline-ivory"
     >
       <div className="flex flex-col gap-2">
         <h2 id={titleId} className="text-lg font-bold text-ivory">
