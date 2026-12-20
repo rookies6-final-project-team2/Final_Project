@@ -70,7 +70,7 @@ docker run --rm --entrypoint cat dockisig/mediamtx-cam1:1.1.0 /mediamtx.yml
 
 | 항목 | 내용 | 쓰는 곳 |
 |---|---|---|
-| `pathDefaults` | 모든 경로 공통 녹화 (`/recordings/{경로}`, fmp4, 1일 보관). 영상이 들어오는 경로만 파일이 생김 | 녹화 구간 (cam1~cam4) |
+| `pathDefaults` | 모든 경로 공통 녹화 (`/recordings/{경로}`, fmp4, 5일 보관, 팀 GPU 서버와 같음 #198). 영상이 들어오는 경로만 파일이 생김 | 녹화 구간 (cam1~cam4) |
 | `cam1` | 가상 카메라 (`cam1.mp4` 반복 송출) | 엔진 cam1 |
 | `cam2` | 가상 카메라 (야간 IR 쓰러짐 영상). 평소 대기, `compose.demo.yaml`을 덧붙이면 반복 송출 (2-5) | 엔진 cam2 |
 | `cam3` · `cam4` | 교육장 실제 카메라(출입구 · 실내). 수집 MediaMTX가 카메라에서 직접 수신(pull). 원본 주소는 `.env`의 `CAM3_RTSP_SOURCE` · `CAM4_RTSP_SOURCE` → compose가 `MTX_PATHS_CAM3/4_SOURCE`로 넣음 (6장) | 엔진 cam3 · cam4 |

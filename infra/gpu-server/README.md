@@ -9,7 +9,7 @@
 videos/demo_cam1.mp4 ──ffmpeg 반복──▶ cam1 ┐
 videos/demo_fall_night.mp4 ─────────▶ cam2 ├─ [GPU 서버 rootless docker: team2-mediamtx]
 [cam3 교육장 출입구] ──RTSP/TCP pull──▶ cam3 │     ├─ RTSP     127.0.0.1:8554/camN (터널 모드에서는 10.8.0.2:8554, 5장)
-[cam4 교육장 실내]   ──RTSP/TCP pull──▶ cam4 ┘     ├─ 녹화     ~/team2-cctv/recordings/camN/*.mp4 (CAMn_RECORD=no 로 끈 카메라 빼고, 1일 보관)
+[cam4 교육장 실내]   ──RTSP/TCP pull──▶ cam4 ┘     ├─ 녹화     ~/team2-cctv/recordings/camN/*.mp4 (CAMn_RECORD=no 로 끈 카메라 빼고, 5일 보관)
                                                    ├─ Playback 127.0.0.1:9996 (녹화 구간 조회 · 재생, 터널 모드에서는 10.8.0.2:9996)
                                                    └─ API      127.0.0.1:9997 (team2 / MTX_API_PASS)
 ```
@@ -31,7 +31,7 @@ videos/demo_fall_night.mp4 ─────────▶ cam2 ├─ [GPU 서�
 | cam1 · cam2 | cam1 강사 영상, cam2 대기. 시연 영상은 루트 `compose.demo.yaml`을 덧붙일 때만 | 항상 시연 영상 (`videos/`) | 시연 영상이 Git 에 없어 로컬은 선택, 서버는 고정 |
 | 경로 | cam1~cam4 · webcam | cam1~cam4 | webcam 은 로컬 PC 전용 |
 | 포트 | 모든 주소 | 127.0.0.1 (+ 터널 모드 10.8.0.2) | 실습실 LAN 에 열지 않음 |
-| 녹화 | 켬, 1d | 켬, 1d (`RECORD_DELETE_AFTER`). 카메라별로 `CAMn_RECORD=no`로 끌 수 있음 | 디스크가 모자라면 필요 없는 카메라만 끔 |
+| 녹화 | 켬, 5d | 켬, 5d (`RECORD_DELETE_AFTER`, 검출 기록 보관과 같음 #198). 카메라별로 `CAMn_RECORD=no`로 끌 수 있음 | 디스크가 모자라면 필요 없는 카메라만 끔 |
 | 녹화 위치 | 컨테이너 안 | 호스트 `./recordings` | 컨테이너를 다시 만들어도 남음 |
 | API | 꺼짐 | 켬, `team2` + 비밀번호 | 상태 확인용. 공유 서버라 비밀번호 필수 |
 | publish | 누구나 | 컨테이너 안에서 cam1 · cam2 · timetest 만 | 실제 카메라(cam3 · cam4)에 다른 영상이 들어가지 않게 |
@@ -169,7 +169,7 @@ a=$(stat -c %s "$f"); sleep 60; b=$(stat -c %s "$f")
 python3 -c "m=($b-$a)/1e6; print(f'{m:.1f} MB/분, {m*60/1000:.2f} GB/시간, 하루 9시간 {m*540/1000:.1f} GB')"
 ```
 - 서버는 매일 18시에 꺼지므로 하루 녹화는 켜져 있는 시간(약 9시간)만큼입니다. 녹화하는 카메라 수만큼 곱합니다
-- 기본(4대 모두 녹화) 기준: 시연 영상(cam1 · cam2) 약 1.8Mbps → 1대 하루 약 7GB, 4대 약 30GB 안팎(1일 보관). 실제 카메라(cam3 · cam4)는 해상도 · 비트레이트에 따라 더 클 수 있으니 위 명령으로 재서 더함
+- 기본(4대 모두 녹화) 기준 12/18 실측: 시연 영상(cam1 · cam2) 약 1.8Mbps → 1대 시간당 약 0.8GB, 하루 약 7GB. cam3(1280x720 · 15fps) 시간당 약 0.3GB → 하루 약 2.7GB. cam4(1920x1080 · 15fps) 시간당 약 1.6GB → 하루 약 14GB. 4대 하루 약 31GB, 5일 보관이면 약 155GB (12/18 서버 여유 1.6TB). 카메라 해상도 · 비트레이트를 바꾸면 위 명령으로 다시 재서 더함
 - `하루 GB x RECORD_DELETE_AFTER 일수` 가 `df -h ~` 의 여유보다 충분히 작아야 함. 크면 `.env` 의 `RECORD_DELETE_AFTER` 를 줄이고 `docker compose up -d` (설정만 바뀌면 컨테이너를 다시 만들어 반영)
 - 오래된 파일 삭제는 MediaMTX 가 실행 중일 때 자동으로 합니다
 
@@ -215,7 +215,7 @@ cd ~/team2-cctv && bash check.sh cam1 | head -8    # Up (몇 분 전 시작), ca
 |---|---|
 | 이벤트 상세 영상 재생(E-04), 이벤트 클립 S3 업로드(E-02 clip) | API 설계서 7.3 · 7.4 |
 | VLM 구간 판정(배회 · 쓰러짐) | API 설계서 10.3 |
-| 영상 조회 1일 | 요구사항 RQ-STR-4, 인프라 구성도 3.4 |
+| 영상 조회 5일 | 요구사항 RQ-STR-4, 인프라 구성도 3.4 (#198) |
 | 탐지 단계 오탐 수집(녹화에서 프레임 추출, 모델 재학습) | 12/17 논의. 주로 cam3 · cam4 |
 
 ```bash
@@ -225,7 +225,7 @@ $DC up -d --force-recreate mediamtx         # $DC 는 9-3 과 같은 명령. 몇
 $DC logs mediamtx | grep recorder           # [path cam3] [recorder] recording 1 track (H264)
 ```
 - 다시 켤 때는 값을 `yes`로 바꾸거나 줄을 지우고 같은 명령을 실행합니다. 끄기 전에 `df -h ~` 로 여유 공간부터 확인합니다(4-2)
-- 녹화는 `~/team2-cctv/recordings/camN/` 에 1시간 단위 fmp4(.mp4) 로 쌓이고, `RECORD_DELETE_AFTER`(기본 1일)가 지나면 지워집니다. 오탐 데이터로 남길 장면은 그 전에 공유 드라이브로 옮깁니다 (Git 에는 올리지 않음, 비식별 처리 전 영상)
+- 녹화는 `~/team2-cctv/recordings/camN/` 에 1시간 단위 fmp4(.mp4) 로 쌓이고, `RECORD_DELETE_AFTER`(기본 5일, 검출 기록 보관과 같음)가 지나면 지워집니다. 오탐 데이터로 남길 장면은 그 전에 공유 드라이브로 옮깁니다 (Git 에는 올리지 않음, 비식별 처리 전 영상)
 - 특정 구간만 꺼낼 때 (한국 시간 14:30:00 부터 60초 = UTC 05:30:00):
   ```bash
   curl -s -o cam3_clip.mp4 "http://127.0.0.1:9996/get?path=cam3&start=2026-12-18T05:30:00Z&duration=60"
