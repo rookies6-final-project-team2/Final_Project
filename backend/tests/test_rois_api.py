@@ -31,7 +31,7 @@ def get(camera_id):
     return asyncio.run(run())
 
 
-@pytest.mark.parametrize("config", [None, default_roi_config()])
+@pytest.mark.parametrize("config", [None, {}, default_roi_config()])
 def test_initial_roi(query, config):
     query.return_value.one_or_none.return_value = SimpleNamespace(roi_config=config)
     response = get("cam1")
@@ -62,6 +62,36 @@ def test_saved_roi(query):
     assert response.json() == {"camera_id": "cam-2", **config, "common": common, "applied": None}
     stmt = query.await_args.args[0]
     assert "cam-2" in stmt.compile().params.values()
+
+
+def test_missing_metadata_and_rule_min_conf(query):
+    rule = {"type": "loitering", "dwell_ms": 30000, "schedule": None}
+    roi = {
+        **default_roi_config()["rois"][0],
+        "roi_id": "roi-door",
+        "rules": [{**rule, "min_conf": 0.1}, {"type": "intrusion", "min_conf": 0.2}],
+    }
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"rois": [roi]})
+    response = get("cam1")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["config_version"] is body["updated_at"] is body["common"] is None
+    assert body["rois"][0]["rules"] == [rule, {"type": "intrusion"}]
+    assert "min_conf" in roi["rules"][0]
+
+
+def test_missing_saved_rois_preserves_version_and_warns(query, caplog):
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"config_version": 3})
+    response = get("cam1")
+    assert response.status_code == 200
+    assert response.json()["config_version"] == 3
+    assert response.json()["rois"] == []
+    assert "cam1" in caplog.text
+
+
+def test_explicit_empty_rois_are_not_replaced(query):
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"rois": []})
+    assert get("cam1").json()["rois"] == []
 
 
 def test_unregistered_camera(query):

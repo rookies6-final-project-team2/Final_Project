@@ -5,7 +5,7 @@ items와 next_cursor=null을 돌려준다. webrtc_url은 .env WEBRTC_BASE_URL + 
 """
 
 from fastapi import APIRouter, Path, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.api.errors import ApiError
 from app.config import webrtc_base_url
@@ -46,7 +46,13 @@ class Roi(BaseModel):
     name: str
     polygon: list[tuple[float, float]]
     enabled: bool
-    rules: list[dict]  # 판정 유형별 파라미터와 시간대 설정을 그대로 전달한다.
+    rules: list[dict]
+
+    @field_validator("rules")
+    @classmethod
+    def exclude_min_conf(cls, rules: list[dict]) -> list[dict]:
+        """규칙별 파라미터는 유지하고 서버 전용 임계값만 응답에서 제외한다."""
+        return [{key: value for key, value in rule.items() if key != "min_conf"} for rule in rules]
 
 
 class RoiConfigResponse(BaseModel):

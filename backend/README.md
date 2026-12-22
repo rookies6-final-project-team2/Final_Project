@@ -372,7 +372,7 @@ alembic upgrade head && pytest -q
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
 | E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
-| R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 DB 설정 조회. 설정이 없으면 기본 `roi-full`과 쓰러짐 규칙을 반환합니다. 엔진 연동 전에는 `applied=null`입니다. 미등록 카메라는 404 `CAMERA_NOT_FOUND`입니다. |
+| R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 엔진 연동 전 `applied=null`, 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
 
