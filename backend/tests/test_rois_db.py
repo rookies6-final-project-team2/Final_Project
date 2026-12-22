@@ -99,6 +99,30 @@ def test_replace_rois(monkeypatch, initial):
     asyncio.run(run())
 
 
+def test_invalid_edit_keeps_saved_config(monkeypatch):
+    async def run():
+        async with temporary_cameras(monkeypatch, {}) as (client, engine, ids):
+            camera = ids[0]
+            original = payload(None)
+            original["rois"][0]["rules"][0]["schedule"] = {
+                "tz": "Asia/Seoul",
+                "windows": [{"days": [1], "start": "22:00", "end": "07:00"}],
+            }
+            first = await client.put(url(camera), json=original)
+            assert first.status_code == 200
+            line = payload(1)
+            line["rois"][0]["polygon"] = [[0, 0], [0.5, 0.5], [1, 1]]
+            bad_schedule = payload(1)
+            bad_schedule["rois"][0]["rules"].append({"type": "future", "schedule": {}})
+            for body in (line, bad_schedule):
+                response = await client.put(url(camera), json=body)
+                assert response.status_code == 400
+                assert response.json()["error"]["code"] == "INVALID_PARAMETER"
+                await check_saved(client, engine, camera, original, first)
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("version", [None, 1])
 def test_concurrent_saves(monkeypatch, version):
     async def run():

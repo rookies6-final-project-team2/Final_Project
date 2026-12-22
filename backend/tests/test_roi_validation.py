@@ -148,3 +148,33 @@ def test_invalid_schedule(payload, window):
     }
     with pytest.raises(ValidationError):
         RoiSaveRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize("schedule", [
+    None,
+    {"tz": "Asia/Seoul", "windows": [{"days": [1], "start": "22:00", "end": "07:00"}], "extra": 1},
+])
+def test_unknown_rule_preserves_schedule(schedule):
+    rule = {"type": "future", "schedule": schedule, "options": {"limit": 3}}
+    assert RoiRuleRequest.model_validate(rule).model_dump() == rule
+
+
+@pytest.mark.parametrize("polygon", [
+    [[0, 0], [0, 0], [0, 0]],
+    [[0, 0], [1, 1], [1, 1]],
+    [[0.1, 0.2], [0.2, 0.3], [0.3, 0.4]],
+])
+def test_zero_area(payload, polygon):
+    payload["rois"][0]["polygon"] = polygon
+    with pytest.raises(ValidationError, match="넓이"):
+        RoiSaveRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize("polygon", [
+    [[0, 0], [0, 1], [1, 0]],
+    [[0, 0], [1, 0], [0.4, 0.4], [0, 1]],
+    [[0, 0], [0.0000001, 0], [0, 0.0000001]],
+])
+def test_nonzero_area_preserves_vertices(payload, polygon):
+    payload["rois"][0]["polygon"] = polygon
+    assert RoiSaveRequest.model_validate(payload).model_dump(mode="json") == payload

@@ -164,6 +164,27 @@ def test_invalid_save_skips_db(query, payload, camera_id, ms):
     query.assert_not_awaited()
 
 
+@pytest.mark.parametrize("schedule,path", [
+    ("invalid", "schedule:"),
+    ({}, "schedule.windows"),
+    ({"tz": "Nowhere/Zone", "windows": [{"days": [1], "start": "22:00", "end": "07:00"}]},
+     "schedule.tz"),
+    ({"tz": "Asia/Seoul", "windows": [{"days": [8], "start": "22:00", "end": "07:00"}]},
+     "schedule.windows.0.days.0"),
+])
+@pytest.mark.parametrize("rule_type", ["intrusion", "future"])
+def test_invalid_schedule_reports_path(query, payload, rule_type, schedule, path):
+    payload["rois"][0]["rules"].append({
+        "type": rule_type, "min_ms": 500, "clear_ms": 2000, "schedule": schedule,
+    })
+    response = request_rois("PUT", "cam1", json=payload)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PARAMETER"
+    assert f"rois.0.rules.1.{path}" in error["message"]
+    query.assert_not_awaited()
+
+
 @pytest.mark.parametrize("row,status,code", [
     (None, 404, "CAMERA_NOT_FOUND"),
     (SimpleNamespace(roi_config={"config_version": 1}), 409, "CONFIG_CONFLICT"),

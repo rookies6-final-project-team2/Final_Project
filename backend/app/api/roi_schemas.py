@@ -1,5 +1,6 @@
 """R-01 조회·R-02 저장 응답과 R-02 전체 설정 저장 요청."""
 
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
@@ -60,26 +61,32 @@ class ScheduleWindow(BaseModel):
 
 
 class Schedule(BaseModel):
-    tz: str = Field(pattern=r"\S")
+    tz: Literal["Asia/Seoul"]
     windows: list[ScheduleWindow] = Field(min_length=1)
 
 
-class IntrusionParams(BaseModel):
+class RuleParams(BaseModel):
+    """미지원 유형도 웹에서 편집 상태로 변환할 때 스케줄을 읽는다."""
+
+    schedule: Schedule | None = None
+
+
+class IntrusionParams(RuleParams):
     min_ms: PositiveInt
     clear_ms: PositiveInt
 
 
-class LoiteringParams(BaseModel):
+class LoiteringParams(RuleParams):
     dwell_ms: int = Field(strict=True, ge=10_000, le=600_000)
     clear_ms: PositiveInt
 
 
-class LeavingParams(BaseModel):
+class LeavingParams(RuleParams):
     requires: Literal["intrusion"]
     lookback_ms: PositiveInt
 
 
-class FallParams(BaseModel):
+class FallParams(RuleParams):
     aspect_ratio_min: float = Field(strict=True, gt=0, allow_inf_nan=False)
     hold_ms: PositiveInt
     clear_ms: PositiveInt
@@ -104,11 +111,8 @@ class RoiRuleRequest(BaseModel):
         params = self.model_extra or {}
         if "min_conf" in params:
             raise ValueError("min_conf는 서버 전용 설정입니다.")
-        schema = _RULE_PARAMS.get(self.type)
-        if schema is not None:
-            schema.model_validate(params)
-            if params.get("schedule") is not None:
-                Schedule.model_validate(params["schedule"])
+        schema = _RULE_PARAMS.get(self.type, RuleParams)
+        schema.model_validate(params)
         return self
 
 
@@ -120,6 +124,19 @@ class RoiRequest(BaseModel):
     polygon: list[tuple[Coordinate, Coordinate]] = Field(min_length=3)
     enabled: StrictBool
     rules: list[RoiRuleRequest] = Field(min_length=1)
+
+    @field_validator("polygon")
+    @classmethod
+    def check_area(cls, polygon: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        # 신발끈 공식. 소수 좌표의 이진 반올림 오차로 일직선인 점들이 통과하지 않도록 한다.
+        points = [(Decimal(str(x)), Decimal(str(y))) for x, y in polygon]
+        twice_area = sum(
+            x1 * y2 - x2 * y1
+            for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1])
+        )
+        if twice_area == 0:
+            raise ValueError("ROI 영역의 넓이는 0보다 커야 합니다.")
+        return polygon
 
 
 class RoiSaveRequest(BaseModel):
