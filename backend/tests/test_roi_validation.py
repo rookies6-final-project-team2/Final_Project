@@ -3,10 +3,12 @@
 from copy import deepcopy
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.api.roi_schemas import RoiConfigResponse, RoiRuleRequest, RoiSaveRequest
 from app.roi_defaults import default_roi_config
+
+rule_adapter = TypeAdapter(RoiRuleRequest)
 
 
 @pytest.fixture
@@ -39,7 +41,7 @@ def test_web_save_round_trip(payload):
         ],
     })
     original = deepcopy(payload)
-    assert RoiSaveRequest.model_validate(payload).model_dump(mode="json") == original
+    assert RoiSaveRequest.model_validate(payload).model_dump(mode="json", exclude_unset=True) == original
     assert payload == original
 
 
@@ -122,7 +124,7 @@ def test_roi_identity(payload, roi_id, name):
 ])
 def test_invalid_rule(rule):
     with pytest.raises(ValidationError):
-        RoiRuleRequest.model_validate(rule)
+        rule_adapter.validate_python(rule)
 
 
 @pytest.mark.parametrize("key", ["aspect_ratio_min", "hold_ms", "clear_ms"])
@@ -135,7 +137,7 @@ def test_required_fall_params(payload, key):
 @pytest.mark.parametrize("ms", [10000, 600000])
 def test_dwell_bounds(ms):
     rule = {"type": "loitering", "dwell_ms": ms, "clear_ms": 100}
-    assert RoiRuleRequest.model_validate(rule).model_dump() == rule
+    assert rule_adapter.validate_python(rule).model_dump(exclude_unset=True) == rule
 
 
 @pytest.mark.parametrize("window", [
@@ -160,7 +162,7 @@ def test_rule_preserves_schedule_and_extra_fields(schedule):
         "type": "leaving", "requires": "intrusion", "lookback_ms": 600000,
         "schedule": schedule, "options": {"limit": 3},
     }
-    assert RoiRuleRequest.model_validate(rule).model_dump() == rule
+    assert rule_adapter.validate_python(rule).model_dump(exclude_unset=True) == rule
 
 
 @pytest.mark.parametrize("polygon", [

@@ -48,6 +48,8 @@ class RoiCommonRequest(BaseModel):
 
 
 class ScheduleWindow(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     days: list[Weekday] = Field(min_length=1)
     start: TimeOfDay
     end: TimeOfDay
@@ -61,56 +63,53 @@ class ScheduleWindow(BaseModel):
 
 
 class Schedule(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     tz: Literal["Asia/Seoul"]
     windows: list[ScheduleWindow] = Field(min_length=1)
 
 
-class RuleParams(BaseModel):
+class RuleBase(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     schedule: Schedule | None = None
 
+    @model_validator(mode="after")
+    def reject_min_conf(self) -> Self:
+        if "min_conf" in (self.model_extra or {}):
+            raise ValueError("min_conf는 서버 전용 설정입니다.")
+        return self
 
-class IntrusionParams(RuleParams):
+
+class IntrusionRule(RuleBase):
+    type: Literal["intrusion"]
     min_ms: PositiveInt
     clear_ms: PositiveInt
 
 
-class LoiteringParams(RuleParams):
+class LoiteringRule(RuleBase):
+    type: Literal["loitering"]
     dwell_ms: int = Field(strict=True, ge=10_000, le=600_000)
     clear_ms: PositiveInt
 
 
-class LeavingParams(RuleParams):
+class LeavingRule(RuleBase):
+    type: Literal["leaving"]
     requires: Literal["intrusion"]
     lookback_ms: PositiveInt
 
 
-class FallParams(RuleParams):
+class FallRule(RuleBase):
+    type: Literal["fall"]
     aspect_ratio_min: float = Field(strict=True, gt=0, allow_inf_nan=False)
     hold_ms: PositiveInt
     clear_ms: PositiveInt
 
 
-_RULE_PARAMS = {
-    "intrusion": IntrusionParams,
-    "loitering": LoiteringParams,
-    "leaving": LeavingParams,
-    "fall": FallParams,
-}
-
-
-class RoiRuleRequest(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["intrusion", "loitering", "leaving", "fall"]
-
-    @model_validator(mode="after")
-    def check_params(self) -> Self:
-        # 검증 결과로 원본을 교체하면 웹이 전달한 확장 필드가 사라진다.
-        params = self.model_extra or {}
-        if "min_conf" in params:
-            raise ValueError("min_conf는 서버 전용 설정입니다.")
-        _RULE_PARAMS[self.type].model_validate(params)
-        return self
+RoiRuleRequest = Annotated[
+    IntrusionRule | LoiteringRule | LeavingRule | FallRule,
+    Field(discriminator="type"),
+]
 
 
 class RoiRequest(BaseModel):

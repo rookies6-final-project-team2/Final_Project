@@ -83,7 +83,10 @@ def test_replace_rois(monkeypatch, initial):
             body["rois"].append({
                 "roi_id": "roi-door", "name": "출입구", "enabled": True,
                 "polygon": [[0, 0], [1, 0], [0, 1]],
-                "rules": [{"type": "loitering", "dwell_ms": 10000, "clear_ms": 3000}],
+                "rules": [{
+                    "type": "loitering", "dwell_ms": 10000, "clear_ms": 3000,
+                    "options": {"labels": ["door"], "threshold": None},
+                }],
             })
             for version in (None, 1, 2):
                 body["config_version"] = version
@@ -106,7 +109,8 @@ def test_invalid_edit_keeps_saved_config(monkeypatch):
             original = payload(None)
             original["rois"][0]["rules"][0]["schedule"] = {
                 "tz": "Asia/Seoul",
-                "windows": [{"days": [1], "start": "22:00", "end": "07:00"}],
+                "windows": [{"days": [1], "start": "22:00", "end": "07:00", "label": "night"}],
+                "extra": {"enabled": True},
             }
             first = await client.put(url(camera), json=original)
             assert first.status_code == 200

@@ -49,9 +49,11 @@ async def get_rois(request: Request, camera_id: CameraIdPath):
 
 @router.put("/cameras/{camera_id}/rois", response_model=RoiConfigResponse)
 async def put_rois(request: Request, camera_id: CameraIdPath, body: RoiSaveRequest):
+    # 생략된 schedule과 명시적인 null을 구분해 저장한다.
+    payload = body.model_dump(mode="json", exclude_unset=True)
     try:
         async with request.app.state.engine.begin() as conn:
-            config = await save_roi_config(conn, camera_id, **body.model_dump(mode="json"))
+            config = await save_roi_config(conn, camera_id, **payload)
             if config is None:
                 raise camera_not_found()
     except RoiConfigConflict as exc:

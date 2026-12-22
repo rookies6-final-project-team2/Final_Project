@@ -199,6 +199,25 @@ def test_unknown_rule_rejects_entire_save(query, payload, rule_type):
     query.assert_not_awaited()
 
 
+def test_missing_rule_type_reports_field(query, payload):
+    del payload["rois"][0]["rules"][0]["type"]
+    response = request_rois("PUT", "cam1", json=payload)
+    assert response.status_code == 400
+    assert "rois.0.rules.0.type" in response.json()["error"]["message"]
+    query.assert_not_awaited()
+
+
+def test_rule_openapi_discriminator():
+    schemas = app.openapi()["components"]["schemas"]
+    items = schemas["RoiRequest"]["properties"]["rules"]["items"]
+    assert items["discriminator"]["propertyName"] == "type"
+    mapping = items["discriminator"]["mapping"]
+    assert set(mapping) == {"intrusion", "loitering", "leaving", "fall"}
+    assert {item["$ref"] for item in items["oneOf"]} == set(mapping.values())
+    fall = schemas[mapping["fall"].split("/")[-1]]
+    assert set(fall["required"]) == {"type", "aspect_ratio_min", "hold_ms", "clear_ms"}
+
+
 @pytest.mark.parametrize("row,status,code", [
     (None, 404, "CAMERA_NOT_FOUND"),
     (SimpleNamespace(roi_config={"config_version": 1}), 409, "CONFIG_CONFLICT"),
