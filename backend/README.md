@@ -18,10 +18,11 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
 | `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답, E-02 `GET /api/v1/events/{event_id}` 상세 |
-| `app/api/cameras.py` | C-01 카메라 목록, R-01 카메라별 ROI 설정 조회 |
+| `app/api/cameras.py` | C-01 카메라 목록, R-01·R-02 카메라별 ROI 설정 조회·저장 |
+| `app/api/roi_schemas.py` | ROI 응답 모델 및 저장 요청 검증 |
 | `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
 | `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
-| `app/query/` | E-01·E-02·C-01·R-01 SQL (키셋 페이지네이션, 인덱스 사용) |
+| `app/query/` | E-01·E-02·C-01·R-01·R-02 SQL |
 | `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
 | `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
@@ -32,7 +33,8 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
 | `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제, 커밋 뒤 훅 호출) |
 | `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01, R-01 (DB 필요) |
-| `tests/test_rois_api.py` | R-01 기본값·저장값·오류 응답 (DB 연결 대체) |
+| `tests/test_rois_api.py`, `tests/test_roi_validation.py` | R-01·R-02 응답, 저장 요청 검증 및 오류 처리 (DB 없이 실행) |
+| `tests/test_rois_db.py` | R-02 전체 교체·동시 저장·롤백 및 R-01 재조회 (PostgreSQL 필요) |
 | `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
 | `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
@@ -198,7 +200,45 @@ curl "http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/d
   각 점은 영상 좌상단 기준으로 정규화한 `[x, y]`다. 실제 영상 표시 영역의 너비와 높이를 각각 곱해 그린다.
 - `cam2`는 최초 저장 전 상태로 `roi-full`만 반환한다. 두 카메라 모두 엔진 적용 정보는 `applied=null`이다.
 - 형식이 잘못된 ID는 400 `INVALID_PARAMETER`, 미등록 ID는 404 `CAMERA_NOT_FOUND`를 반환한다.
-  조회 전용으로 PUT은 405이며 실제 판정·저장·엔진 설정 변경은 수행하지 않는다.
+  `app.mock`은 조회 전용이므로 PUT은 405를 반환한다.
+
+## 실제 서버 R-02 ROI 설정 저장
+
+`PUT /api/v1/cameras/{camera_id}/rois`는 해당 카메라의 설정 전체를 교체한다.
+R-01 GET에서 받은 `config_version`(최초에는 null), `common`, `rois`를 보낸다.
+최초 조회에서 `common`이 null이면 웹은 `track_lost_ms=1500`, `cooldown_ms=10000`을 채운다.
+`common`과 각 규칙에 서버 전용 `min_conf`를 보내면 안 된다.
+
+- 카메라마다 `roi-full`은 정확히 하나이며 쓰러짐(`fall`) 규칙 하나만 둔다. 영역 축소와 비활성화는 허용한다.
+- 일반 ROI에는 `intrusion`, `loitering`, `leaving` 중 하나 이상을 둔다. 같은 유형은 ROI마다 한 번만 허용한다.
+- 비활성화된 ROI에도 같은 규칙을 적용한다. 위반 시 요청 전체를 400 `INVALID_PARAMETER`로 거부하고 기존 설정과 버전을 유지한다.
+
+다각형은 꼭짓점이 3개 이상이고 넓이가 0보다 커야 한다. 규칙의 `schedule`을
+생략하거나 null로 보내면 상시로 처리한다. 시간대를 지정할 때는 `tz`에 `Asia/Seoul`을 사용하고
+`windows`에 요일과 시작·종료 시각이 있는 구간을 하나 이상 보낸다.
+
+| 응답 | 처리 |
+|---|---|
+| 200 | R-01과 같은 형식으로 저장 결과 반환. 버전은 1부터 증가하며 `updated_at`은 서버 시각(epoch ms) |
+| 400 `INVALID_PARAMETER` | 카메라 ID 형식, 필수 필드, 좌표, 배회 시간(10~600초) 등 확인 |
+| 404 `CAMERA_NOT_FOUND` | 등록 카메라 목록 확인 |
+| 409 `CONFIG_CONFLICT` | 다른 요청이 먼저 저장함. GET으로 최신 설정을 확인하고 다시 편집 |
+
+현재 저장 범위는 PostgreSQL의 `cameras.roi_config`까지다. MQTT로 발행하지 않으며
+`applied=null`이므로 웹 저장 성공만으로 엔진에 적용되었는지 알 수 없다.
+
+### R-01·R-02 테스트
+
+`backend`에서 가상환경을 활성화하고 기존 로컬 PostgreSQL의 마이그레이션된
+`app` DB를 가리키도록 `DATABASE_URL`을 설정한다. 호스트에서 Docker DB에 연결할 때는
+호스트 주소로 `127.0.0.1`과 게시된 포트를 사용한다.
+
+```sh
+python -m pytest -q tests/test_roi_validation.py tests/test_rois_api.py tests/test_rois_db.py tests/test_mock_rois.py
+```
+
+`DATABASE_URL`이 없으면 DB 통합 테스트는 생략된다. 통합 테스트는 임시 카메라
+(`t-*`)를 등록하고 종료 시 해당 행만 삭제한다. 동시 저장 검증에는 독립된 연결 두 개가 필요하다.
 
 ## 환경변수
 
@@ -238,7 +278,7 @@ alembic check                       # 모델과 마이그레이션 차이가 없
 python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
 ```
 
-시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙(실험 전 임시 기본값 비율 1.2 · 유지 2초 · 종료 3초, 12/17 결정)만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT로 발행하지 않으므로 웹에서 저장하기 전까지 엔진은 로컬 파일 설정으로 동작합니다.
+시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙(실험 전 임시 기본값 비율 1.2 · 유지 2초 · 종료 3초, 12/17 결정)만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT 발행 연동 전에는 웹에서 저장해도 엔진은 로컬 파일 설정으로 동작합니다.
 
 **이미 등록된 cam2를 시연용으로 바꾸기 (12/14)**: 중간 발표 시연에서 cam2는 실습실 카메라 대신 야간 IR 쓰러짐 데이터셋 영상을 송출합니다(`compose.demo.yaml`). 시드는 이미 있는 카메라를 바꾸지 않으므로, 12/14 이전에 시드를 돌린 DB는 한 번 직접 고칩니다. 관제 웹의 카메라 이름과 VLM 요청의 `is_ir`가 이 값을 씁니다.
 ```bash

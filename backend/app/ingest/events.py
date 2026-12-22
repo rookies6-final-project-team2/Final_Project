@@ -10,13 +10,13 @@
 
 import enum
 import logging
-import time
 from dataclasses import dataclass
 
 from sqlalchemy import or_, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.clock import now_ms
 from app.db.models import Event
 from app.mqtt.schemas import EventMessage
 
@@ -85,10 +85,6 @@ def _to_saved(row, result: SaveResult) -> EventSaved:
         priority=row.priority,
         review_status=review_status_of(row.reviewed_at, row.dispatch_id),
     )
-
-
-def now_ms() -> int:
-    return time.time_ns() // 1_000_000
 
 
 def _create_values(msg: EventMessage, now: int) -> dict:

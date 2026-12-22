@@ -46,6 +46,10 @@ def invalid_parameter(message: str) -> ApiError:
     return ApiError(400, "INVALID_PARAMETER", message)
 
 
+def camera_not_found() -> ApiError:
+    return ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+
+
 def error_response(status_code: int, code: str, message: str, headers=None) -> JSONResponse:
     return JSONResponse(
         {"error": {"code": code, "message": message}}, status_code=status_code, headers=headers
@@ -55,7 +59,14 @@ def error_response(status_code: int, code: str, message: str, headers=None) -> J
 def _validation_message(exc: RequestValidationError) -> str:
     parts = []
     for err in exc.errors():
-        loc = [str(x) for x in err.get("loc", ()) if x not in ("query", "path", "body", "header")]
+        path = err.get("loc", ())
+        # R-02의 구분 유니온이 추가한 유형명 대신 실제 요청 JSON의 필드 경로를 표시한다.
+        match path:
+            case ["body", "rois", i, "rules", j] if err["type"] in ("union_tag_invalid", "union_tag_not_found"):
+                path = (*path, "type")
+            case ["body", "rois", i, "rules", j, _rule_type, *fields]:
+                path = ("rois", i, "rules", j, *fields)
+        loc = [str(x) for x in path if x not in ("query", "path", "body", "header")]
         name = ".".join(loc) or "요청"
         parts.append(f"{name}: {err.get('msg', '')}")
     return "요청 값이 올바르지 않습니다. " + "; ".join(parts)

@@ -16,9 +16,9 @@ from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db.models import Camera, Dispatch, Event, Operator
-from app.db.seed import default_roi_config
 from app.main import app
 from app.mock_events import DETAILS
+from app.roi_defaults import default_roi_config
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
 

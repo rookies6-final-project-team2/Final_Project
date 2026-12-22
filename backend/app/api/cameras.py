@@ -1,15 +1,17 @@
-"""C-01 카메라 목록과 R-01 ROI 설정 조회 (API 설계서 5·6장).
+"""C-01 카메라 목록과 R-01·R-02 ROI 설정 조회·저장 (API 설계서 5·6장).
 
 items와 next_cursor=null을 돌려준다. webrtc_url은 .env WEBRTC_BASE_URL + stream_path로 만들고,
 값이 없으면 null이다. 원본 RTSP 주소·계정은 내보내지 않는다.
 """
 
-from fastapi import APIRouter, Path, Request
-from pydantic import BaseModel, field_validator
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
 
-from app.api.errors import ApiError
+from app.api.errors import ApiError, camera_not_found
+from app.api.params import CameraIdPath
+from app.api.roi_schemas import RoiConfigResponse, RoiSaveRequest
 from app.config import webrtc_base_url
-from app.query.cameras import get_roi_config, list_cameras
+from app.query.cameras import RoiConfigConflict, get_roi_config, list_cameras, save_roi_config
 
 router = APIRouter(prefix="/api/v1", tags=["cameras"])
 
@@ -36,38 +38,24 @@ async def get_cameras(request: Request):
     return {"items": items, "next_cursor": None}
 
 
-class RoiCommon(BaseModel):
-    track_lost_ms: int | None
-    cooldown_ms: int | None
-
-
-class Roi(BaseModel):
-    roi_id: str
-    name: str
-    polygon: list[tuple[float, float]]
-    enabled: bool
-    rules: list[dict]
-
-    @field_validator("rules")
-    @classmethod
-    def exclude_min_conf(cls, rules: list[dict]) -> list[dict]:
-        """규칙별 파라미터는 유지하고 서버 전용 임계값만 응답에서 제외한다."""
-        return [{key: value for key, value in rule.items() if key != "min_conf"} for rule in rules]
-
-
-class RoiConfigResponse(BaseModel):
-    camera_id: str
-    config_version: int | None
-    updated_at: int | None
-    common: RoiCommon | None
-    rois: list[Roi]
-    applied: None  # 엔진 적용 상태 연동 전
-
-
 @router.get("/cameras/{camera_id}/rois", response_model=RoiConfigResponse)
-async def get_rois(request: Request, camera_id: str = Path(pattern=r"^[a-z0-9-]+$")):
+async def get_rois(request: Request, camera_id: CameraIdPath):
     async with request.app.state.engine.connect() as conn:
         config = await get_roi_config(conn, camera_id)
     if config is None:
-        raise ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+        raise camera_not_found()
+    return config
+
+
+@router.put("/cameras/{camera_id}/rois", response_model=RoiConfigResponse)
+async def put_rois(request: Request, camera_id: CameraIdPath, body: RoiSaveRequest):
+    # 생략된 schedule과 명시적인 null을 구분해 저장한다.
+    payload = body.model_dump(mode="json", exclude_unset=True)
+    try:
+        async with request.app.state.engine.begin() as conn:
+            config = await save_roi_config(conn, camera_id, **payload)
+            if config is None:
+                raise camera_not_found()
+    except RoiConfigConflict as exc:
+        raise ApiError(409, "CONFIG_CONFLICT", "다른 사용자가 먼저 저장했습니다.") from exc
     return config
