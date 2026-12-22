@@ -5,10 +5,11 @@ items와 next_cursor=null을 돌려준다. webrtc_url은 .env WEBRTC_BASE_URL + 
 """
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel
 
 from app.api.errors import camera_not_found
 from app.api.params import CameraIdPath
+from app.api.roi_schemas import RoiConfigResponse
 from app.config import webrtc_base_url
 from app.query.cameras import get_roi_config, list_cameras
 
@@ -35,34 +36,6 @@ async def get_cameras(request: Request):
     async with request.app.state.engine.connect() as conn:
         items = await list_cameras(conn, webrtc_base_url())
     return {"items": items, "next_cursor": None}
-
-
-class RoiCommon(BaseModel):
-    track_lost_ms: int | None
-    cooldown_ms: int | None
-
-
-class Roi(BaseModel):
-    roi_id: str
-    name: str
-    polygon: list[tuple[float, float]]
-    enabled: bool
-    rules: list[dict]
-
-    @field_validator("rules")
-    @classmethod
-    def exclude_min_conf(cls, rules: list[dict]) -> list[dict]:
-        """규칙별 파라미터는 유지하고 서버 전용 임계값만 응답에서 제외한다."""
-        return [{key: value for key, value in rule.items() if key != "min_conf"} for rule in rules]
-
-
-class RoiConfigResponse(BaseModel):
-    camera_id: str
-    config_version: int | None
-    updated_at: int | None
-    common: RoiCommon | None
-    rois: list[Roi]
-    applied: None  # 엔진 적용 상태 연동 전
 
 
 @router.get("/cameras/{camera_id}/rois", response_model=RoiConfigResponse)
