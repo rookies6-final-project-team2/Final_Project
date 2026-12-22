@@ -1,11 +1,12 @@
-"""C-01 카메라 목록과 R-01 ROI 설정 조회 (API 설계서 5·6장, DB 설계서 2.1 cameras)."""
+"""C-01 카메라 목록과 R-01·R-02 ROI 설정 조회·저장 (API 설계서 5·6장, DB 설계서 2.1 cameras)."""
 
 import logging
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.clock import now_ms
 from app.db.models import Camera
 from app.roi_defaults import default_roi_config
 
@@ -45,14 +46,7 @@ async def list_cameras(conn: AsyncConnection, base: str | None) -> list[dict[str
     return [to_item(r, base) for r in await conn.execute(stmt)]
 
 
-async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
-    """미등록 카메라는 None, 설정이 없는 등록 카메라는 시드 기본값을 반환한다."""
-    stmt = select(Camera.roi_config).where(Camera.camera_id == camera_id)
-    row = (await conn.execute(stmt)).one_or_none()
-    if row is None:
-        return None
-
-    config = row.roi_config if row.roi_config is not None else default_roi_config()
+def _roi_response(camera_id: str, config: dict[str, Any]) -> dict[str, Any]:
     version = config.get("config_version")
     common = config.get("common")
     rois = config.get("rois")
@@ -74,3 +68,45 @@ async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any
         "rois": rois,
         "applied": None,  # 엔진 적용 상태는 MQTT 연동 시 채운다.
     }
+
+
+async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
+    """미등록 카메라는 None, 설정이 없는 등록 카메라는 시드 기본값을 반환한다."""
+    stmt = select(Camera.roi_config).where(Camera.camera_id == camera_id)
+    row = (await conn.execute(stmt)).one_or_none()
+    if row is None:
+        return None
+    return _roi_response(camera_id, row.roi_config or {})
+
+
+class RoiConfigConflict(Exception):
+    """편집을 시작한 뒤 다른 요청이 먼저 설정을 저장했다."""
+
+
+async def save_roi_config(
+    conn: AsyncConnection,
+    camera_id: str,
+    *,
+    config_version: int | None,
+    common: dict[str, int],
+    rois: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """호출자의 engine.begin() 트랜잭션에서 검증된 전체 설정을 저장한다. 미등록이면 None."""
+    stmt = select(Camera.roi_config).where(Camera.camera_id == camera_id).with_for_update()
+    row = (await conn.execute(stmt)).one_or_none()
+    if row is None:
+        return None
+
+    # 잠금 대기 중 먼저 저장된 버전까지 반영해 비교한다. SQL NULL과 {}는 최초 저장이다.
+    current = (row.roi_config or {}).get("config_version")
+    if current != config_version:
+        raise RoiConfigConflict
+
+    config = {
+        "config_version": 1 if current is None else current + 1,
+        "updated_at": now_ms(),
+        "common": common,
+        "rois": rois,
+    }
+    await conn.execute(update(Camera).where(Camera.camera_id == camera_id).values(roi_config=config))
+    return _roi_response(camera_id, config)
