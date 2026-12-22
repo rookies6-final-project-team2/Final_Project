@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.db.models import Camera
-from app.db.seed import default_roi_config
+from app.roi_defaults import default_roi_config
 
 log = logging.getLogger(__name__)
 

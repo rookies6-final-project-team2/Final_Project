@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from app.config import database_url
 from app.db.models import Camera
+from app.roi_defaults import default_roi_config
 
 log = logging.getLogger(__name__)
 
@@ -30,27 +31,6 @@ CAMERAS = [
     {"camera_id": "cam3", "name": "교육장 출입구", "site": "교육장", "is_ir": False},
     {"camera_id": "cam4", "name": "교육장 실내", "site": "교육장", "is_ir": False},
 ]
-
-# 쓰러짐 규칙 임시 기본값 (12/17 결정, 실험 후 확정 전까지. 판정 정의서 6.4, roi_cam2_fall_night.json과 같음)
-FALL_RULE_DEFAULT = {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
-
-ROI_FULL = {
-    "roi_id": "roi-full",
-    "name": "화면 전체",
-    "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]],
-    "enabled": True,
-    "rules": [dict(FALL_RULE_DEFAULT)],
-}
-
-
-def default_roi_config() -> dict:
-    """카메라 등록 시 기본 ROI 설정. 웹에서 처음 저장하기 전이라 버전·시각·공통 설정은 null."""
-    return {
-        "config_version": None,
-        "updated_at": None,
-        "common": None,
-        "rois": [ROI_FULL],
-    }
 
 
 async def seed_cameras(conn: AsyncConnection) -> list[str]:

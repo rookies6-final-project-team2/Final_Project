@@ -4,10 +4,11 @@ items와 next_cursor=null을 돌려준다. webrtc_url은 .env WEBRTC_BASE_URL + 
 값이 없으면 null이다. 원본 RTSP 주소·계정은 내보내지 않는다.
 """
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, field_validator
 
-from app.api.errors import ApiError
+from app.api.errors import camera_not_found
+from app.api.params import CameraIdPath
 from app.config import webrtc_base_url
 from app.query.cameras import get_roi_config, list_cameras
 
@@ -65,9 +66,9 @@ class RoiConfigResponse(BaseModel):
 
 
 @router.get("/cameras/{camera_id}/rois", response_model=RoiConfigResponse)
-async def get_rois(request: Request, camera_id: str = Path(pattern=r"^[a-z0-9-]+$")):
+async def get_rois(request: Request, camera_id: CameraIdPath):
     async with request.app.state.engine.connect() as conn:
         config = await get_roi_config(conn, camera_id)
     if config is None:
-        raise ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+        raise camera_not_found()
     return config

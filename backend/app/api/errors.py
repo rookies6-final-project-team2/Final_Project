@@ -46,6 +46,10 @@ def invalid_parameter(message: str) -> ApiError:
     return ApiError(400, "INVALID_PARAMETER", message)
 
 
+def camera_not_found() -> ApiError:
+    return ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+
+
 def error_response(status_code: int, code: str, message: str, headers=None) -> JSONResponse:
     return JSONResponse(
         {"error": {"code": code, "message": message}}, status_code=status_code, headers=headers

@@ -5,16 +5,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi import FastAPI, Path as PathParam, Query, Response
+from fastapi import FastAPI, Query, Response
 from fastapi.responses import FileResponse
 
 from app.api import events
 from app.api.cursor import decode_cursor, encode_cursor
-from app.api.errors import ApiError, install_error_handlers, invalid_parameter
-from app.db.seed import ROI_FULL, default_roi_config
+from app.api.errors import ApiError, camera_not_found, install_error_handlers, invalid_parameter
+from app.api.params import CameraIdPath
 from app.mock_events import COMMON, DETAILS, DETECTION_GAP_EVENT, INTRUSION, LEAVING, LOITERING, list_item
 from app.mock_media import DEMO_TRACKS, detections, load_snapshots, load_tracks, prepare_clips, verify_samples
 from app.query.events import SORTS
+from app.roi_defaults import ROI_FULL, default_roi_config
 
 
 @asynccontextmanager
@@ -66,7 +67,7 @@ ENTRANCE = {
 
 
 @app.get("/api/v1/cameras/{camera_id}/rois")
-async def get_rois(camera_id: str = PathParam(pattern=r"^[a-z0-9-]+$")):
+async def get_rois(camera_id: CameraIdPath):
     """R-01 카메라별 ROI 조회 (API 설계서 6장). 엔진 상태 수신 전이라 applied는 null이다."""
     if camera_id == "cam1":
         return {
@@ -79,7 +80,7 @@ async def get_rois(camera_id: str = PathParam(pattern=r"^[a-z0-9-]+$")):
         }
     if camera_id == "cam2":
         return {"camera_id": camera_id, **default_roi_config(), "applied": None}
-    raise ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
+    raise camera_not_found()
 
 
 def _event(event_id: str):

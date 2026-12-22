@@ -8,8 +8,21 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.db.seed import default_roi_config
 from app.main import app
+from app.roi_defaults import default_roi_config
+
+
+def test_default_roi_is_independent_per_camera():
+    first = default_roi_config()["rois"][0]
+    second = default_roi_config()["rois"][0]
+    first["enabled"] = False
+    first["polygon"][0][0] = 0.25
+    first["rules"][0]["hold_ms"] = 5000
+
+    assert second["enabled"] is True
+    assert second["polygon"][0] == [0, 0]
+    assert second["rules"][0]["hold_ms"] == 2000
+    assert default_roi_config()["rois"][0] == second
 
 
 @pytest.fixture
