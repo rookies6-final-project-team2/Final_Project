@@ -128,10 +128,16 @@ def test_invalid_camera_id(query):
 
 @pytest.fixture
 def payload():
+    rois = default_roi_config()["rois"]
+    rois.append({
+        "roi_id": "roi-door", "name": "출입구", "enabled": True,
+        "polygon": [[0, 0], [1, 0], [0, 1]],
+        "rules": [{"type": "intrusion", "min_ms": 500, "clear_ms": 2000}],
+    })
     return {
         "config_version": None,
         "common": {"track_lost_ms": 1500, "cooldown_ms": 10000},
-        "rois": default_roi_config()["rois"],
+        "rois": rois,
     }
 
 
@@ -140,9 +146,7 @@ def test_save_rois(query, payload, version, monkeypatch):
     monkeypatch.setattr("app.query.cameras.now_ms", lambda: 1798000000000)
     query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"config_version": version})
     payload["config_version"] = version
-    payload["rois"][0]["rules"].append({
-        "type": "intrusion", "min_ms": 500, "clear_ms": 2000, "options": {"threshold": 0.7},
-    })
+    payload["rois"][1]["rules"][0]["options"] = {"threshold": 0.7}
     response = request_rois("PUT", "cam-2", json=payload)
     assert response.status_code == 200
     saved = {**payload, "config_version": (version or 0) + 1, "updated_at": 1798000000000}
@@ -158,7 +162,7 @@ def test_save_rois(query, payload, version, monkeypatch):
     ("Bad_Id", 10000), ("cam1", 9999), ("cam1", 600001),
 ])
 def test_invalid_save_skips_db(query, payload, camera_id, ms):
-    payload["rois"][0]["rules"].append({"type": "loitering", "dwell_ms": ms, "clear_ms": 3000})
+    payload["rois"][1]["rules"].append({"type": "loitering", "dwell_ms": ms, "clear_ms": 3000})
     response = request_rois("PUT", camera_id, json=payload)
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_PARAMETER"
@@ -179,23 +183,35 @@ def test_invalid_save_skips_db(query, payload, camera_id, ms):
     {"type": "leaving", "requires": "intrusion", "lookback_ms": 600000},
 ])
 def test_invalid_schedule_reports_path(query, payload, rule, schedule, path):
-    payload["rois"][0]["rules"].append({**rule, "schedule": schedule})
+    payload["rois"][1]["rules"] = [{**rule, "schedule": schedule}]
     response = request_rois("PUT", "cam1", json=payload)
     assert response.status_code == 400
     error = response.json()["error"]
     assert error["code"] == "INVALID_PARAMETER"
-    assert f"rois.0.rules.1.{path}" in error["message"]
+    assert f"rois.1.rules.0.{path}" in error["message"]
     query.assert_not_awaited()
 
 
 @pytest.mark.parametrize("rule_type", ["future", "intruson", "FALL", "fall "])
 def test_unknown_rule_rejects_entire_save(query, payload, rule_type):
-    payload["rois"][0]["rules"].append({"type": rule_type, "min_ms": 500, "clear_ms": 2000})
+    payload["rois"][1]["rules"].append({"type": rule_type, "min_ms": 500, "clear_ms": 2000})
     response = request_rois("PUT", "cam1", json=payload)
     assert response.status_code == 400
     error = response.json()["error"]
     assert error["code"] == "INVALID_PARAMETER"
-    assert "rois.0.rules.1.type" in error["message"]
+    assert "rois.1.rules.1.type" in error["message"]
+    query.assert_not_awaited()
+
+
+@pytest.mark.parametrize("target,source", [(0, 0), (0, 1), (1, 0), (1, 1)])
+def test_invalid_rule_combination_skips_db(query, payload, target, source):
+    rois = payload["rois"]
+    rois[target]["rules"].append(rois[source]["rules"][0])
+    response = request_rois("PUT", "cam1", json=payload)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PARAMETER"
+    assert f"rois.{target}" in error["message"]
     query.assert_not_awaited()
 
 

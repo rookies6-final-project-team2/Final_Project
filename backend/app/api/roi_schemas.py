@@ -134,6 +134,18 @@ class RoiRequest(BaseModel):
             raise ValueError("ROI 영역의 넓이는 0보다 커야 합니다.")
         return polygon
 
+    @model_validator(mode="after")
+    def check_rule_types(self) -> Self:
+        types = [rule.type for rule in self.rules]
+        if len(types) != len(set(types)):
+            raise ValueError("같은 ROI에 동일한 유형의 규칙을 중복 등록할 수 없습니다.")
+        if self.roi_id == "roi-full":
+            if types != ["fall"]:
+                raise ValueError("roi-full에는 쓰러짐(fall) 규칙 하나만 설정해야 합니다.")
+        elif "fall" in types:
+            raise ValueError("쓰러짐(fall) 규칙은 roi-full에만 설정할 수 있습니다.")
+        return self
+
 
 class RoiSaveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -145,11 +157,11 @@ class RoiSaveRequest(BaseModel):
     @field_validator("rois")
     @classmethod
     def check_rois(cls, rois: list[RoiRequest]) -> list[RoiRequest]:
-        if len({roi.roi_id for roi in rois}) != len(rois):
+        roi_ids = {roi.roi_id for roi in rois}
+        if len(roi_ids) != len(rois):
             raise ValueError("ROI ID가 중복됩니다.")
         if len({roi.name for roi in rois}) != len(rois):
             raise ValueError("ROI 이름이 중복됩니다.")
-        full = next((roi for roi in rois if roi.roi_id == "roi-full"), None)
-        if full is None or not any(rule.type == "fall" for rule in full.rules):
-            raise ValueError("roi-full과 해당 영역의 fall 규칙이 필요합니다.")
+        if "roi-full" not in roi_ids:
+            raise ValueError("roi-full 영역이 필요합니다.")
         return rois

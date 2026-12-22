@@ -207,9 +207,12 @@ curl "http://127.0.0.1:8001/api/v1/events/14500000-0000-4000-8000-000000000003/d
 `PUT /api/v1/cameras/{camera_id}/rois`는 해당 카메라의 설정 전체를 교체한다.
 R-01 GET에서 받은 `config_version`(최초에는 null), `common`, `rois`를 보낸다.
 최초 조회에서 `common`이 null이면 웹은 `track_lost_ms=1500`, `cooldown_ms=10000`을 채운다.
-`roi-full`의 쓰러짐 규칙은 필수이며 `common`과 각 규칙에 서버 전용 `min_conf`를 보내면 안 된다.
-규칙의 `type`은 `intrusion`, `loitering`, `leaving`, `fall`만 허용한다.
-다른 유형이 하나라도 포함되면 요청 전체를 400 `INVALID_PARAMETER`로 거부하고 기존 설정과 버전을 유지한다.
+`common`과 각 규칙에 서버 전용 `min_conf`를 보내면 안 된다.
+
+- 카메라마다 `roi-full`은 정확히 하나이며 쓰러짐(`fall`) 규칙 하나만 둔다. 영역 축소와 비활성화는 허용한다.
+- 일반 ROI에는 `intrusion`, `loitering`, `leaving` 중 하나 이상을 둔다. 같은 유형은 ROI마다 한 번만 허용한다.
+- 비활성화된 ROI에도 같은 규칙을 적용한다. 위반 시 요청 전체를 400 `INVALID_PARAMETER`로 거부하고 기존 설정과 버전을 유지한다.
+
 다각형은 꼭짓점이 3개 이상이고 넓이가 0보다 커야 한다. 규칙의 `schedule`을
 생략하거나 null로 보내면 상시로 처리한다. 시간대를 지정할 때는 `tz`에 `Asia/Seoul`을 사용하고
 `windows`에 요일과 시작·종료 시각이 있는 구간을 하나 이상 보낸다.

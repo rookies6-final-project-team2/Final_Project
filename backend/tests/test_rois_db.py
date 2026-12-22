@@ -3,6 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from uuid import uuid4
 
 import httpx
@@ -122,6 +123,32 @@ def test_invalid_edit_keeps_saved_config(monkeypatch):
             unknown_rule["rois"][0]["rules"].append({"type": "future"})
             for body in (line, bad_schedule, unknown_rule):
                 response = await client.put(url(camera), json=body)
+                assert response.status_code == 400
+                assert response.json()["error"]["code"] == "INVALID_PARAMETER"
+                await check_saved(client, engine, camera, original, first)
+
+    asyncio.run(run())
+
+
+def test_invalid_rule_edit_keeps_saved_config(monkeypatch):
+    async def run():
+        async with temporary_cameras(monkeypatch, {}) as (client, engine, ids):
+            camera = ids[0]
+            original = payload(None)
+            original["rois"].append({
+                "roi_id": "roi-door", "name": "출입구", "enabled": True,
+                "polygon": [[0, 0], [1, 0], [0, 1]],
+                "rules": [{"type": "intrusion", "min_ms": 500, "clear_ms": 2000}],
+            })
+            first = await client.put(url(camera), json=original)
+            assert first.status_code == 200
+            # 두 구역에 각각 fall과 intrusion을 추가해 중복 및 허용 범위 위반을 확인한다.
+            for target, source in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                edit = deepcopy(original)
+                edit["config_version"] = 1
+                edit["common"]["cooldown_ms"] = 5000
+                edit["rois"][target]["rules"].append(original["rois"][source]["rules"][0])
+                response = await client.put(url(camera), json=edit)
                 assert response.status_code == 400
                 assert response.json()["error"]["code"] == "INVALID_PARAMETER"
                 await check_saved(client, engine, camera, original, first)

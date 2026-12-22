@@ -11,6 +11,14 @@ from app.roi_defaults import default_roi_config
 rule_adapter = TypeAdapter(RoiRuleRequest)
 
 
+def door_roi():
+    return {
+        "roi_id": "roi-door", "name": "출입구", "enabled": True,
+        "polygon": [[0, 0], [1, 0], [0, 1]],
+        "rules": [{"type": "intrusion", "min_ms": 500, "clear_ms": 2000}],
+    }
+
+
 @pytest.fixture
 def payload():
     return {
@@ -84,16 +92,16 @@ def test_common_requires_positive_integers(payload, key, value):
 @pytest.mark.parametrize("target", ["common", "fall", "intrusion"])
 @pytest.mark.parametrize("value", [None, 0.5])
 def test_reject_min_conf(payload, target, value):
-    rules = payload["rois"][0]["rules"]
-    rules.append({"type": "intrusion", "min_ms": 500, "clear_ms": 2000})
-    section = payload["common"] if target == "common" else next(r for r in rules if r["type"] == target)
+    payload["rois"].append(door_roi())
+    sections = {roi["rules"][0]["type"]: roi["rules"][0] for roi in payload["rois"]}
+    section = payload["common"] if target == "common" else sections[target]
     section["min_conf"] = value
     with pytest.raises(ValidationError, match="min_conf"):
         RoiSaveRequest.model_validate(payload)
 
 
 @pytest.mark.parametrize("changes", [
-    {"roi_id": "roi-other"}, {"name": "  "}, {"enabled": 1}, {"rules": []},
+    {"name": "  "}, {"enabled": 1}, {"rules": []},
     {"rules": [{"type": "intrusion", "min_ms": 500, "clear_ms": 2000}]},
     {"polygon": [[0, 0], [1, 1]]},
     *[{"polygon": [[0, 0], [1, 1], point]} for point in
@@ -109,8 +117,49 @@ def test_invalid_roi(payload, changes):
     ("roi-full", "다른 이름"), ("roi-door", " 화면 전체 "), ("Bad_ID", "출입구"),
 ])
 def test_roi_identity(payload, roi_id, name):
-    payload["rois"].append({**payload["rois"][0], "roi_id": roi_id, "name": name})
+    roi = payload["rois"][0] if roi_id == "roi-full" else door_roi()
+    payload["rois"].append({**roi, "roi_id": roi_id, "name": name})
     with pytest.raises(ValidationError):
+        RoiSaveRequest.model_validate(payload)
+
+
+def test_missing_full_roi(payload):
+    payload["rois"] = [door_roi()]
+    with pytest.raises(ValidationError, match="roi-full"):
+        RoiSaveRequest.model_validate(payload)
+
+
+@pytest.fixture(params=[
+    {"type": "intrusion", "min_ms": 500, "clear_ms": 2000},
+    {"type": "loitering", "dwell_ms": 10000, "clear_ms": 3000},
+    {"type": "leaving", "requires": "intrusion", "lookback_ms": 600000},
+], ids=["intrusion", "loitering", "leaving"])
+def regular_rule(request):
+    return request.param
+
+
+def test_full_roi_rejects_extra_rule(payload, regular_rule):
+    payload["rois"][0]["rules"].append(regular_rule)
+    with pytest.raises(ValidationError, match="roi-full"):
+        RoiSaveRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_fall_outside_full_roi(payload, enabled):
+    full = payload["rois"][0]
+    full["enabled"] = False
+    payload["rois"].append({**door_roi(), "enabled": enabled, "rules": full["rules"]})
+    with pytest.raises(ValidationError, match="roi-full에만"):
+        RoiSaveRequest.model_validate(payload)
+
+
+def test_rule_uniqueness_is_per_roi(payload, regular_rule):
+    door = {**door_roi(), "rules": [regular_rule]}
+    yard = {**deepcopy(door), "roi_id": "roi-yard", "name": "마당"}
+    payload["rois"].extend([door, yard])
+    RoiSaveRequest.model_validate(payload)
+    door["rules"].append({**regular_rule, "schedule": None})
+    with pytest.raises(ValidationError, match="중복"):
         RoiSaveRequest.model_validate(payload)
 
 
