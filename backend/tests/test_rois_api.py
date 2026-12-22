@@ -1,4 +1,4 @@
-"""R-01 실제 라우터와 조회 쿼리를 검증한다. DB 연결만 대체한다."""
+"""R-01·R-02 실제 라우터와 조회·저장 쿼리를 검증한다. DB 연결만 대체한다."""
 
 import asyncio
 from types import SimpleNamespace
@@ -30,18 +30,23 @@ def query(monkeypatch):
     engine = MagicMock()
     conn = AsyncMock(spec=AsyncConnection)
     engine.connect.return_value.__aenter__.return_value = conn
+    engine.begin.return_value.__aenter__.return_value = conn
     monkeypatch.setattr(app.state, "engine", engine, raising=False)
     conn.execute.return_value = MagicMock()
     return conn.execute
 
 
-def get(camera_id):
+def request_rois(method, camera_id, **kwargs):
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.get(f"/api/v1/cameras/{camera_id}/rois")
+            return await client.request(method, f"/api/v1/cameras/{camera_id}/rois", **kwargs)
 
     return asyncio.run(run())
+
+
+def get(camera_id):
+    return request_rois("GET", camera_id)
 
 
 @pytest.mark.parametrize("config", [None, {}, default_roi_config()])
@@ -119,3 +124,55 @@ def test_invalid_camera_id(query):
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_PARAMETER"
     query.assert_not_awaited()
+
+
+@pytest.fixture
+def payload():
+    return {
+        "config_version": None,
+        "common": {"track_lost_ms": 1500, "cooldown_ms": 10000},
+        "rois": default_roi_config()["rois"],
+    }
+
+
+@pytest.mark.parametrize("version", [None, 3])
+def test_save_rois(query, payload, version, monkeypatch):
+    monkeypatch.setattr("app.query.cameras.now_ms", lambda: 1798000000000)
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"config_version": version})
+    payload["config_version"] = version
+    payload["rois"][0]["rules"].append({"type": "future", "options": {"threshold": 0.7}})
+    response = request_rois("PUT", "cam-2", json=payload)
+    assert response.status_code == 200
+    saved = {**payload, "config_version": (version or 0) + 1, "updated_at": 1798000000000}
+    assert response.json() == {"camera_id": "cam-2", **saved, "applied": None}
+    select_call, update_call = query.await_args_list
+    assert "cam-2" in select_call.args[0].compile().params.values()
+    update_params = update_call.args[0].compile().params
+    assert "cam-2" in update_params.values()
+    assert update_params["roi_config"] == saved
+
+
+@pytest.mark.parametrize("camera_id,ms", [
+    ("Bad_Id", 10000), ("cam1", 9999), ("cam1", 600001),
+])
+def test_invalid_save_skips_db(query, payload, camera_id, ms):
+    payload["rois"][0]["rules"].append({"type": "loitering", "dwell_ms": ms, "clear_ms": 3000})
+    response = request_rois("PUT", camera_id, json=payload)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_PARAMETER"
+    assert response.json()["error"]["message"]
+    query.assert_not_awaited()
+
+
+@pytest.mark.parametrize("row,status,code", [
+    (None, 404, "CAMERA_NOT_FOUND"),
+    (SimpleNamespace(roi_config={"config_version": 1}), 409, "CONFIG_CONFLICT"),
+])
+def test_save_rejected_without_update(query, payload, row, status, code):
+    query.return_value.one_or_none.return_value = row
+    response = request_rois("PUT", "cam1", json=payload)
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+    assert response.json()["error"]["message"]
+    query.assert_awaited_once()
+    assert query.await_args.args[0].is_select
