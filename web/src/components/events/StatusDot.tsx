@@ -24,7 +24,7 @@ const DOT_CLASS: Record<Tone, string> = {
 }
 
 const TEXT_CLASS: Record<Tone, string> = {
-  red: 'text-red',
+  red: 'text-type-alert',
   amber: 'font-bold text-ivory',
   green: 'text-green',
   gray: 'text-mute',

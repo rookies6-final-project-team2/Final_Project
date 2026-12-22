@@ -17,7 +17,7 @@ interface StatusChipProps {
 
 // 상태 칩 (화면설계서 4.3). 칩 글자 12, 높이 22
 function StatusChip({ label, tone, filled = false, width = 'auto' }: StatusChipProps) {
-  const color = filled ? 'border-red bg-red text-ivory' : toneChipClass[tone]
+  const color = filled ? 'border-red-fill bg-red-fill text-ivory' : toneChipClass[tone]
   const fixed = width !== 'auto'
   return (
     <span

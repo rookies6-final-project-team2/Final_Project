@@ -23,7 +23,7 @@ function rangeText(from: string | null, to: string | null): string {
 // 달력 아이콘·펼친 달력도 다크 테마로 그리도록 color-scheme을 입력칸에 직접 지정한다
 // 폭은 지정하지 않는다: 브라우저 기본 폭이 날짜와 달력 아이콘이 다 들어가는 폭이라 잘리지 않는다
 const inputClass =
-  'h-8 rounded border border-line2 bg-panel px-2 text-sm text-ivory [color-scheme:dark] focus:border-ivory focus:outline-none'
+  'h-8 rounded border border-field-line bg-panel px-2 text-sm text-ivory [color-scheme:dark] focus:border-ivory focus:outline-none'
 
 // 기간 선택 (화면설계서 W-02 #2). KST 하루 단위로 고른다
 // 빠른 선택(전체 기간·오늘·최근 7일)은 바로 적용, 직접 지정은 [적용]으로 반영
@@ -145,7 +145,7 @@ function DateRangeDropdown({ label, from, to, onChange }: DateRangeDropdownProps
               />
             </div>
             {invalidOrder && (
-              <p role="alert" className="mt-2 text-xs text-red">
+              <p role="alert" className="mt-2 text-xs text-type-alert">
                 시작일은 종료일보다 늦을 수 없습니다.
               </p>
             )}

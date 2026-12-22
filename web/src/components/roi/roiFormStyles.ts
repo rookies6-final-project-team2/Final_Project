@@ -7,6 +7,6 @@ export const fieldLabelClass = 'mb-1.5 block text-xs text-faint'
 
 export function inputClass(invalid: boolean): string {
   return `h-[34px] w-full rounded-lg border bg-night px-3 text-[13px] text-ivory placeholder:text-faint focus:outline-none ${
-    invalid ? 'border-red' : 'border-line2 focus:border-mute'
+    invalid ? 'border-red' : 'border-field-line focus:border-mute'
   }`
 }

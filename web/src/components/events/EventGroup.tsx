@@ -135,7 +135,7 @@ function GroupBody({
   if (list.isError && list.items.length === 0) {
     return (
       <div className="flex items-center gap-3 px-3.5 py-3 text-sm">
-        <span className="text-red">목록을 불러오지 못했습니다.</span>
+        <span className="text-type-alert">목록을 불러오지 못했습니다.</span>
         <button
           type="button"
           onClick={() => list.refetch()}

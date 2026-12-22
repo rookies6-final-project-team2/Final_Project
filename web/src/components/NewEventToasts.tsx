@@ -71,7 +71,7 @@ function NewEventToast({ toast, cameraName, onView, onClose }: NewEventToastProp
       className="flex min-h-[58px] items-center rounded-xl border border-l-3 border-red/45 bg-raised py-2.5 pr-2 pl-[9px] shadow-xl"
     >
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] leading-4 font-bold text-red">신규 이벤트</p>
+        <p className="text-[13px] leading-4 font-bold text-type-alert">신규 이벤트</p>
         {/* 한 줄로 두고 길면 말줄임, 전체 문구는 title로 */}
         <p title={detail} className="mt-[5px] truncate text-[11.5px] leading-[14px] text-mute">
           {detail}
