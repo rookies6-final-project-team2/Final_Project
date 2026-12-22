@@ -12,10 +12,11 @@ import uuid
 
 import httpx
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db.models import Camera, Dispatch, Event, Operator
+from app.db.seed import default_roi_config
 from app.main import app
 from app.mock_events import DETAILS
 
@@ -289,6 +290,23 @@ def test_updated_since_orders_by_updated_at_and_includes_boundary():
 def _camera(body: dict, cam: str) -> dict:
     (item,) = [i for i in body["items"] if i["camera_id"] == cam]
     return item
+
+
+def test_camera_roi_config():
+    async def fn(c: Ctx):
+        path = f"/api/v1/cameras/{c.cam}/rois"
+        initial = await c.get(path)
+        assert initial.json() == {"camera_id": c.cam, **default_roi_config(), "applied": None}
+
+        saved = {**default_roi_config(), "config_version": 1, "updated_at": T0}
+        async with c.engine.begin() as conn:
+            await conn.execute(update(Camera).where(Camera.camera_id == c.cam).values(roi_config=saved))
+        assert (await c.get(path)).json() == {"camera_id": c.cam, **saved, "applied": None}
+        missing = await c.get(f"/api/v1/cameras/{c.cam}-missing/rois")
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "CAMERA_NOT_FOUND"
+
+    run(fn)
 
 
 def test_cameras_before_first_status(monkeypatch):
