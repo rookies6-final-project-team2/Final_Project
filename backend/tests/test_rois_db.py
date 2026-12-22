@@ -113,8 +113,10 @@ def test_invalid_edit_keeps_saved_config(monkeypatch):
             line = payload(1)
             line["rois"][0]["polygon"] = [[0, 0], [0.5, 0.5], [1, 1]]
             bad_schedule = payload(1)
-            bad_schedule["rois"][0]["rules"].append({"type": "future", "schedule": {}})
-            for body in (line, bad_schedule):
+            bad_schedule["rois"][0]["rules"][0]["schedule"] = {}
+            unknown_rule = payload(1, 5000)
+            unknown_rule["rois"][0]["rules"].append({"type": "future"})
+            for body in (line, bad_schedule, unknown_rule):
                 response = await client.put(url(camera), json=body)
                 assert response.status_code == 400
                 assert response.json()["error"]["code"] == "INVALID_PARAMETER"

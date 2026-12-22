@@ -66,8 +66,6 @@ class Schedule(BaseModel):
 
 
 class RuleParams(BaseModel):
-    """미지원 유형도 웹에서 편집 상태로 변환할 때 스케줄을 읽는다."""
-
     schedule: Schedule | None = None
 
 
@@ -103,7 +101,7 @@ _RULE_PARAMS = {
 class RoiRuleRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    type: str = Field(pattern=r"^\S+$")
+    type: Literal["intrusion", "loitering", "leaving", "fall"]
 
     @model_validator(mode="after")
     def check_params(self) -> Self:
@@ -111,8 +109,7 @@ class RoiRuleRequest(BaseModel):
         params = self.model_extra or {}
         if "min_conf" in params:
             raise ValueError("min_conf는 서버 전용 설정입니다.")
-        schema = _RULE_PARAMS.get(self.type, RuleParams)
-        schema.model_validate(params)
+        _RULE_PARAMS[self.type].model_validate(params)
         return self
 
 

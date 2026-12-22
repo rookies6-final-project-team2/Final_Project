@@ -140,7 +140,9 @@ def test_save_rois(query, payload, version, monkeypatch):
     monkeypatch.setattr("app.query.cameras.now_ms", lambda: 1798000000000)
     query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"config_version": version})
     payload["config_version"] = version
-    payload["rois"][0]["rules"].append({"type": "future", "options": {"threshold": 0.7}})
+    payload["rois"][0]["rules"].append({
+        "type": "intrusion", "min_ms": 500, "clear_ms": 2000, "options": {"threshold": 0.7},
+    })
     response = request_rois("PUT", "cam-2", json=payload)
     assert response.status_code == 200
     saved = {**payload, "config_version": (version or 0) + 1, "updated_at": 1798000000000}
@@ -172,16 +174,28 @@ def test_invalid_save_skips_db(query, payload, camera_id, ms):
     ({"tz": "Asia/Seoul", "windows": [{"days": [8], "start": "22:00", "end": "07:00"}]},
      "schedule.windows.0.days.0"),
 ])
-@pytest.mark.parametrize("rule_type", ["intrusion", "future"])
-def test_invalid_schedule_reports_path(query, payload, rule_type, schedule, path):
-    payload["rois"][0]["rules"].append({
-        "type": rule_type, "min_ms": 500, "clear_ms": 2000, "schedule": schedule,
-    })
+@pytest.mark.parametrize("rule", [
+    {"type": "intrusion", "min_ms": 500, "clear_ms": 2000},
+    {"type": "leaving", "requires": "intrusion", "lookback_ms": 600000},
+])
+def test_invalid_schedule_reports_path(query, payload, rule, schedule, path):
+    payload["rois"][0]["rules"].append({**rule, "schedule": schedule})
     response = request_rois("PUT", "cam1", json=payload)
     assert response.status_code == 400
     error = response.json()["error"]
     assert error["code"] == "INVALID_PARAMETER"
     assert f"rois.0.rules.1.{path}" in error["message"]
+    query.assert_not_awaited()
+
+
+@pytest.mark.parametrize("rule_type", ["future", "intruson", "FALL", "fall "])
+def test_unknown_rule_rejects_entire_save(query, payload, rule_type):
+    payload["rois"][0]["rules"].append({"type": rule_type, "min_ms": 500, "clear_ms": 2000})
+    response = request_rois("PUT", "cam1", json=payload)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PARAMETER"
+    assert "rois.0.rules.1.type" in error["message"]
     query.assert_not_awaited()
 
 

@@ -35,7 +35,7 @@ def test_web_save_round_trip(payload):
         "rules": [
             {"type": "intrusion", "min_ms": 500, "clear_ms": 2000, "extra": [1, 2]},
             {"type": "leaving", "requires": "intrusion", "lookback_ms": 600000},
-            {"type": "future", "options": {"threshold": 0.7}},
+            {"type": "loitering", "dwell_ms": 30000, "clear_ms": 3000, "options": {"threshold": 0.7}},
         ],
     })
     original = deepcopy(payload)
@@ -79,11 +79,11 @@ def test_common_requires_positive_integers(payload, key, value):
         RoiSaveRequest.model_validate(payload)
 
 
-@pytest.mark.parametrize("target", ["common", "fall", "future"])
+@pytest.mark.parametrize("target", ["common", "fall", "intrusion"])
 @pytest.mark.parametrize("value", [None, 0.5])
 def test_reject_min_conf(payload, target, value):
     rules = payload["rois"][0]["rules"]
-    rules.append({"type": "future"})
+    rules.append({"type": "intrusion", "min_ms": 500, "clear_ms": 2000})
     section = payload["common"] if target == "common" else next(r for r in rules if r["type"] == target)
     section["min_conf"] = value
     with pytest.raises(ValidationError, match="min_conf"):
@@ -92,7 +92,8 @@ def test_reject_min_conf(payload, target, value):
 
 @pytest.mark.parametrize("changes", [
     {"roi_id": "roi-other"}, {"name": "  "}, {"enabled": 1}, {"rules": []},
-    {"rules": [{"type": "future"}]}, {"polygon": [[0, 0], [1, 1]]},
+    {"rules": [{"type": "intrusion", "min_ms": 500, "clear_ms": 2000}]},
+    {"polygon": [[0, 0], [1, 1]]},
     *[{"polygon": [[0, 0], [1, 1], point]} for point in
       [[0], [0, 1, 2], [-0.1, 0], [0, 1.1], [True, 0], ["0", 1], [float("nan"), 1]]],
 ])
@@ -154,8 +155,11 @@ def test_invalid_schedule(payload, window):
     None,
     {"tz": "Asia/Seoul", "windows": [{"days": [1], "start": "22:00", "end": "07:00"}], "extra": 1},
 ])
-def test_unknown_rule_preserves_schedule(schedule):
-    rule = {"type": "future", "schedule": schedule, "options": {"limit": 3}}
+def test_rule_preserves_schedule_and_extra_fields(schedule):
+    rule = {
+        "type": "leaving", "requires": "intrusion", "lookback_ms": 600000,
+        "schedule": schedule, "options": {"limit": 3},
+    }
     assert RoiRuleRequest.model_validate(rule).model_dump() == rule
 
 
