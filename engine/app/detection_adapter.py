@@ -1,6 +1,9 @@
-from time import perf_counter_ns
+import json
 import os
+import re
 from pathlib import Path
+from time import perf_counter_ns
+
 from ultralytics import YOLO
 import numpy as np
 from ultralytics.trackers.byte_tracker import BYTETracker
@@ -10,16 +13,41 @@ try:
     from app.box_filter import nested_keep_indices
 except ImportError:  # 컨테이너에서는 /app 이 작업 폴더
     from box_filter import nested_keep_indices
+
+
+def get_detection_conf(camera_id: str) -> float:
+    """카메라별 탐지 임계값을 우선하고, 미설정 시 공통값(기본 0.10)을 사용한다."""
+    try:
+        default = float(os.getenv("DETECTION_CONF", "").strip() or "0.10")
+    except ValueError as exc:
+        raise ValueError("DETECTION_CONF는 숫자여야 합니다.") from exc
+    if not 0 <= default <= 1:
+        raise ValueError("DETECTION_CONF는 0~1 범위여야 합니다.")
+
+    try:
+        overrides = json.loads(os.getenv("DETECTION_CONF_OVERRIDES", "").strip() or "{}")
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"DETECTION_CONF_OVERRIDES JSON 형식 오류: {exc}") from exc
+    if not isinstance(overrides, dict):
+        raise ValueError("DETECTION_CONF_OVERRIDES는 카메라별 값을 담은 JSON 객체여야 합니다.")
+    for key, value in overrides.items():
+        if not re.fullmatch(r"[a-z0-9-]+", key):
+            raise ValueError(f"DETECTION_CONF_OVERRIDES 카메라 ID 형식 오류: {key!r}")
+        if type(value) not in (int, float) or not 0 <= value <= 1:
+            raise ValueError(f"DETECTION_CONF_OVERRIDES[{key}]는 0~1 범위의 숫자여야 합니다.")
+    return float(overrides.get(camera_id, default))
+
+
 # 카메라 한 대의 프레임을 받아 규칙 모듈에 전달할 FrameInput을 만든다.
 class DetectionAdapter:
     MODEL_ID="yolo26s-person-v4"  # 12/14 시연 모델 변경(v3 → v4, model/README.md)
     IMGSZ=960
-    CONF=0.10
     TRACKER="bytetrack.yaml"
     
     def __init__(self, camera_id):
         # 카메라별 초기화. 탐지 모델을 로드하고 ByteTrack 설정을 읽어 연속 프레임에서 사용할 추적기를 준비한다.
         self.camera_id=camera_id
+        self.conf = get_detection_conf(camera_id)
         self.last_infer_ms=None
         # 어댑터를 만들 때 가중치를 한 번 로드하고, 이후 각 프레임의 추론에서 같은 모델을 쓴다.
         model_path=Path(os.environ["MODEL_PATH"])
@@ -72,7 +100,7 @@ class DetectionAdapter:
     def _detect_and_track(self,frame):
         started_ns=perf_counter_ns()
         # 프레임 한 장에서 사람을 검출하고 이전 추적 기록과 연결해 사람별 픽셀 박스, 신뢰도, 추적 ID를 반환한다.
-        results=self.model.predict(source=frame,imgsz=self.IMGSZ,conf=self.CONF, verbose=False)
+        results = self.model.predict(source=frame, imgsz=self.IMGSZ, conf=self.conf, verbose=False)
         # 한 프레임을 입력했으므로 results[0].boxes에 이번 프레임에서 탐지한 모든 사람의 박스가 있다.
         boxes=results[0].boxes
         # 같은 사람 위에 겹쳐 잡힌 좁은 박스를 추적기에 넣기 전에 버린다(box_filter.py).
@@ -126,5 +154,3 @@ class DetectionAdapter:
         # 빈 장면도 objects가 빈 목록인 FrameInput으로 반환해 규칙 모듈에 프레임 시각을 전달한다.
         frame_input={"frame_seq":frame_seq,"ts":ts,"ts_source":ts_source,"width":width,"height":height,"objects":objects}
         return frame_input
-        
-        

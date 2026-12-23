@@ -65,11 +65,30 @@ docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
 | `RTSP_LATENCY_MS` | `200` | 지터버퍼 최대 대기(ms) |
 | `PRINT_EVERY` | `30` | N 프레임마다 로그 1줄 |
 | `MODEL_PATH` | compose: `/models/yolo26s-person-v4.pt` | 컨테이너 안 가중치 경로. 호스트 파일은 `.env`의 `MODEL_HOST_PATH` |
+| `DETECTION_CONF` | `0.10` | YOLO 탐지 최소 신뢰도. 0~1 범위의 숫자 |
+| `DETECTION_CONF_OVERRIDES` | `{}` | 카메라 ID를 키로, 0~1 범위의 숫자를 값으로 갖는 JSON 객체 |
 | `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시험은 `/config/roi/roi_cam1_demo.json`, 시연 영상(`compose.demo.yaml`)은 `/config/roi/roi_cam1_trespass03.json` |
 | `RTSP_URL_CAM2` ~ `RTSP_URL_CAM8` | (비움) | cam2~cam8 주소(선택). 값이 있는 카메라만 번호 순으로 수신하고, 중간 번호가 비어도 건너뛴다(예: CAM2 없이 CAM3만 → cam1 · cam3). 교육장 카메라는 cam3(출입구) · cam4(실내) |
 | `ROI_CONFIG_PATH_CAM2` ~ `_CAM8` | (비움) | 카메라별 ROI 설정 파일. 비우면 그 카메라는 판정 없이 detections · status만 |
 
 MQTT 발행 환경변수는 아래 "MQTT 발행"의 표에 있다.
+
+### 카메라별 탐지 최소 신뢰도
+
+엔진은 어댑터를 생성할 때 환경변수를 읽는다. 카메라별 값이 공통값보다 우선하며 빈 값은 기본값을 사용한다.
+데이터 수집 중에는 전 카메라에서 0.10을 유지한다. 다음은 cam1만 0.20으로 바꿔 검증하는 예다.
+
+```dotenv
+DETECTION_CONF=0.10
+DETECTION_CONF_OVERRIDES='{"cam1":0.20}'
+```
+
+변경한 환경변수를 엔진 프로세스에 전달해 다시 시작하고 카메라별 모델 로드 로그의 `conf`를 확인한다.
+잘못된 JSON, 카메라 ID 또는 임계값이 있으면 엔진 시작에 실패한다.
+`tools/measure_model_resources.py`도 같은 설정을 읽고 시나리오별 실제 값을 결과 JSON의 `conf_by_camera`와 보고서에 기록한다.
+
+ByteTrack의 추적 ID 부여 기준과 이벤트 판정용 `common.min_conf`는 별도다.
+탐지 임계값을 낮춰도 추적 ID를 받고 판정 기준까지 충족하는 객체가 늘지 않을 수 있다.
 
 ## MQTT 발행 (WBS 3.6)
 
