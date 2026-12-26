@@ -18,12 +18,14 @@ scripts/convert_night_ir_event.py   야간 IR 사건사고 원본 → YOLO 변�
 scripts/train_daynight_event.py     사건사고 혼합 학습(v4·v5)과 평가 (4.9)
 scripts/blur_heads.py               사람 박스 머리 부분 블러 사본 만들기 (학습 증강·블러 의존 평가)
 scripts/inspect_event_labels.py     사건사고 라벨을 트랙·속성별 색으로 그려 확인
+scripts/convert_fall_2class.py      사건사고 + CAUCAFall → 쓰러짐 2클래스(person / fall) 데이터셋 (4.9)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
 splits/night/excluded.txt            야간에서 손상으로 뺀 이미지 3장
 splits/night/report.txt              야간 필터링·분할 통계
 experiments/night_ir_v2_960/         v2 학습 설정(args.yaml)과 epoch별 기록(results.csv)
 experiments/daynight_v3_960/         v3 학습 설정(args.yaml), epoch별 기록(results.csv), test 평가 요약(eval.csv)
 splits/night_event/                  사건사고 지점 → split 배정, 선택 이미지 목록과 통계 (4.9)
+splits/fall_2class/                  CAUCAFall 출연자 → split 배정 (4.9)
 experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과와 요약(summary.md) (4.9, 후보 미달)
 experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
 experiments/day_cctv_960/            비교용 주간 전용 모델 설정·기록, 제로샷·사전학습 야간 평가와 요약(summary.md)
@@ -82,6 +84,30 @@ python scripts/prepare_day_cctv.py extract --root "<01.데이터 폴더>" --out 
 ```
 
 `--jpg-quality 90`이면 약 20GB. 끝나면 `<출력>/manifest.csv`, `extract_log.txt`, `data_day.yaml`이 생긴다. ju-ja 지점 영상 일부는 1920x1088이라 라벨 좌표를 영상 크기에 맞춰 바꾼다(`extract_log.txt`에 기록).
+
+### 쓰러짐 2클래스 (WBS 4.9)
+
+클래스 `0 person`, `1 fall`. fall은 **몸이 바닥에 닿은 뒤의 자세**로 정의하고, 넘어지는 도중의 프레임은 어느 쪽에도 넣지 않는다. 주간·야간 사람 데이터셋(1클래스)은 그대로 class 0이라 학습 때 함께 묶는다.
+
+| 원본 | 선택 규칙 | 분할 |
+|---|---|---|
+| AI Hub 야간 IR 사건사고 (IR, R 지점) | '쓰러짐' 이벤트: 전조 → person, 쓰러짐 → fall(구간 처음 8프레임, 약 0.5초 제외). 쓰러짐이 섞인 다른 이벤트(낙차·행인 넘어짐·충돌)는 사람이 여러 명이라 전조만 person. 그 밖의 이벤트는 모두 person. 탑승자 포함 이미지 제외 | `splits/night_event/split_sites.csv` (v4와 같음) |
+| [CAUCAFall](https://data.mendeley.com/datasets/7w7fccy7ky) (CC BY 4.0, 출연자 10명 × 동작 10가지, 프레임별 YOLO 박스) | 원래 라벨 사용, 라벨이 바뀌는 프레임 앞뒤 5프레임(0.25초) 제외. 일상동작(걷기·뛰기·줍기·앉기·무릎 꿇기)은 person, 걷기·뛰기는 6프레임 간격 | `splits/fall_2class/caucafall_subjects.csv` (출연자 1~7 train, 8 val, 9~10 test) |
+
+기준을 맞춘 이유: 사건사고의 '쓰러짐' 구간은 무너지기 시작할 때부터, CAUCAFall의 fall은 바닥에 닿은 순간부터라 약 0.5초 차이가 난다. 경계 프레임은 라벨을 바꾸지 않고 뺀다.
+
+| split | 이미지 (사건사고 + CAUCAFall) | person 박스 | fall 박스 |
+|---|---|---|---|
+| train | 15,386 + 5,536 | 23,879 | 6,541 |
+| val | 4,353 + 911 | 5,235 | 2,204 |
+| test | 4,413 + 1,954 | 6,041 | 2,321 |
+
+```
+python scripts/convert_fall_2class.py --src "<Night 폴더>" --split-file splits/night_event/split_sites.csv \
+  --cauca-zip "<Dataset CAUCAFall.zip>" --cauca-split-file splits/fall_2class/caucafall_subjects.csv --out <출력 폴더>   # 약 14GB
+```
+
+CAUCAFall 출처 표기: Eraso Guerrero et al., "Dataset for human fall recognition in an uncontrolled environment", Data in Brief 45 (2022), doi:10.17632/7w7fccy7ky. CAUCAFall 9·10번 출연자는 학습에 쓰지 않아 VLM 평가셋(3.8) 클립으로도 쓸 수 있다.
 
 ## 학습
 
