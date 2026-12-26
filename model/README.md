@@ -19,6 +19,7 @@ scripts/train_daynight_event.py     사건사고 혼합 학습(v4·v5)과 평가
 scripts/blur_heads.py               사람 박스 머리 부분 블러 사본 만들기 (학습 증강·블러 의존 평가)
 scripts/inspect_event_labels.py     사건사고 라벨을 트랙·속성별 색으로 그려 확인
 scripts/convert_fall_2class.py      사건사고 + CAUCAFall → 쓰러짐 2클래스(person / fall) 데이터셋 (4.9)
+scripts/train_fall_2class.py        쓰러짐 2클래스 학습(v6 후보)과 v4 비교 평가 (4.9)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
 splits/night/excluded.txt            야간에서 손상으로 뺀 이미지 3장
 splits/night/report.txt              야간 필터링·분할 통계
