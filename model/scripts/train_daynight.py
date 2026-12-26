@@ -6,6 +6,8 @@
   python train_daynight.py yaml      # 통합 data yaml만 만들기
   python train_daynight.py train     # 학습 (yaml도 함께 만듦)
   python train_daynight.py eval      # v3·v2·사전학습 모델을 야간 test·주간 test로 평가
+  python train_daynight.py train_day     # 주간 CCTV만으로 학습 (v2와 같은 설정, 비교용)
+  python train_daynight.py eval_extra    # 사전학습 야간, 주간 전용, YOLO-World 제로샷 평가
 
 경로는 아래 기본값을 쓰며, 다른 PC에서는 --night, --day, --v2, --pretrained, --yaml 로 바꾼다.
   python train_daynight.py --night D:/night_ir_person --day D:/day_cctv train
@@ -78,6 +80,72 @@ def evaluate(a):
     print(f"\n평가 요약: {out}")
 
 
+DAY_NAME = "day_cctv_960"
+WORLD = "yolov8s-worldv2.pt"
+
+
+def train_day(a):
+    """주간 CCTV만으로 학습. 야간 전용 v2와 같은 설정(yolo26s.pt 시작, imgsz 960, 20 epoch, patience 5, 나머지 기본값)."""
+    from ultralytics import YOLO
+    last = Path.home() / f"runs/detect/{DAY_NAME}/weights/last.pt"
+    if last.exists():  # 중간에 멈췄으면 마지막 epoch부터 이어서 학습
+        print(f"이어서 학습: {last}")
+        YOLO(str(last)).train(resume=True)
+        return
+    model = YOLO(str(PRETRAINED))
+    model.train(
+        data=str(DAY / "data_day.yaml"), imgsz=960, batch=a.batch, epochs=a.epochs, patience=5,
+        workers=8, seed=0, deterministic=True, amp=True, name=DAY_NAME, exist_ok=False, device=0,
+    )
+
+
+def evaluate_extra(a):
+    """발표 비교 표의 미측정 칸: 사전학습 야간, 주간 전용 모델 주간·야간, 제로샷(YOLO-World) 주간·야간."""
+    from ultralytics import YOLO, YOLOWorld
+    night_yaml = NIGHT / "data.yaml"
+    day_yaml = DAY / "data_day.yaml"
+    day_w = Path(a.day_weights) if a.day_weights else Path.home() / f"runs/detect/{DAY_NAME}/weights/best.pt"
+    tests = (("주간 test", day_yaml), ("야간 test", night_yaml))
+    jobs = [("yolo26s 사전학습", PRETRAINED, [0], ("야간 test",))]
+    jobs.append(("주간 전용", day_w, None, ("주간 test", "야간 test")))
+    jobs.append(("YOLO-World v2 s 제로샷", a.world, "world", ("주간 test", "야간 test")))
+    keys = {"pre": "yolo26s", "day": "주간", "world": "YOLO-World"}
+    if a.only:
+        jobs = [j for j in jobs if any(j[0].startswith(keys[k]) for k in a.only.split(","))]
+    rows = []
+    for mname, w, classes, use in jobs:
+        if mname.startswith("YOLO-World"):
+            model_fn = lambda: _world(w)
+        else:
+            if not Path(w).exists():
+                print(f"건너뜀(가중치 없음): {mname} {w}")
+                continue
+            model_fn = lambda w=w: YOLO(str(w))
+        for dname, dy in tests:
+            if dname not in use:
+                continue
+            run = f"eval_{mname.split()[0]}_{'night' if '야간' in dname else 'day'}"
+            m = model_fn().val(data=str(dy), split="test", imgsz=960, batch=16, device=0,
+                               classes=None if classes == "world" else classes,
+                               save_json=True, name=run, exist_ok=True, plots=False)
+            p, r, m50, m5095 = m.box.mp, m.box.mr, m.box.map50, m.box.map
+            rows.append([mname, dname, f"{p:.3f}", f"{r:.3f}", f"{m50:.3f}", f"{m5095:.3f}", run])
+            print(rows[-1])
+    out = Path.home() / "runs/detect" / f"{DAY_NAME}_eval{('_' + a.only.replace(',', '_')) if a.only else ''}.csv"
+    with open(out, "w", newline="", encoding="utf-8-sig") as f:
+        wr = csv.writer(f)
+        wr.writerow(["모델", "데이터", "P", "R", "mAP50", "mAP50-95", "결과 폴더"])
+        wr.writerows(rows)
+    print(f"\n평가 요약: {out}")
+
+
+def _world(w):
+    from ultralytics import YOLOWorld
+    m = YOLOWorld(w)
+    m.set_classes(["person"])
+    return m
+
+
 def main():
     global NIGHT, DAY, V2, PRETRAINED, YAML
     ap = argparse.ArgumentParser()
@@ -95,12 +163,23 @@ def main():
     t.add_argument("--lr0", type=float, default=0.002)
     e = sub.add_parser("eval")
     e.add_argument("--v3", default="")
+    d = sub.add_parser("train_day")
+    d.add_argument("--epochs", type=int, default=20)
+    d.add_argument("--batch", type=int, default=16)
+    x = sub.add_parser("eval_extra")
+    x.add_argument("--day_weights", default="", help="주간 전용 가중치 (기본: ~/runs/detect/day_cctv_960/weights/best.pt)")
+    x.add_argument("--world", default=WORLD, help="제로샷 YOLO-World 가중치")
+    x.add_argument("--only", default="", help="pre,day,world 중 일부만 (쉼표 구분)")
     a = ap.parse_args()
     NIGHT, DAY, V2, PRETRAINED, YAML = Path(a.night), Path(a.day), Path(a.v2), Path(a.pretrained), Path(a.yaml)
     if a.cmd == "yaml":
         write_yaml()
     elif a.cmd == "train":
         train(a)
+    elif a.cmd == "train_day":
+        train_day(a)
+    elif a.cmd == "eval_extra":
+        evaluate_extra(a)
     else:
         evaluate(a)
 

@@ -26,6 +26,7 @@ experiments/daynight_v3_960/         v3 학습 설정(args.yaml), epoch별 기�
 splits/night_event/                  사건사고 지점 → split 배정, 선택 이미지 목록과 통계 (4.9)
 experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과와 요약(summary.md) (4.9, 후보 미달)
 experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
+experiments/day_cctv_960/            비교용 주간 전용 모델 설정·기록, 제로샷·사전학습 야간 평가와 요약(summary.md)
 requirements.txt                     의존성 (torch는 CUDA 버전에 맞춰 따로 설치)
 ```
 
@@ -104,6 +105,11 @@ python scripts/train_daynight.py --night <야간> --day <주간> --v2 <v2 best.p
 # 크기·카메라별 Recall (Ultralytics val이 저장한 예측을 그대로 사용)
 python scripts/analyze_recall_by_size.py --model v3 --data <야간> --out <분석 폴더> \
   --ul-json runs/detect/eval_v3_night/predictions.json --confs f1,0.05,0.1,0.25
+
+# 비교용: 주간 CCTV만 학습(v2와 같은 설정) → 사전학습 야간 · 주간 전용 · YOLO-World 제로샷 평가
+#   → runs/detect/day_cctv_960_eval.csv (--only pre,day,world 로 일부만)
+python scripts/train_daynight.py --night <야간> --day <주간> --pretrained <yolo26s.pt> train_day
+python scripts/train_daynight.py --night <야간> --day <주간> --pretrained <yolo26s.pt> eval_extra
 ```
 
 모델끼리는 같은 conf가 아니라 각 모델의 F1 최대 conf(운영점)에서 비교한다.
@@ -128,6 +134,9 @@ v3 채택 기준(원래 12/17 시연 모델 결정 예정, 학습이 일찍 끝�
 | v2 1280 미세조정 실험 | 1280 | 0.940 | 0.796 | - | - | 0.14 |
 | v2를 1280으로 추론 | 1280 | 0.953 | 0.821 | 0.886 | 0.729 | - |
 | **v3 (주·야간 통합)** | 960 | 0.956 | 0.829 | 0.890 | 0.728 | **0.10** |
+| 사전학습 yolo26s (COCO person, 비교용) | 960 | 0.823 | 0.540 | 0.594 | 0.411 | - |
+| YOLO-World v2 s 제로샷 (비교용) | 960 | 0.838 | 0.536 | 0.628 | 0.416 | - |
+| 주간 전용 (비교용, 12/21) | 960 | 0.804 | 0.380 | 0.406 | 0.230 | - |
 
 ### 주간 test (처음 보는 지점, 이미지 3,506장, 사람 7,782명)
 
@@ -136,8 +145,10 @@ v3 채택 기준(원래 12/17 시연 모델 결정 예정, 학습이 일찍 끝�
 | 사전학습 yolo26s (COCO person) | 960 | 0.835 | 0.724 | 0.801 | 0.443 |
 | v2 (야간 전용) | 960 | 0.319 | 0.175 | 0.135 | 0.067 |
 | **v3 (주·야간 통합)** | 960 | 0.922 | 0.805 | 0.884 | 0.595 |
+| YOLO-World v2 s 제로샷 (비교용) | 960 | 0.859 | 0.645 | 0.764 | 0.453 |
+| 주간 전용 (비교용, 12/21) | 960 | 0.900 | 0.827 | 0.898 | 0.622 |
 
-v2는 주간 영상에서 사람을 거의 찾지 못해(Recall 0.175) 주간에는 쓸 수 없다. 통합 모델이 필요한 근거다.
+v2는 주간 영상에서 사람을 거의 찾지 못해(Recall 0.175) 주간에는 쓸 수 없다. 통합 모델이 필요한 근거다. 반대로 주간 전용 모델은 야간 Recall이 0.380이고, 주간 Recall은 v3보다 2.2%p 높다(비교용 표 행, `experiments/day_cctv_960/summary.md`).
 
 ### 야간 test 카메라별 Recall (각 모델의 운영 conf: v2 0.11, v3 0.10)
 
