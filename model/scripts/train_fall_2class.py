@@ -39,7 +39,20 @@ PROJECT = MODEL_DIR / "runs/detect"
 NAMES = "['person', 'fall']"
 
 
+def check_same_drive():
+    """Windows에서 val 이미지가 여러 드라이브에 나뉘면 Ultralytics 검증이 os.path.commonpath 에서
+    'Paths don't have the same drive' 로 멈춘다(첫 epoch 학습이 끝난 뒤라 시간을 버림). 미리 막는다."""
+    drives = {(Path(d).drive or Path(os.path.abspath(d)).drive).upper() for d in (FALL, NIGHT, DAY)}
+    if len(drives) > 1:
+        raise SystemExit(
+            f"데이터 폴더가 서로 다른 드라이브에 있습니다: {sorted(drives)}\n"
+            "검증 단계에서 오류가 나므로, 다른 드라이브의 폴더를 같은 드라이브의 연결 폴더(junction)로 지정하세요.\n"
+            "  예) New-Item -ItemType Junction -Path C:\\Users\\<me>\\fall_2class -Target D:\\Data\\fall_2class\n"
+            "      그 뒤 --fall C:/Users/<me>/fall_2class --yaml C:/Users/<me>/fall_2class/data_fall_2class_mix.yaml")
+
+
 def write_yaml(a):
+    check_same_drive()
     for d in (FALL, NIGHT, DAY):
         for sp in ("train", "val"):
             if not (d / "images" / sp).is_dir():
