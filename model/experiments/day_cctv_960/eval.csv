@@ -1,0 +1,6 @@
+﻿모델,데이터,P,R,mAP50,mAP50-95,결과 폴더
+주간 전용,주간 test,0.900,0.827,0.898,0.622,eval_주간_day
+주간 전용,야간 test,0.804,0.380,0.406,0.230,eval_주간_night
+yolo26s 사전학습,야간 test,0.823,0.540,0.594,0.411,eval_yolo26s_night
+YOLO-World v2 s 제로샷,주간 test,0.859,0.645,0.764,0.453,eval_YOLO-World_day
+YOLO-World v2 s 제로샷,야간 test,0.838,0.536,0.628,0.416,eval_YOLO-World_night

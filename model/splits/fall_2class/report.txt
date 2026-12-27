@@ -1,0 +1,20 @@
+== A. 사건사고 ==
+라벨 JSON 866,204 (오류 0), 후보 프레임 294,764
+  제외 이벤트 0, 탑승자 포함 57,234, 박스 오류 0
+  쓰러짐 시작 8프레임 제외 1,344, 쓰러짐인데 여러 명 0
+  쓰러짐이 섞인 다른 이벤트의 전조 외 구간 제외 90,518 (자전거낙차, 자전거주행(행인넘어짐), 충돌(사람vs사람), 킥보드낙차, 킥보드낙차(자전거낙차), 킥보드주행(행인넘어짐))
+  원천 이미지 없음 0
+고르기 전 (split × 종류): train fall 13,728, pre 19,440, other 103,737, background 0 | val fall 5,587, pre 5,333, other 21,310, background 0 | test fall 4,719, pre 6,685, other 22,363, background 0
+간격: fall 3, pre 5, other 15, background 0
+
+== B. CAUCAFall ==
+라벨이 바뀌는 프레임 앞뒤 5프레임 제외 561, 박스 없는 프레임 0, 짝 없는 파일 10, 일상동작인데 fall 라벨 0
+고르기 전 (split × 종류): train cauca_fall_video 6,038, cauca_adl 6,820 | val cauca_fall_video 949, cauca_adl 1,119 | test cauca_fall_video 2,120, cauca_adl 2,388
+간격: 2 (걷기·뛰기 6)
+
+== 고른 결과 ==
+train: 이미지 사건사고 15,386 + CAUCAFall 5,536 | 박스 person 23,879, fall 6,541
+val: 이미지 사건사고 4,353 + CAUCAFall 911 | 박스 person 5,235, fall 2,204
+test: 이미지 사건사고 4,413 + CAUCAFall 1,954 | 박스 person 6,041, fall 2,321
+종류별 이미지: train fall 4,574, pre 3,889, other 6,923, cauca_fall_video 3,027, cauca_adl 2,509 | val fall 1,866, pre 1,067, other 1,420, cauca_fall_video 477, cauca_adl 434 | test fall 1,582, pre 1,343, other 1,488, cauca_fall_video 1,063, cauca_adl 891
+
