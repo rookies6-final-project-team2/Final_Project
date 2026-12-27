@@ -58,4 +58,6 @@ async def put_rois(request: Request, camera_id: CameraIdPath, body: RoiSaveReque
                 raise camera_not_found()
     except RoiConfigConflict as exc:
         raise ApiError(409, "CONFIG_CONFLICT", "다른 사용자가 먼저 저장했습니다.") from exc
+    # 트랜잭션 커밋이 끝난 뒤 ID만 등록한다. 브로커 응답은 기다리지 않는다.
+    request.app.state.roi_publisher.notify(camera_id)
     return config

@@ -88,6 +88,7 @@ def test_events_continue_during_publish_and_reconnect(monkeypatch):
         }
         read = AsyncMock(side_effect=[config, config | {"config_version": 2, "updated_at": 2000}])
         monkeypatch.setattr(publisher, "get_saved_roi_config", read)
+        monkeypatch.setattr(publisher, "list_saved_camera_ids", AsyncMock(return_value=[]))
         service = publisher.RoiPublisher(MagicMock(), RoiSettings(0.10, {}))
         service.notify("cam1")
         ingestor = AsyncMock()
@@ -130,6 +131,39 @@ def test_events_continue_during_publish_and_reconnect(monkeypatch):
         assert json.loads(second.publish.await_args.args[1])["config_version"] == 2
         ingestor.load_cameras.assert_awaited_once()
         assert ingestor.handle.await_args_list == [call(TOPIC, b"start"), call(TOPIC, b"end")]
+
+    asyncio.run(run())
+
+
+def test_restore_on_first_connection_and_reconnect(monkeypatch):
+    """저장 알림이 없어도 매 연결마다 동일한 DB 버전과 시각을 재발행한다."""
+    async def run():
+        first, second = client_stub(), client_stub()
+        monkeypatch.setattr(subscriber, "make_client", MagicMock(side_effect=[first, second]))
+        config = default_roi_config() | {
+            "config_version": 3, "updated_at": 12345,
+            "common": {"track_lost_ms": 1500, "cooldown_ms": 10000},
+        }
+        listing = AsyncMock(return_value=["cam1"])
+        read = AsyncMock(return_value=config)
+        monkeypatch.setattr(publisher, "list_saved_camera_ids", listing)
+        monkeypatch.setattr(publisher, "get_saved_roi_config", read)
+        service = publisher.RoiPublisher(MagicMock(), RoiSettings(0.10, {}))
+        restored = asyncio.Event()
+        first.publish.side_effect = lambda *args, **kwargs: first.receive(None)
+        second.publish.side_effect = lambda *args, **kwargs: restored.set()
+        task = asyncio.create_task(subscriber.run_subscriber(SETTINGS, AsyncMock(), 0, publisher=service))
+        await asyncio.wait_for(restored.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert listing.await_count == read.await_count == 2
+        for client in (first, second):
+            client.publish.assert_awaited_once_with(
+                "cctv/cam1/config/roi", publisher.build_roi_message("cam1", config, 0.10),
+                qos=1, retain=True,
+            )
+        assert config["config_version"] == 3 and config["updated_at"] == 12345
 
     asyncio.run(run())
 

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.api.roi_schemas import RoiSaveRequest
 from app.config import RoiSettings
 from app.ingest.service import is_connection_error
-from app.query.cameras import get_saved_roi_config
+from app.query.cameras import get_saved_roi_config, list_saved_camera_ids
 
 log = logging.getLogger(__name__)
 
@@ -51,24 +51,51 @@ class RoiPublisher:
         self._pending: set[str] = set()
         self._wake = asyncio.Event()
         self._failures: dict[str, str] = {}
+        self._restore_error: str | None = None
 
     def notify(self, camera_id: str) -> None:
         """같은 카메라의 대기 중인 알림은 하나로 합친다."""
         self._pending.add(camera_id)
         self._wake.set()
 
+    async def _restore_pending(self) -> bool:
+        """접속 시 저장된 ID를 합쳐 커밋 직후 종료나 retained 유실을 복구한다."""
+        try:
+            async with self.engine.connect() as conn:
+                camera_ids = await list_saved_camera_ids(conn)
+        except Exception as e:
+            reason = f"{type(e).__name__}: {e}"
+            if reason != self._restore_error:
+                if is_connection_error(e) or isinstance(e, PoolTimeout):
+                    log.warning("ROI 복구 목록 조회 재시도: %s", reason)
+                else:
+                    log.exception("ROI 복구 목록 조회 오류, 재시도")
+                self._restore_error = reason
+            return False
+
+        self._pending.update(camera_ids)
+        self._restore_error = None
+        log.info("ROI 복구 목록 조회 성공: 저장된 카메라 %d대", len(camera_ids))
+        return True
+
     async def run(self, client: aiomqtt.Client) -> None:
         """연결당 한 작업에서 순차 발행한다. 재시도 대기 중에도 새 ID를 처리한다."""
         loop = asyncio.get_running_loop()
         retry_at: dict[str, float] = {}
+        restore_at = loop.time()
         while True:
+            # 목록 조회가 실패해도 R-02에서 받은 개별 알림은 계속 처리한다.
+            if restore_at is not None and loop.time() >= restore_at:
+                restore_at = None if await self._restore_pending() else loop.time() + RETRY_INTERVAL
             self._wake.clear()
             now = loop.time()
             ready = [key for key in self._pending if retry_at.get(key, 0) <= now]
             if not ready:
-                deadline = min(retry_at.values(), default=None)
+                deadlines = list(retry_at.values())
+                if restore_at is not None:
+                    deadlines.append(restore_at)
                 try:
-                    async with asyncio.timeout_at(deadline):
+                    async with asyncio.timeout_at(min(deadlines, default=None)):
                         await self._wake.wait()
                 except TimeoutError:
                     pass

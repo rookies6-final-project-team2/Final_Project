@@ -4,6 +4,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.api import cameras
 from app.db.models import Camera
 from app.main import app
+from app.mqtt.publisher import RoiPublisher
 from app.roi_defaults import default_roi_config
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
@@ -26,6 +28,7 @@ async def temporary_cameras(monkeypatch, *configs):
     engine = create_async_engine(os.environ["DATABASE_URL"])
     ids = [f"t-{uuid4().hex[:12]}" for _ in configs]
     monkeypatch.setattr(app.state, "engine", engine, raising=False)
+    monkeypatch.setattr(app.state, "roi_publisher", MagicMock(spec=RoiPublisher), raising=False)
     try:
         async with engine.begin() as conn:
             for camera_id, config in zip(ids, configs):
@@ -98,6 +101,8 @@ def test_replace_rois(monkeypatch, initial):
                     body["rois"].pop()
                 response = await client.put(url(camera), json=body)
                 await check_saved(client, engine, camera, body, response)
+                app.state.roi_publisher.notify.assert_called_once_with(camera)
+                app.state.roi_publisher.notify.reset_mock()
             assert (await client.get(url(other))).json() == original
 
     asyncio.run(run())
@@ -163,6 +168,7 @@ def test_concurrent_saves(monkeypatch, version):
             camera = ids[0]
             if version is not None:
                 assert (await client.put(url(camera), json=payload(None))).status_code == 200
+                app.state.roi_publisher.notify.reset_mock()
 
             # 두 요청 모두 트랜잭션과 연결을 확보한 뒤 실제 저장 쿼리를 시작한다.
             ready = asyncio.Barrier(2)
@@ -177,6 +183,7 @@ def test_concurrent_saves(monkeypatch, version):
             responses = await asyncio.gather(*(client.put(url(camera), json=b) for b in bodies))
             codes = [r.status_code for r in responses]
             assert sorted(codes) == [200, 409]
+            app.state.roi_publisher.notify.assert_called_once_with(camera)
             assert responses[codes.index(409)].json()["error"]["code"] == "CONFIG_CONFLICT"
             winner = codes.index(200)
             await check_saved(client, engine, camera, bodies[winner], responses[winner])
@@ -196,9 +203,11 @@ def test_rollback_after_update(monkeypatch):
         async with temporary_cameras(monkeypatch, {}) as (client, engine, ids):
             camera = ids[0]
             first = await client.put(url(camera), json=payload(None))
+            app.state.roi_publisher.notify.reset_mock()
             monkeypatch.setattr(cameras, "save_roi_config", fail_after_save)
             with pytest.raises(RuntimeError, match="failure after update"):
                 await client.put(url(camera), json=payload(1, 5000))
+            app.state.roi_publisher.notify.assert_not_called()
             await check_saved(client, engine, camera, payload(None), first)
 
     asyncio.run(run())

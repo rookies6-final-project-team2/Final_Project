@@ -68,8 +68,39 @@ def worker(monkeypatch):
     """실제 발행 루프에 조회·발행 대역을 연결한다."""
     read = AsyncMock(return_value=saved())
     monkeypatch.setattr(publisher, "get_saved_roi_config", read)
+    monkeypatch.setattr(publisher, "list_saved_camera_ids", AsyncMock(return_value=[]))
     service = publisher.RoiPublisher(MagicMock(), RoiSettings(0.10, {"cam1": 0.25}))
     return service, read, AsyncMock()
+
+
+def test_restore_retries_without_blocking_notifications(worker, monkeypatch, caplog):
+    """목록 조회 재시도 중에도 저장 알림을 처리하고, 알림이 없던 설정까지 복구한다."""
+    service, read, client = worker
+    monkeypatch.setattr(publisher, "RETRY_INTERVAL", 0.01)
+    listing = AsyncMock(side_effect=[OSError("db"), OSError("db"), ["cam2"]])
+    monkeypatch.setattr(publisher, "list_saved_camera_ids", listing)
+    done = asyncio.Event()
+    attempts = []
+
+    async def publish(topic, payload, **kwargs):
+        attempts.append((topic, listing.await_count))
+        if len(attempts) == 2:
+            done.set()
+
+    async def run():
+        service.notify("cam1")
+        client.publish.side_effect = publish
+        task = asyncio.create_task(service.run(client))
+        await asyncio.wait_for(done.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(run())
+    assert attempts == [("cctv/cam1/config/roi", 1), ("cctv/cam2/config/roi", 3)]
+    assert caplog.text.count("복구 목록 조회 재시도") == 1
+    assert "복구 목록 조회 성공" in caplog.text
 
 
 @pytest.mark.parametrize("changes", [

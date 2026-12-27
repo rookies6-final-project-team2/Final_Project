@@ -1,14 +1,18 @@
-"""R-01·R-02 실제 라우터와 조회·저장 쿼리를 검증한다. DB 연결만 대체한다."""
+"""R-01·R-02 실제 라우터와 쿼리를 검증한다. DB 연결과 발행기는 대체한다."""
 
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import aiomqtt
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.config import MqttSettings, RoiSettings
 from app.main import app
+from app.mqtt import subscriber
+from app.mqtt.publisher import RoiPublisher
 from app.roi_defaults import default_roi_config
 
 
@@ -32,6 +36,7 @@ def query(monkeypatch):
     engine.connect.return_value.__aenter__.return_value = conn
     engine.begin.return_value.__aenter__.return_value = conn
     monkeypatch.setattr(app.state, "engine", engine, raising=False)
+    monkeypatch.setattr(app.state, "roi_publisher", MagicMock(spec=RoiPublisher), raising=False)
     conn.execute.return_value = MagicMock()
     return conn.execute
 
@@ -143,6 +148,10 @@ def payload():
 
 @pytest.mark.parametrize("version", [None, 3])
 def test_save_rois(query, payload, version, monkeypatch):
+    """정상 커밋을 마친 뒤에만 발행기에 카메라 ID를 한 번 넘긴다."""
+    notify = app.state.roi_publisher.notify
+    transaction = app.state.engine.begin.return_value
+    notify.side_effect = lambda camera_id: transaction.__aexit__.assert_awaited_once_with(None, None, None)
     monkeypatch.setattr("app.query.cameras.now_ms", lambda: 1798000000000)
     query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={"config_version": version})
     payload["config_version"] = version
@@ -156,6 +165,51 @@ def test_save_rois(query, payload, version, monkeypatch):
     update_params = update_call.args[0].compile().params
     assert "cam-2" in update_params.values()
     assert update_params["roi_config"] == saved
+    notify.assert_called_once_with("cam-2")
+
+
+def test_failed_commit_does_not_notify(query, payload):
+    """UPDATE가 끝나도 커밋이 실패하면 발행하지 않는다."""
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={})
+    app.state.engine.begin.return_value.__aexit__.side_effect = RuntimeError("commit failed")
+    with pytest.raises(RuntimeError, match="commit failed"):
+        request_rois("PUT", "cam1", json=payload)
+    app.state.roi_publisher.notify.assert_not_called()
+
+
+def test_save_while_broker_unavailable(query, payload, monkeypatch):
+    """브로커 접속 실패로 재접속을 기다리는 동안에도 저장은 200으로 끝난다."""
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config={})
+    service = RoiPublisher(app.state.engine, RoiSettings(0.10, {}))
+    monkeypatch.setattr(app.state, "roi_publisher", service)
+    settings = MqttSettings("broker", 1883, "test", None, None, None)
+
+    async def run():
+        offline = asyncio.Event()
+
+        async def unavailable():
+            offline.set()
+            raise aiomqtt.MqttError("broker offline")
+
+        client = MagicMock()
+        client.__aenter__.side_effect = unavailable
+        monkeypatch.setattr(subscriber, "make_client", lambda settings: client)
+        task = asyncio.create_task(subscriber.run_subscriber(settings, AsyncMock(), publisher=service))
+        try:
+            await asyncio.wait_for(offline.wait(), 1)
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+                response = await asyncio.wait_for(api.put("/api/v1/cameras/cam1/rois", json=payload), 1)
+            assert response.status_code == 200
+            assert response.json()["config_version"] == 1
+            assert response.json()["applied"] is None
+            assert service._pending == {"cam1"}
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("camera_id,ms", [
@@ -168,6 +222,7 @@ def test_invalid_save_skips_db(query, payload, camera_id, ms):
     assert response.json()["error"]["code"] == "INVALID_PARAMETER"
     assert response.json()["error"]["message"]
     query.assert_not_awaited()
+    app.state.roi_publisher.notify.assert_not_called()
 
 
 @pytest.mark.parametrize("schedule,path", [
@@ -246,3 +301,4 @@ def test_save_rejected_without_update(query, payload, row, status, code):
     assert response.json()["error"]["message"]
     query.assert_awaited_once()
     assert query.await_args.args[0].is_select
+    app.state.roi_publisher.notify.assert_not_called()
