@@ -70,13 +70,27 @@ def _roi_response(camera_id: str, config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
-    """미등록 카메라는 None, 설정이 없는 등록 카메라는 시드 기본값을 반환한다."""
+async def get_saved_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
+    """웹 응답 보정 전의 저장값을 읽는다. 미등록은 None, SQL NULL은 빈 설정이다."""
     stmt = select(Camera.roi_config).where(Camera.camera_id == camera_id)
     row = (await conn.execute(stmt)).one_or_none()
     if row is None:
         return None
-    return _roi_response(camera_id, row.roi_config or {})
+    return row.roi_config if row.roi_config is not None else {}
+
+
+async def list_saved_camera_ids(conn: AsyncConnection) -> list[str]:
+    """최초 저장 전 시드를 제외하고 복구할 카메라 ID만 조회한다."""
+    stmt = select(Camera.camera_id).where(
+        Camera.roi_config["config_version"].astext.is_not(None)
+    ).order_by(Camera.camera_id)
+    return list((await conn.execute(stmt)).scalars())
+
+
+async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
+    """미등록 카메라는 None, 설정이 없는 등록 카메라는 시드 기본값을 반환한다."""
+    config = await get_saved_roi_config(conn, camera_id)
+    return None if config is None else _roi_response(camera_id, config)
 
 
 class RoiConfigConflict(Exception):
