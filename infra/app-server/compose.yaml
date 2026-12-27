@@ -54,6 +54,8 @@ services:
       MQTT_USERNAME: backend
       MQTT_PASSWORD: ${MQTT_BACKEND_PASSWORD:?.env 에 MQTT_BACKEND_PASSWORD 를 넣으세요}
       MQTT_CA_PATH: /certs/ca.crt          # 값이 있으면 TLS 로 접속하고 이 CA 로 브로커 인증서를 검증
+      ROI_MIN_CONF: ${ROI_MIN_CONF:-0.10}
+      ROI_MIN_CONF_OVERRIDES: ${ROI_MIN_CONF_OVERRIDES:-}   # 빈 값은 백엔드에서 빈 JSON 객체로 처리
       WEBRTC_BASE_URL: ${WEBRTC_BASE_URL:-}   # C-01 webrtc_url 기준. 예) http://<Elastic IP>/webrtc
       DETECTION_RETENTION_HOURS: ${DETECTION_RETENTION_HOURS:-}
       DETECTION_CLEANUP_INTERVAL_SEC: ${DETECTION_CLEANUP_INTERVAL_SEC:-}
