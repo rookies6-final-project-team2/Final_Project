@@ -1,6 +1,8 @@
 """환경변수 설정. 값은 루트 .env에 두고 .env.example에는 이름만 적는다."""
 
+import json
 import os
+import re
 from dataclasses import dataclass
 
 
@@ -51,6 +53,44 @@ class MqttSettings:
             password=os.environ.get("MQTT_PASSWORD") or None,
             ca_path=os.environ.get("MQTT_CA_PATH") or None,
         )
+
+
+@dataclass(frozen=True)
+class RoiSettings:
+    """이벤트 판정용 common.min_conf 설정. 엔진의 탐지 임계값과 별도로 관리한다."""
+
+    min_conf: float
+    min_conf_overrides: dict[str, float]
+
+    @classmethod
+    def from_env(cls) -> "RoiSettings":
+        """공통값과 사용하지 않는 카메라를 포함한 모든 예외값을 검증한다."""
+        # 이벤트 판정 정의서 D-6: 수집 기간에는 전 카메라에서 0.10을 유지한다.
+        try:
+            min_conf = float(os.environ.get("ROI_MIN_CONF", "").strip() or "0.10")
+        except ValueError as e:
+            raise RuntimeError("ROI_MIN_CONF는 숫자여야 합니다.") from e
+        if not 0 <= min_conf <= 1:
+            raise RuntimeError("ROI_MIN_CONF는 0~1 범위여야 합니다.")
+
+        try:
+            overrides = json.loads(os.environ.get("ROI_MIN_CONF_OVERRIDES", "").strip() or "{}")
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"ROI_MIN_CONF_OVERRIDES JSON 형식 오류: {e}") from e
+        if not isinstance(overrides, dict):
+            raise RuntimeError("ROI_MIN_CONF_OVERRIDES는 카메라별 값을 담은 JSON 객체여야 합니다.")
+
+        for camera_id, value in overrides.items():
+            if not re.fullmatch(r"[a-z0-9-]+", camera_id):
+                raise RuntimeError(f"ROI_MIN_CONF_OVERRIDES 카메라 ID 형식 오류: {camera_id!r}")
+            if type(value) not in (int, float) or not 0 <= value <= 1:
+                raise RuntimeError(f"ROI_MIN_CONF_OVERRIDES[{camera_id}]는 0~1 범위의 숫자여야 합니다.")
+            overrides[camera_id] = float(value)
+        return cls(min_conf=min_conf, min_conf_overrides=overrides)
+
+    def min_conf_for(self, camera_id: str) -> float:
+        """카메라별 판정 최소 신뢰도를 반환하고, 지정되지 않은 카메라는 공통값을 쓴다."""
+        return self.min_conf_overrides.get(camera_id, self.min_conf)
 
 
 @dataclass(frozen=True)
