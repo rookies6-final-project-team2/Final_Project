@@ -36,6 +36,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01, R-01 (DB 필요) |
 | `tests/test_rois_api.py`, `tests/test_roi_validation.py` | R-01·R-02 응답, 저장 요청 검증 및 오류 처리 (DB 없이 실행) |
 | `tests/test_rois_db.py` | R-02 전체 교체·동시 저장·롤백 및 R-01 재조회 (PostgreSQL 필요) |
+| `tests/test_roi_mqtt.py` | R-02 저장부터 MQTT 재접속·백엔드 재기동 복구까지 검증 (로컬 PostgreSQL과 Mosquitto 필요) |
 | `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
 | `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
@@ -274,6 +275,32 @@ python -m pytest -q tests/test_roi_settings.py tests/test_roi_publisher.py tests
 
 `DATABASE_URL`이 없으면 DB 통합 테스트는 생략된다. 통합 테스트는 임시 카메라
 (`t-*`)를 등록하고 종료 시 해당 행만 삭제한다. 동시 저장 검증에는 독립된 연결 두 개가 필요하다.
+
+### ROI 발행·장애 복구 통합 테스트
+
+기존 Docker PostgreSQL(5432, `app` DB)과 Mosquitto(1883)를 실행한 상태에서
+`backend` 가상환경을 사용한다. `DATABASE_URL`은 위 DB 테스트와 같은 로컬 주소로 설정한다.
+두 변수 중 하나라도 없으면 이 통합 테스트를 건너뛴다. 호스트는 `127.0.0.1` 또는 `localhost`만 허용한다.
+
+```powershell
+# backend 폴더에서 실행. TEST_MQTT_HOST는 이 테스트를 실행할 때만 지정한다.
+$env:TEST_MQTT_HOST = "127.0.0.1"
+try {
+    python -m pytest -q -rs -s tests/test_roi_mqtt.py
+} finally {
+    Remove-Item Env:TEST_MQTT_HOST
+}
+```
+
+테스트는 임시 카메라 한 대를 등록하고 해당 ID로 복구 목록과 발행 토픽을 제한한다.
+공유 브로커는 계속 실행하며 전용 Client ID로 중복 접속해 테스트 연결만 끊는다.
+신규 구독자로 최초·수정 저장, 연결 중단 중 연속 저장, retained 유실 후 재접속과
+백엔드 lifespan 재시작 시의 전체 설정을 확인한다. DB 원본과 버전·시각도 비교한다.
+
+정상 종료와 테스트 실패 시 임시 토픽에만 빈 retained 메시지를 보내 제거를 확인하고
+임시 카메라 행을 삭제한다. 프로세스를 강제 종료했다면 실행 로그에서 임시 ID를 먼저 확인한다.
+그 ID의 `cctv/{camera_id}/config/roi` retained와 `cameras` 행만 정리한다.
+접두어로 일괄 삭제하거나 브로커·DB 전체를 초기화하지 않는다.
 
 ## 환경변수
 
