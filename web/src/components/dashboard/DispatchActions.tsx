@@ -22,7 +22,9 @@ function DispatchActions({ checkedCount, onReject, onDispatch }: DispatchActions
       {/* 제목 아래 남는 높이를 3 : 1로 나눈다. 1쪽은 최소 16px */}
       <div aria-hidden className="min-h-3 flex-[3] side-short:h-3 side-short:flex-none" />
       <div className="flex flex-col">
-        <p className="text-xs font-medium text-ivory">✓ 선택한 이벤트 {checkedCount}건을 함께 처리합니다.</p>
+        <p className="text-xs font-medium text-ivory">
+          ✓ 선택한 이벤트 {checkedCount}건을 {checkedCount === 1 ? '처리합니다.' : '함께 처리합니다.'}
+        </p>
         <div className="mt-4 grid grid-cols-2 gap-2 side-short:mt-3">
           <button
             type="button"

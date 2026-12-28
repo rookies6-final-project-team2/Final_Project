@@ -176,7 +176,7 @@ function GroupBody({
           <div
             key={`bundle-${seg.bundle.eventIds[0]}`}
             role="group"
-            aria-label={`연쇄 ${seg.items.length}건 · ${seg.bundle.cameraId}`}
+            aria-label={`동시 발생 ${seg.items.length}건 · ${seg.bundle.cameraId}`}
           >
             {seg.items.map((item, i) =>
               renderRow(item, {

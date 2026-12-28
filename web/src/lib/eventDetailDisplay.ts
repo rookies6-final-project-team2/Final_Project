@@ -126,7 +126,7 @@ export function appearanceText(
   if (typeof description === 'string' && description.trim() !== '') return { text: description, muted: false }
   if (appearanceStatus === 'PENDING') return { text: '생성 중', muted: true }
   if (appearanceStatus === 'FAILED' || appearanceStatus === 'TIMEOUT') {
-    return { text: '인상착의를 만들지 못했습니다', muted: true }
+    return { text: '인상착의를 만들지 못했습니다.', muted: true }
   }
   return { text: '—', muted: true }
 }

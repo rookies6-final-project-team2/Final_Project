@@ -18,9 +18,9 @@ interface LabelVideoPanelProps {
  */
 const RESERVED_HEIGHT = 540
 
-// 영상 (화면설계서 W-05 #4): 녹화본, 이벤트 대상 1명의 bbox, [재생]·진행 막대, [근거 스냅샷 보기]
+// 영상 (화면설계서 W-05 #4): 녹화 영상, 이벤트 대상 1명의 bbox, [재생]·진행 막대, [근거 스냅샷 보기]
 // 녹화 영상은 W-03 부품을 그대로 쓴다(E-02 clip.url 우선, 없으면 E-04 / E-03 대상 bbox)
-// W-05는 탐지 박스를 항상 그리고 감시 구역(ROI)은 그리지 않는다. "탐지 박스"·"감시 구역" 토글도 두지 않는다(12/17 팀 결정)
+// W-05는 탐지 박스를 항상 그리고 감시 구역(ROI)은 그리지 않는다. "탐지 박스"·"ROI 표시" 토글도 두지 않는다(12/17 팀 결정)
 // [근거 스냅샷 보기]를 누르면 같은 자리에 W-01 근거 스냅샷(E-02 snapshot·bbox)을 보이고, 다시 누르면 녹화 영상으로 돌아간다
 // 항목이 바뀌면 감싼 쪽이 key로 새로 만들어 녹화 영상으로 돌아간다
 function LabelVideoPanel({ query, detail }: LabelVideoPanelProps) {
@@ -30,7 +30,7 @@ function LabelVideoPanel({ query, detail }: LabelVideoPanelProps) {
     <section aria-label="녹화 영상" className="flex flex-col gap-3 rounded-xl border border-line2 bg-panel p-3.5">
       <div className="flex items-center gap-3">
         <p className="min-w-0 truncate text-[13px] text-mute">
-          {showSnapshot ? '근거 스냅샷' : '녹화본'} · {detail.camera_name ?? detail.camera_id} ·{' '}
+          {showSnapshot ? '근거 스냅샷' : '녹화 영상'} · {detail.camera_name ?? detail.camera_id} ·{' '}
           {cameraModeLabel(detail.is_ir)}
         </p>
         <button

@@ -37,6 +37,12 @@
  */
 @custom-variant side-short (@container side-column (max-height: 479px));
 
+/*
+ * 화면 높이가 1000px 이상일 때 (예: 1920×1080 전체 화면)
+ * 이벤트 상세 오른쪽 카드의 간격을 넓힌다. 그보다 낮으면 출동 정보까지 스크롤 없이 보이도록 좁게 둔다
+ */
+@custom-variant screen-tall (@media (min-height: 1000px));
+
 /* 상자 안 세로 스크롤바: 얇고 어둡게 (다크 테마) */
 @utility scroll-thin {
   scrollbar-width: thin;

@@ -22,11 +22,11 @@ export type ClipPlayback =
 
 /** 화면설계서 6장 */
 export const CLIP_MESSAGES = {
-  recording: '녹화를 반영하는 중입니다',
-  expired: '보관 기간이 지나 영상이 없습니다',
-  unavailable: '이 구간의 녹화가 없습니다',
+  recording: '녹화를 반영하는 중입니다.',
+  expired: '보관 기간이 지나 영상이 없습니다.',
+  unavailable: '이 구간의 녹화가 없습니다.',
   /** 화면설계서 8장 #3: clip.url이 없고 E-04가 502 */
-  serverOff: '영상 서버가 꺼져 있어 지금은 재생할 수 없습니다',
+  serverOff: '영상 서버가 꺼져 있어 지금은 재생할 수 없습니다.',
   /** TODO(임시 문구, #85): 그 밖의 재생 실패는 문서에 없다 */
   failed: '영상을 불러오지 못했습니다.',
   /** TODO(임시 문구, #85): clip이 없을 때는 문서에 없다 */

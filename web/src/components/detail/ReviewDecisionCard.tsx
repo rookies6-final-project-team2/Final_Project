@@ -58,6 +58,7 @@ function ReviewDecisionCard({ detail }: ReviewDecisionCardProps) {
       titleId="review-decision-title"
       title="관제 판단"
       badge={<StatusChip label={state.chip.label} tone={state.chip.tone} />}
+      dense
     >
       {state.kind === 'waiting' ? (
         <div className="grid grid-cols-2 gap-2">

@@ -26,7 +26,7 @@ interface EventClipPlayerProps {
   /** 영상 위아래에 놓이는 다른 요소의 높이 합(px). 화면마다 달라 감싼 쪽이 준다. 기본은 W-03 배치 */
   reservedHeight?: number
   /**
-   * "탐지 박스"·"감시 구역" 켜고 끄기를 보일지. 기본 true(W-03)
+   * "탐지 박스"·"ROI 표시" 켜고 끄기를 보일지. 기본 true(W-03)
    * false면 토글 없이 탐지 박스를 항상 그린다(W-05 라벨 검토, 12/17 팀 결정). 감시 구역은 roi를 넘긴 경우에만 그린다
    */
   showOverlayToggles?: boolean
@@ -34,11 +34,11 @@ interface EventClipPlayerProps {
 
 /**
  * 영상·시간축·컨트롤 묶음의 폭. 넓은 화면에서도 첫 화면에 다 보이도록 영상 높이를 화면 높이 기준으로 줄이고 가운데에 둔다
- * 300px = 영상 위(헤더 60 + 본문 여백 24 + 이동 경로·제목 약 58 + 간격 20 + 패널 안쪽 14 ≈ 176)
- *       + 영상 아래(간격 · 시간축 약 50 · 재생 컨트롤 36 · 패널 안쪽 14 ≈ 100) + 아래 여백 24
- * 1440×900에서는 상한(1067px)이 왼쪽 열(약 926px)보다 넓어 Figma 배치 그대로다. 아주 낮은 창에서도 560px보다 작아지지 않는다
+ * 324px = 영상 위(헤더 60 + 본문 여백 24 + 이동 경로·제목 약 52 + 간격 20 + 패널 안쪽 15 ≈ 171)
+ *       + 영상 아래(간격 · 두 줄 시간축 · 재생 컨트롤 36 · 패널 안쪽 15 ≈ 129) + 아래 여백 24
+ * 1440×900에서는 상한(1024px)이 왼쪽 열(약 926px)보다 넓어 Figma 배치 그대로다. 아주 낮은 창에서도 560px보다 작아지지 않는다
  */
-const W03_RESERVED_HEIGHT = 300
+const W03_RESERVED_HEIGHT = 324
 
 function columnStyle(reservedHeight: number): CSSProperties {
   return { width: `min(100%, max(560px, calc((100dvh - ${reservedHeight}px) * 16 / 9)))` }
@@ -55,7 +55,7 @@ const FAILURE_MESSAGES: Record<ClipFailure, string> = {
   recording: CLIP_MESSAGES.recording,
   expired: CLIP_MESSAGES.expired,
   unavailable: CLIP_MESSAGES.unavailable,
-  segment_changed: '구간 목록을 다시 불러오는 중입니다',
+  segment_changed: '구간 목록을 다시 불러오는 중입니다.',
   server_off: CLIP_MESSAGES.serverOff,
   failed: CLIP_MESSAGES.failed,
 }
@@ -363,7 +363,7 @@ function EventClipPlayer({
                 onChange={(e) => setShowRoi(e.target.checked)}
                 className="size-3.5 accent-ivory"
               />
-              감시 구역
+              ROI 표시
             </label>
           </div>
         )}

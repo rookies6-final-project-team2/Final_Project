@@ -24,7 +24,12 @@ function DispatchInfoCard({ detail, dispatch }: DispatchInfoCardProps) {
   const assignee = assigneeLabel(dispatch)
 
   return (
-    <DetailCard titleId="dispatch-info-title" title="출동 정보" badge={<StatusChip label={status.label} tone={status.tone} />}>
+    <DetailCard
+      titleId="dispatch-info-title"
+      title="출동 정보"
+      badge={<StatusChip label={status.label} tone={status.tone} />}
+      dense
+    >
       <DispatchStepper steps={steps} />
       <InfoRows
         rows={[
