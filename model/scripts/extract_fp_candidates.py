@@ -8,10 +8,13 @@ DetectionAdapter와 같은 imgsz·중복 박스 제거), 프레임마다 아래 
 사람인지 오탐인지는 검수에서 정하므로 conf 0.30 이상도 normal_conf로 뽑는다.
 
 박스별 사유(box_reason): 박스마다 아래 중 하나
-  fixed        같은 카메라에서 IoU 0.7 이상으로 같은 위치에 있는 박스가 30분 이상 떨어진 시각에 다시 나옴
+  fixed        같은 카메라에서 IoU 0.7 이상으로 같은 자리에 있는 박스가 2분 넘게 끊기지 않고 30분 이상 계속 나옴.
+               같은 자리를 마지막으로 본 뒤 2분을 넘겨 다시 나오면 처음 본 시각부터 다시 센다.
+               30분 넘게 앉아 있는 사람도 fixed가 될 수 있다(사람인지 오탐인지는 검수에서 정한다)
   low_conf     fixed가 아니고 conf가 0.10 이상 0.30 미만
   normal_conf  fixed가 아니고 conf가 0.30 이상
   (fixed 박스는 conf를 보지 않는다. conf가 0.10 미만인 박스는 --conf를 낮췄을 때만 생기며 box_reason이 비어 있다)
+  (--every가 2분보다 크면 같은 자리가 항상 끊긴 것으로 계산돼 fixed를 알 수 없으므로 오류로 끝낸다)
 프레임별 사유(reasons): 위 세 가지 중 프레임 안에 해당 박스가 있는 것 + 빈 시간대 사유
   empty_box    --notes 에서 type이 empty(사람 없음)인 시간에 박스가 있음
   background   empty 시간인데 박스가 없음
@@ -68,7 +71,8 @@ NOTE_TYPES = ("empty", "person", "object")
 
 # 아래 기준값은 작업 요청 사양이다. 같은 위치(IoU)·시간 간격·conf 구간은 실제 녹화본을 보고 조정한다.
 FIXED_IOU = 0.7                      # 같은 위치로 보는 박스 겹침
-FIXED_GAP_MS = 30 * 60 * 1000        # 이만큼 이상 떨어진 시각에 같은 위치가 다시 나오면 fixed
+FIXED_GAP_MS = 30 * 60 * 1000        # 같은 자리를 처음 본 뒤 이만큼 이상 지나면 fixed
+FIXED_MAX_GAP_MS = 2 * 60 * 1000     # 같은 자리를 마지막으로 본 뒤 이 안에 다시 나오면 계속 있는 것으로 봄(넘으면 처음부터 다시 셈)
 LOW_CONF_MIN = 0.10                  # 이 이상 NORMAL_CONF 미만이면 low_conf (엔진 운영 conf와 같은 하한)
 NORMAL_CONF = 0.30                   # 이 이상이면 normal_conf. 사람인지 오탐인지는 검수에서 정하므로 낮게 둠
 SAME_SCENE_IOU = 0.8                 # 직전 저장 장면과 같은 장면으로 보는 박스 겹침
@@ -226,29 +230,37 @@ def same_scene(prev_boxes, boxes, thr=SAME_SCENE_IOU):
 
 
 class FixedMemory:
-    """카메라 하나에서 본 박스 위치를 기억해, 같은 위치가 30분 이상 뒤에 다시 나오는지 확인한다."""
+    """카메라 하나에서 본 박스 자리를 기억해, 같은 자리에 박스가 끊기지 않고 30분 이상 나오는지 확인한다."""
 
-    def __init__(self, iou_thr=FIXED_IOU, gap_ms=FIXED_GAP_MS):
-        """iou_thr 이상 겹치면 같은 위치, gap_ms 이상 떨어져 있으면 fixed."""
+    def __init__(self, iou_thr=FIXED_IOU, gap_ms=FIXED_GAP_MS, max_gap_ms=FIXED_MAX_GAP_MS):
+        """iou_thr 이상 겹치면 같은 자리. 처음 본 뒤 gap_ms 이상 지나면 fixed, 마지막으로 본 뒤 max_gap_ms를 넘기면 끊긴 것."""
         self.iou_thr = iou_thr
         self.gap_ms = gap_ms
+        self.max_gap_ms = max_gap_ms
         self._boxes = np.zeros((256, 4))
-        self._first = np.zeros(256, dtype=np.int64)  # 위치를 처음 본 시각
+        self._first = np.zeros(256, dtype=np.int64)  # 이어서 보이기 시작한 시각
+        self._last = np.zeros(256, dtype=np.int64)   # 마지막으로 본 시각
         self._n = 0
 
     def check(self, box, ts_ms):
-        """같은 위치를 gap_ms 이상 전에 본 적이 있으면 True. 새 위치면 기억에 넣는다."""
+        """같은 자리에서 gap_ms 이상 끊김 없이 보였으면 True. 새 자리면 기억에 넣는다."""
         b = np.asarray(box[:4], dtype=float)
         if self._n:
-            same = _iou_many(self._boxes[:self._n], b) >= self.iou_thr
-            if same.any():
-                # 처음 본 위치는 바꾸지 않아 조금씩 밀려도 같은 위치로 이어붙지 않는다
-                return bool((ts_ms - self._first[:self._n][same] >= self.gap_ms).any())
+            same = np.flatnonzero(_iou_many(self._boxes[:self._n], b) >= self.iou_thr)
+            if len(same):
+                # 마지막으로 본 뒤 max_gap_ms 이내면 이어서 보인 것이라 마지막 시각만 갱신하고,
+                # 그보다 오래 끊겼으면 처음 본 시각도 지금으로 다시 잡는다(자리 기준 상자는 그대로라 밀려도 이어붙지 않음)
+                broken = same[ts_ms - self._last[same] > self.max_gap_ms]
+                self._first[broken] = ts_ms
+                self._last[same] = ts_ms
+                return bool((ts_ms - self._first[same] >= self.gap_ms).any())
         if self._n == len(self._boxes):
             self._boxes = np.vstack([self._boxes, np.zeros_like(self._boxes)])
             self._first = np.concatenate([self._first, np.zeros_like(self._first)])
+            self._last = np.concatenate([self._last, np.zeros_like(self._last)])
         self._boxes[self._n] = b
         self._first[self._n] = ts_ms
+        self._last[self._n] = ts_ms
         self._n += 1
         return False
 
@@ -489,6 +501,8 @@ def find_videos(raw, camera, date_str=None):
 
 def _load_nested_keep_indices():
     """engine/app/box_filter.py의 중복 박스 제거 함수를 파일 경로로 불러온다(엔진 코드를 그대로 씀)."""
+    # 주의: 엔진의 engine/app/box_filter.py 파일 이름이나 nested_keep_indices 함수가 바뀌면 이 스크립트도 함께 고쳐야 한다.
+    # 엔진과 같은 중복 박스 제거를 쓰려고 import하지 않고 파일 경로로 직접 불러온다(model 폴더는 engine을 패키지로 보지 않음).
     path = os.path.join(ROOT, "engine", "app", "box_filter.py")
     spec = importlib.util.spec_from_file_location("engine_box_filter", path)
     module = importlib.util.module_from_spec(spec)
@@ -568,7 +582,7 @@ def collect_candidates(videos, detect, notes, every_ms, date_str=None, limit_ms=
                 out.inferred[(camera, kst_date_str(ts))] += 1
                 for b in boxes:
                     out.conf_all[conf_bin(b[4])] += 1
-                # 위치 기억은 후보가 아닌 프레임도 모두 갱신해야 30분 전 기록이 남는다
+                # 위치 기억은 후보가 아닌 프레임도 모두 갱신해야 같은 자리가 이어서 보인 시간을 셀 수 있다
                 fixed_flags = [fixed.check(b, ts) for b in boxes]
                 box_reasons = classify_boxes(boxes, fixed_flags)
                 empty_time = "empty" in note_types_at(notes, camera, ts)
@@ -707,7 +721,7 @@ def parse_args(argv=None):
     ap.add_argument("--date", help="처리할 KST 날짜 (YYYY-MM-DD). 없으면 모두")
     # imgsz 기본값은 DetectionAdapter.IMGSZ와 같게 둔다. conf 기본값 0.10은 엔진 기본값(get_detection_conf)과 같지만
     # DETECTION_CONF 환경변수는 읽지 않는다: 엔진 임계값을 올려도 낮은 conf 후보를 계속 모으기 위함
-    ap.add_argument("--every", type=float, default=2.0, help="추론 간격(초)")
+    ap.add_argument("--every", type=float, default=2.0, help="추론 간격(초). 같은 자리 끊김 기준(2분) 때문에 120 이하")
     ap.add_argument("--imgsz", type=int, default=960)
     ap.add_argument("--conf", type=float, default=0.10, help="탐지 임계값 (엔진의 DETECTION_CONF 환경변수와 무관)")
     ap.add_argument("--max-per-reason", type=int, default=200,
@@ -716,6 +730,10 @@ def parse_args(argv=None):
     args = ap.parse_args(argv)
     if args.every <= 0:
         ap.error("--every는 0보다 커야 함")
+    if args.every * 1000 > FIXED_MAX_GAP_MS:
+        limit_s = FIXED_MAX_GAP_MS // 1000
+        ap.error(f"--every({args.every:g}초)가 {limit_s}초보다 크면 같은 자리 박스가 항상 끊긴 것으로 계산돼 "
+                 f"fixed를 판정할 수 없음. --every를 {limit_s}초 이하로 줄여 주세요")
     if args.max_per_reason < 1:
         ap.error("--max-per-reason은 1 이상이어야 함")
     if args.limit_minutes is not None and args.limit_minutes <= 0:

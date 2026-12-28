@@ -161,10 +161,13 @@ python scripts/extract_fp_candidates.py ... --limit-minutes 10   # 시험용: �
 ```
 
 - `--notes` CSV 열: `camera,date,start,end,type,memo` (시각은 KST, `type`은 `empty`(사람 없음)·`person`·`object`, 판정에는 `empty`만 씀)
-- 박스별 사유(`box_reason`): `fixed`(같은 위치가 30분 이상 뒤에 다시 나옴), 나머지는 conf로 `low_conf`(0.10~0.30 미만)·`normal_conf`(0.30 이상). fixed 박스는 conf 판단에서 뺀다. 사람인지 오탐인지는 검수에서 정한다
+- 박스별 사유(`box_reason`): `fixed`(IoU 0.7 이상인 같은 자리 박스가 2분 넘게 끊기지 않고 30분 이상 계속 나옴. 같은 자리를 마지막으로 본 뒤 2분을 넘겨 다시 나오면 처음부터 다시 센다. **30분 넘게 앉아 있는 사람도 fixed가 될 수 있다**), 나머지는 conf로 `low_conf`(0.10~0.30 미만)·`normal_conf`(0.30 이상). fixed 박스는 conf 판단에서 뺀다. 사람인지 오탐인지는 검수에서 정한다
 - 프레임 사유(`reasons`): 위 세 가지 중 해당하는 것 전부 + 빈 시간대 사유 `empty_box`(empty 시간에 박스 있음)·`background`(empty 시간에 박스 없음)
 - 5분 중복 제거와 `--max-per-reason`(카메라·날짜·사유별, 시간대별로 고르게)은 사유마다 따로 적용하고 고른 것을 합친다. 여러 사유로 뽑힌 이미지는 한 번만 저장하므로 사유별 장수의 합이 이미지 수보다 클 수 있다. 자세한 기준은 스크립트 맨 위 설명
 - 출력: `images/`(원본), `labels/`(YOLO 초안, conf 없음), `preview/`(박스·conf 표시), `boxes.csv`(박스마다 한 줄, `box_reason` 열 포함, `verdict`·`fp_type`은 사람이 채움), `summary.txt`(사유별 장수와 중복 없는 이미지 수). 출력 폴더가 비어 있지 않으면 덮어쓰지 않고 오류로 끝난다
+- `--every`는 120초(2분) 이하여야 한다. 더 크면 같은 자리가 항상 끊긴 것으로 계산돼 fixed를 알 수 없어 오류로 끝난다
+- 녹화 파일 이름을 UTC 시각으로 읽는다. MediaMTX 컨테이너 시간대를 KST로 바꾸면 파일 이름이 KST로 만들어져 시각이 9시간 어긋난다
+- 결과 이미지(`images`, `preview`)에 교육생이 찍혀 있으므로 `--out` 폴더는 팀 드라이브에만 두고 저장소에 올리지 않는다
 - 녹화본·이미지는 저장소에 올리지 않는다(`.gitignore`). 시험: `cd model && python -m pytest tests -q`
 
 ## 결과

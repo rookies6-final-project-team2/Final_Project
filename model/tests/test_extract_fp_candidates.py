@@ -253,41 +253,96 @@ def test_every_frame_with_a_box_at_or_above_0_10_has_a_box_reason():
             assert reasons == []
 
 
-# ---------- 같은 위치(fixed) ----------
+# ---------- 같은 자리(fixed) ----------
 
-def test_fixed_needs_30_minutes_between_same_position():
+SPOT = (100, 100, 200, 300)   # 같은 자리를 나타내는 박스
+
+
+def feed(memory, times_ms, box=SPOT):
+    """같은 박스를 시각마다 넣고 fixed 판정 목록을 돌려준다."""
+    return [memory.check(box, t) for t in times_ms]
+
+
+def test_fixed_after_30_minutes_without_a_break():
     memory = fp.FixedMemory()
-    b = (100, 100, 200, 300)
-    assert memory.check(b, 0) is False                       # 처음 본 위치
-    assert memory.check(b, 29 * MIN + 59_999) is False
-    assert memory.check(b, 30 * MIN) is True                 # 정확히 30분
-    assert memory.check((300, 100, 400, 300), 40 * MIN) is False   # 다른 위치(IoU 0)는 새 위치
-    assert memory.check((300, 100, 400, 300), 80 * MIN) is True
+    got = feed(memory, [i * MIN for i in range(32)])          # 매분 한 번씩 31분까지
+    assert got == [False] * 30 + [True, True]                 # 처음 본 뒤 정확히 30분째부터 fixed
+
+
+def test_two_sightings_far_apart_are_not_fixed():
+    memory = fp.FixedMemory()
+    assert memory.check(SPOT, 0) is False
+    assert memory.check(SPOT, 40 * MIN) is False              # 40분 뒤 같은 자리지만 중간에 오래 끊겼음
+    assert memory.check(SPOT, 41 * MIN) is False              # 끊긴 뒤 다시 센 지 1분
+    assert memory.check(SPOT, 80 * MIN) is False
+
+
+def test_gap_of_exactly_two_minutes_still_counts_as_continuous():
+    memory = fp.FixedMemory()
+    got = feed(memory, [i * 2 * MIN for i in range(16)])      # 정확히 2분 간격으로 0, 2, 4, ..., 30분
+    assert got[-1] is True and not any(got[:-1])              # 이어진 것으로 보아 30분째에 fixed
+
+
+def test_gap_over_two_minutes_restarts_counting_every_time():
+    memory = fp.FixedMemory()
+    step = 2 * MIN + 1                                        # 2분보다 1ms 길게 끊김
+    assert not any(feed(memory, [i * step for i in range(40)]))   # 약 80분 동안 한 번도 fixed가 아님
+
+
+def test_fixed_again_when_it_continues_for_30_minutes_after_a_break():
+    memory = fp.FixedMemory()
+    assert memory.check(SPOT, 0) is False
+    got = feed(memory, [40 * MIN + k * 2 * MIN for k in range(16)])   # 40분에 다시 나와 2분마다 70분까지
+    assert got[0] is False                                    # 처음 본 시각(0분) 기준이면 40분에 fixed였을 자리
+    assert got[-1] is True and not any(got[:-1])              # 끊긴 뒤 다시 센 70분째(40분 + 30분)에 fixed
+
+
+def test_box_after_a_long_break_is_normal_conf_or_low_conf_not_fixed():
+    memory = fp.FixedMemory()
+    memory.check((100, 100, 200, 300, 0.9), 0)
+    flag = memory.check((100, 100, 200, 300, 0.9), 40 * MIN)
+    assert fp.classify_boxes([(100, 100, 200, 300, 0.9)], [flag]) == ["normal_conf"]
+    flag = memory.check((100, 100, 200, 300, 0.2), 41 * MIN)
+    assert fp.classify_boxes([(100, 100, 200, 300, 0.2)], [flag]) == ["low_conf"]
 
 
 def test_fixed_iou_threshold_is_inclusive():
-    memory = fp.FixedMemory()
-    memory.check((0, 0, 10, 10), 0)
-    assert memory.check((0, 0, 10, 7), 31 * MIN) is True     # IoU 0.7
-    memory2 = fp.FixedMemory()
-    memory2.check((0, 0, 10, 10), 0)
-    assert memory2.check((0, 0, 10, 6.9), 31 * MIN) is False  # IoU 0.69는 다른 위치
+    a = (0, 0, 10, 10)
+
+    def run(second):
+        memory = fp.FixedMemory()
+        memory.check(a, 0)
+        return [memory.check(second, i * MIN) for i in range(1, 31)]
+
+    assert run((0, 0, 10, 7))[-1] is True       # IoU 0.7이면 같은 자리 → 처음 본 0분부터 30분째에 fixed
+    assert run((0, 0, 10, 6.9))[-1] is False    # IoU 0.69는 다른 자리 → 1분에 새로 시작해 30분 시점에는 29분째
 
 
 def test_fixed_does_not_chain_small_drifts():
     memory = fp.FixedMemory()
-    a, b = (0, 0, 100, 100), (10, 0, 110, 100)               # IoU 0.82
-    assert memory.check(a, 0) is False
-    assert memory.check(b, 20 * MIN) is False                # a와 같은 위치지만 20분이라 아직 아님
-    assert memory.check(b, 31 * MIN) is True                 # 처음 본 위치(a)는 그대로라 31분 전과 이어짐
+    # 1분마다 1px씩 밀리는 박스: 17px까지만 처음 자리와 같은 자리이고, 그 뒤는 새 자리라 어느 자리도 30분을 못 채움
+    assert not any(memory.check((i, 0, 100 + i, 100), i * MIN) for i in range(45))
+
+
+def test_fixed_if_any_matching_spot_is_old_enough():
+    memory = fp.FixedMemory()
+    e1, e2, b = (0, 0, 100, 100), (30, 0, 130, 100), (15, 0, 115, 100)   # b는 e1·e2와 IoU 0.7 이상, e1·e2끼리는 아님
+    memory.check(e1, 0)                                     # 먼저 기억된 e1은 0분에 한 번 보고 끊김
+    for t in range(10, 35):
+        memory.check(e2, t * MIN)                           # 나중에 기억된 e2는 10분부터 매분 계속 봄
+    assert memory.check(b, 35 * MIN) is False               # e2 25분째, e1은 오래 끊겨 새로 시작
+    for t in range(36, 41):
+        memory.check(e2, t * MIN)
+    assert memory.check(b, 41 * MIN) is True                # e2가 31분째라 fixed (먼저 기억된 e1만 보면 놓침)
 
 
 def test_fixed_memory_grows_past_initial_capacity():
     memory = fp.FixedMemory()
     for i in range(600):
         assert memory.check((i * 100, 0, i * 100 + 50, 50), i) is False
-    assert memory._n == 600
-    assert memory.check((0, 0, 50, 50), 31 * MIN) is True
+    assert memory._n == 600 and len(memory._last) >= 600
+    got = feed(memory, [i * MIN for i in range(1, 31)], box=(0, 0, 50, 50))   # 처음 자리를 매분 다시 봄
+    assert got[-1] is True and not any(got[:-1])            # 0분에 처음 본 뒤 30분째에 fixed
 
 
 # ---------- 5분 중복 제거 ----------
@@ -527,12 +582,23 @@ def test_non_empty_out_dir_is_an_error_and_untouched(tmp_path):
     assert [p.name for p in out.iterdir()] == ["keep.txt"]
 
 
-@pytest.mark.parametrize("extra", [["--every", "0"], ["--max-per-reason", "0"], ["--limit-minutes", "0"],
-                                   ["--date", "2026/12/28"]])
+@pytest.mark.parametrize("extra", [["--every", "0"], ["--every", "121"], ["--max-per-reason", "0"],
+                                   ["--limit-minutes", "0"], ["--date", "2026/12/28"]])
 def test_bad_options_are_rejected(tmp_path, extra):
     with pytest.raises(SystemExit) as e:
         fp.parse_args(["--raw", "r", "--model", "m", "--out", str(tmp_path / "o")] + extra)
     assert e.value.code == 2
+
+
+def test_every_longer_than_the_fixed_max_gap_is_an_error_with_a_hint(capsys):
+    base = ["--raw", "r", "--model", "m", "--out", "o"]
+    with pytest.raises(SystemExit) as e:
+        fp.parse_args(base + ["--every", "120.5"])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "120초" in err and "fixed" in err and "--every" in err      # 왜 안 되는지와 얼마로 줄일지 안내
+    assert fp.parse_args(base + ["--every", "120"]).every == 120.0    # 정확히 2분은 허용
+    assert fp.FIXED_MAX_GAP_MS == 120_000
 
 
 # ---------- 시험 영상으로 전체 흐름 ----------
@@ -736,29 +802,44 @@ def test_end_to_end_without_notes_has_no_empty_reasons(raw_dir, tmp_path):
     assert "background" not in text and "empty_box" not in text.split("[추론한 프레임 수]")[0]
 
 
-# ---------- 고정 박스가 모든 프레임에 있는 영상 ----------
+# ---------- 고정 박스가 오래 이어지다 끊기는 영상 ----------
 
-FIXED_BOX = (100, 50, 160, 200, 0.90)    # 두 번째 파일(1시간 뒤)부터 fixed
+F_BOX = (100, 50, 160, 200, 0.90)
 LOW1 = (200, 100, 250, 230, 0.15)
 LOW2 = (30, 120, 80, 230, 0.18)
-MID = (200, 100, 250, 230, 0.45)         # LOW1과 같은 위치지만 3초 뒤라 fixed가 아니고 conf는 0.30 이상
-FIXED_SEQ = {
-    **{("A", k): [FIXED_BOX] for k in range(6)},
-    ("B", 0): [FIXED_BOX],
-    ("B", 1): [FIXED_BOX, LOW1],
-    ("B", 2): [FIXED_BOX],
-    ("B", 3): [FIXED_BOX, LOW2],
-    ("B", 4): [FIXED_BOX, MID],
-    ("B", 5): [FIXED_BOX],
-}
-# 파일 A: 09:00:00 KST부터 6초(샘플 6개), 파일 B: 10:00:00 KST부터 6초. 샘플 간격 1초
+MID = (260, 20, 310, 150, 0.45)          # 고정 박스와 다른 자리의 conf 0.30 이상 박스
+
+# 파일 i는 시작 후 120*i초(09:00:00 KST 기준)에 있고 2초짜리라 샘플이 0초·1초에 2개(--every 1).
+# 파일 사이는 119초라 2분 안에 이어지고, F_BOX는 파일 0~17(0~2041초)에 계속 보이다가 파일 18(4440초)에서 오래 끊긴 뒤 다시 나온다.
+FILE_STARTS = [120 * i for i in range(18)] + [4440]
 
 
-def fixed_detector(frame):
-    """파일 A(밝기 20~120)와 B(140~240)의 샘플 번호를 밝기로 알아내 FIXED_SEQ의 박스를 돌려준다."""
-    g = float(frame.mean())
-    key = ("A", round((g - 20) / 20)) if g < 130 else ("B", round((g - 140) / 20))
-    return list(FIXED_SEQ[(key[0], min(max(key[1], 0), 5))])
+def fixed_script():
+    """샘플 순서대로 가짜 탐지기가 돌려줄 박스 목록."""
+    script = []
+    for i in range(18):
+        first, second = [F_BOX], [F_BOX]
+        if i == 15:
+            second = [F_BOX, LOW1]       # 1801초
+        elif i == 16:
+            first = [F_BOX, LOW2]        # 1920초
+        elif i == 17:
+            first = [F_BOX, MID]         # 2040초
+        script += [first, second]
+    return script + [[F_BOX], [F_BOX]]   # 파일 18: 4440초, 4441초
+
+
+class ScriptedDetector:
+    """미리 정한 박스 목록을 호출 순서대로 돌려주는 가짜 탐지기(프레임 내용은 보지 않음)."""
+
+    def __init__(self, script):
+        self.script = script
+        self.calls = 0
+
+    def __call__(self, frame):
+        boxes = self.script[self.calls]
+        self.calls += 1
+        return list(boxes)
 
 
 @pytest.fixture(scope="module")
@@ -767,61 +848,77 @@ def fixed_raw(tmp_path_factory):
     raw = tmp_path_factory.mktemp("fixed_raw")
     cam = raw / "cam3"
     cam.mkdir()
-    write_blocks(cam / "2026-12-28_00-00-00-000000.mp4", [20 + 20 * k for k in range(6)])
-    write_blocks(cam / "2026-12-28_01-00-00-000000.mp4", [140 + 20 * k for k in range(6)])
+    base = datetime(2026, 12, 28, 0, 0, 0, tzinfo=UTC)          # = 09:00:00 KST
+    for sec in FILE_STARTS:
+        name = (base + timedelta(seconds=sec)).strftime("%Y-%m-%d_%H-%M-%S") + "-000000.mp4"
+        write_blocks(cam / name, [100], block_s=2)
     return raw
 
 
-def test_fixed_box_in_every_frame_does_not_hide_low_conf_boxes_elsewhere(fixed_raw):
-    # (나) 고정 박스가 모든 프레임에 있어도 다른 위치의 low_conf 박스가 있는 프레임은 low_conf로 따로 뽑힌다
+def test_fixed_needs_30_minutes_without_a_break_end_to_end(fixed_raw):
     videos = {"cam3": fp.find_videos(str(fixed_raw), "cam3")[0]}
-    collected = fp.collect_candidates(videos, fixed_detector, [], 1000.0, log=lambda *_: None)
+    detector = ScriptedDetector(fixed_script())
+    collected = fp.collect_candidates(videos, detector, [], 1000.0, log=lambda *_: None)
+    assert detector.calls == len(fixed_script()) == 38             # 파일 19개 × 샘플 2개를 모두 처리
     by_time = {fp.kst_clock_str(c.ts_ms): c for c in collected.candidates}
 
-    assert sorted(by_time) == ["090000", "100000", "100001", "100002", "100003", "100004", "100005"]
-    assert by_time["090000"].reasons == ["normal_conf"]          # 첫 파일에서는 아직 fixed가 아님
-    assert by_time["100000"].box_reasons == ["fixed"] and by_time["100000"].reasons == ["fixed"]
-    for name in ("100001", "100003"):                             # 고정 박스 + 낮은 conf 박스
-        c = by_time[name]
-        assert c.box_reasons == ["fixed", "low_conf"]
-        assert c.reasons == ["fixed", "low_conf"]
-        assert c.pool == ["fixed", "low_conf"]                    # fixed와 별개로 low_conf 후보에도 들어감
-    assert by_time["100004"].box_reasons == ["fixed", "normal_conf"]   # 고정 박스는 conf 0.90이어도 normal_conf가 아님
-    # (가) conf 0.10 이상 박스가 있는 후보는 모두 세 사유 중 하나 이상
+    # 5분 중복 제거 뒤 남는 후보: 처음 30분은 F_BOX만(5분마다), 30분 뒤 고정 구간, 끊긴 뒤
+    assert sorted(by_time) == ["090000", "090600", "091200", "091800", "092400",
+                               "093000", "093001", "093200", "093201", "093400", "093401", "101400"]
+    for name in ("090000", "090600", "091200", "091800", "092400"):   # 30분이 되기 전에는 fixed가 아님
+        assert by_time[name].box_reasons == ["normal_conf"] and by_time[name].reasons == ["normal_conf"]
+    assert by_time["093000"].box_reasons == ["fixed"]             # 처음 본 뒤 정확히 30분째
+    assert by_time["093000"].reasons == ["fixed"]
+    # 고정 박스가 모든 프레임에 있어도 다른 자리의 박스는 따로 뽑힌다
+    for name in ("093001", "093200"):
+        assert by_time[name].box_reasons == ["fixed", "low_conf"] and by_time[name].pool == ["fixed", "low_conf"]
+    assert by_time["093400"].box_reasons == ["fixed", "normal_conf"]
+    assert by_time["093400"].boxes[1][4] == 0.45
+    # 1시간 넘게 끊긴 뒤 나온 같은 자리 박스는 fixed가 아니라 conf로 normal_conf
+    assert by_time["101400"].box_reasons == ["normal_conf"] and by_time["101400"].reasons == ["normal_conf"]
+    # conf 0.10 이상 박스가 있는 후보는 모두 세 사유 중 하나 이상
     for c in collected.candidates:
-        assert any(b[4] >= 0.10 for b in c.boxes)
         assert set(c.reasons) & {"fixed", "low_conf", "normal_conf"}
 
 
+def run_fixed_main(fixed_raw, out, *extra):
+    detector = ScriptedDetector(fixed_script())
+    fp.main(["--raw", str(fixed_raw), "--model", "unused.pt", "--out", str(out), "--cams", "cam3", "--every", "1",
+             *extra], detector=detector)
+    return out
+
+
 def test_fixed_scene_end_to_end_outputs(fixed_raw, tmp_path):
-    out = tmp_path / "out"
-    fp.main(["--raw", str(fixed_raw), "--model", "unused.pt", "--out", str(out), "--cams", "cam3", "--every", "1"],
-            detector=fixed_detector)
-    # 여러 사유로 뽑힌 이미지는 한 번만 저장: 파일 A 1장 + 파일 B 6장
-    assert sorted(p.stem for p in (out / "images").glob("*.jpg")) == [
-        "cam3_2026-12-28_090000"] + [f"cam3_2026-12-28_10000{k}" for k in range(6)]
+    out = run_fixed_main(fixed_raw, tmp_path / "out")
+    names = ["090000", "090600", "091200", "091800", "092400", "093000", "093001", "093200", "093201",
+             "093400", "093401", "101400"]
+    assert sorted(p.stem for p in (out / "images").glob("*.jpg")) == [f"cam3_2026-12-28_{n}" for n in names]
     rows = read_boxes(out)
-    assert len(rows) == 10
-    # 고정 박스(conf 0.90)는 B의 모든 프레임에서 fixed, 다른 위치의 낮은 conf 박스는 low_conf
-    assert {r["box_reason"] for r in rows if r["conf"] == "0.900" and r["image"].startswith("cam3_2026-12-28_10")} == {"fixed"}
-    assert [(r["image"][-10:-4], r["conf"], r["reasons"]) for r in rows if r["box_reason"] == "low_conf"] == [
-        ("100001", "0.150", "fixed;low_conf"), ("100003", "0.180", "fixed;low_conf")]
-    assert [(r["image"][-10:-4], r["conf"]) for r in rows if r["box_reason"] == "normal_conf"] == [
-        ("090000", "0.900"), ("100004", "0.450")]
+    assert len(rows) == 15
+
+    def at(row):
+        return row["image"][-10:-4]
+    # 30분 넘게 끊김 없이 이어진 박스(conf 0.90)는 fixed, 끊긴 뒤(10:14)에는 normal_conf
+    assert [(at(r), r["box_reason"]) for r in rows if r["conf"] == "0.900"] == (
+        [(n, "normal_conf") for n in ("090000", "090600", "091200", "091800", "092400")]
+        + [(n, "fixed") for n in ("093000", "093001", "093200", "093201", "093400", "093401")]
+        + [("101400", "normal_conf")])
+    assert [(at(r), r["conf"], r["reasons"]) for r in rows if r["box_reason"] == "low_conf"] == [
+        ("093001", "0.150", "fixed;low_conf"), ("093200", "0.180", "fixed;low_conf")]
+    assert [(at(r), r["conf"]) for r in rows if r["conf"] == "0.450"] == [("093400", "0.450")]
 
     text = (out / "summary.txt").read_text(encoding="utf-8")
     assert section(text, "카메라·날짜·사유별 장수")[1:] == [
         "cam3 2026-12-28 fixed: 6장 / 6장", "cam3 2026-12-28 low_conf: 2장 / 2장",
-        "cam3 2026-12-28 normal_conf: 2장 / 2장"]
-    assert section(text, "중복 없는 저장 이미지") == ["cam3 2026-12-28: 7장", "전체: 7장 (사유별 선택 장수의 합 10장)"]
+        "cam3 2026-12-28 normal_conf: 7장 / 7장"]
+    assert section(text, "중복 없는 저장 이미지") == ["cam3 2026-12-28: 12장", "전체: 12장 (사유별 선택 장수의 합 15장)"]
 
 
 def test_fixed_scene_with_small_limit_still_picks_low_conf(fixed_raw, tmp_path):
-    out = tmp_path / "out"
-    fp.main(["--raw", str(fixed_raw), "--model", "unused.pt", "--out", str(out), "--cams", "cam3", "--every", "1",
-             "--max-per-reason", "1"], detector=fixed_detector)
+    out = run_fixed_main(fixed_raw, tmp_path / "out", "--max-per-reason", "1")
     text = (out / "summary.txt").read_text(encoding="utf-8")
     assert "cam3 2026-12-28 low_conf: 1장 / 2장" in text      # 첫 번째 사유로만 셌다면 이 줄이 없다
     assert "cam3 2026-12-28 fixed: 1장 / 6장" in text
-    assert "cam3 2026-12-28 normal_conf: 1장 / 2장" in text
+    assert "cam3 2026-12-28 normal_conf: 1장 / 7장" in text
+    assert section(text, "중복 없는 저장 이미지")[-1] == "전체: 3장 (사유별 선택 장수의 합 3장)"
     assert any(r["box_reason"] == "low_conf" for r in read_boxes(out))
