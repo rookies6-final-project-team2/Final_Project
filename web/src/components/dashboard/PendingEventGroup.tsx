@@ -31,7 +31,7 @@ interface PendingEventGroupProps extends CardSelectionProps {
 }
 
 // 처리할 이벤트 그룹 (화면설계서 W-01 #6·#7, 3.4 그룹·묶음 규칙)
-// 제목 줄은 W-02와 같은 구조(색 네모, 그룹 색 제목, 건수 배지)이고 배경은 없다. 패널 폭에 맞춰 제목만 15px
+// 제목 줄은 W-02와 같은 구조(그룹 색 제목, 건수 배지)이고 배경은 없다. 패널 폭에 맞춰 제목만 15px
 // 제목 줄은 위에 고정하고 카드 목록만 그룹 안에서 세로 스크롤한다
 // 비어 있으면 제목 줄과 안내 한 줄만 둔다 (두 그룹이 모두 비었을 때의 안내는 패널이 보여 준다)
 // 제목 줄 전체가 접기·펼치기 버튼(W-02 판단 완료 그룹과 같은 모양). 접어도 이름·건수는 보이고, 새 이벤트가 와도 펼치지 않는다
@@ -115,7 +115,6 @@ function PendingEventGroup({
           onClick={onToggleCollapsed}
           className="group flex w-full cursor-pointer items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ivory"
         >
-          <span aria-hidden className={`size-2.5 shrink-0 rounded-[2px] ${style.marker}`} />
           <span className={`text-[15px] font-bold ${style.title}`}>{title}</span>
           {list.total != null && (
             <span className={`min-w-6 rounded-full px-2 text-center text-[13px] ${style.badge}`}>
@@ -143,7 +142,7 @@ function PendingEventGroup({
           <button
             type="button"
             onClick={() => list.refetch()}
-            className="rounded border border-line2 px-2.5 py-1 text-xs text-ivory hover:bg-line"
+            className="h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line"
           >
             다시 시도
           </button>

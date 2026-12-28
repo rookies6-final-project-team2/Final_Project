@@ -55,7 +55,7 @@ function EventDetailPage() {
           <div className="flex min-w-0 flex-col gap-3 screen-tall:gap-4">
             <EventInfoCard detail={detail} roiName={roiName} />
             <div className="rounded-xl border border-line2 bg-panel px-[18px] py-3 screen-tall:py-4">
-              <VlmVerdictPanel query={query} />
+              <VlmVerdictPanel query={query} heading="h2" />
             </div>
             <ReviewDecisionCard detail={detail} />
             {detail.dispatch != null && <DispatchInfoCard detail={detail} dispatch={detail.dispatch} />}

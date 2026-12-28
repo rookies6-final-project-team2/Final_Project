@@ -1,11 +1,11 @@
 import { useNavigate } from 'react-router'
 import { useNow } from '../../hooks/useNow.ts'
 import { useRoiConfig } from '../../hooks/useRoiConfig.ts'
-import { stateDisplay, typeLabel } from '../../lib/eventDisplay.ts'
+import { stateDisplay } from '../../lib/eventDisplay.ts'
 import { formatDwell, formatKst } from '../../lib/time.ts'
 import type { EventListItem } from '../../types/event.ts'
 import type { EventDetail } from '../../types/eventDetail.ts'
-import StatusChip from '../StatusChip.tsx'
+import EventTypeChip from '../EventTypeChip.tsx'
 import LiveRoiToggle from './LiveRoiToggle.tsx'
 
 interface SelectedEventHeaderProps {
@@ -22,7 +22,6 @@ const moveButtonClass =
 
 // 선택한 이벤트 정보 줄 (화면설계서 W-01 #10·#11·#12, Figma 디자인 v0.3). 영상 패널 머리줄 자리에 들어간다
 // 유형 칩, "카메라명 · ROI명", 발생 시각 · 진행 상태 · 체류 시간 / ROI 표시 토글 / ↑↓ 이벤트 이동 / [상세 보기]
-// TODO(팀 확인, #85): 유형은 Figma·화면설계서 4.3대로 빨간 테두리 칩. 카드(W-02 원칙)는 굵은 글자라 서로 다름
 // ROI명은 R-01 rois[].name. 받기 전이거나 없으면 roi_id를 그대로 표시. 지난 날짜 이벤트도 있어 발생 시각은 카드처럼 날짜까지 보인다
 function SelectedEventHeader({ event, detail, hasPrev, hasNext, onMove }: SelectedEventHeaderProps) {
   const navigate = useNavigate()
@@ -37,8 +36,8 @@ function SelectedEventHeader({ event, detail, hasPrev, hasNext, onMove }: Select
 
   return (
     <>
-      <StatusChip label={typeLabel(event.type)} tone="red" />
-      <h2 className="truncate text-[15px] font-bold text-ivory">
+      <EventTypeChip type={event.type} />
+      <h2 className="truncate text-sm font-bold text-ivory">
         {event.camera_name ?? event.camera_id} · {roiName}
       </h2>
       <p className="shrink-0 text-xs text-mute tabular-nums">

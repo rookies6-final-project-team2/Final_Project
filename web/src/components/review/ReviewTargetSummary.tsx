@@ -1,7 +1,6 @@
-import { typeLabel } from '../../lib/eventDisplay.ts'
 import type { ReviewTargetSummary as Summary } from '../../lib/reviewTargets.ts'
 import { formatKst } from '../../lib/time.ts'
-import StatusChip from '../StatusChip.tsx'
+import EventTypeChip from '../EventTypeChip.tsx'
 
 interface ReviewTargetSummaryProps {
   summary: Summary
@@ -24,7 +23,7 @@ function ReviewTargetSummary({ summary }: ReviewTargetSummaryProps) {
     <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-night px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         {types.map((type) => (
-          <StatusChip key={type} label={typeLabel(type)} tone="red" filled />
+          <EventTypeChip key={type} type={type} />
         ))}
         <p className="text-[13px] font-bold leading-4 break-keep text-ivory">
           {cameraName} · {count}건

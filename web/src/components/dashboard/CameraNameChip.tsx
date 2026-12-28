@@ -7,6 +7,7 @@ const DOT_CLASS: Record<Tone, string> = {
   red: 'bg-red',
   amber: 'bg-amber',
   green: 'bg-green',
+  ivory: 'bg-ivory',
   gray: 'bg-mute',
 }
 

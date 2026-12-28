@@ -2,7 +2,7 @@
 // 문서에 없는 값이 오면 원문을 회색으로 보여준다(fallback)
 import type { EventListItem } from '../types/event.ts'
 
-export type Tone = 'red' | 'amber' | 'green' | 'gray'
+export type Tone = 'red' | 'amber' | 'green' | 'ivory' | 'gray'
 
 export interface StatusDisplay {
   label: string
@@ -14,6 +14,7 @@ export const toneChipClass: Record<Tone, string> = {
   red: 'border-red/60 bg-red/10 text-type-alert',
   amber: 'border-amber/60 bg-amber/10 text-amber',
   green: 'border-green/60 bg-green/10 text-green',
+  ivory: 'border-line2 bg-raised text-ivory',
   gray: 'border-line2 bg-raised text-mute',
 }
 
@@ -55,6 +56,14 @@ export function typeLabel(type: string | null | undefined): string {
 }
 
 /**
+ * 종류 칩 색. 침입만 빨강, 나머지는 회색
+ * 화면설계서 4.3은 모든 종류를 빨강 테두리로 두지만 카드·목록 글자처럼 침입만 강조한다(2026-12-28 결정, #263)
+ */
+export function typeTone(type: string | null | undefined): Tone {
+  return type === 'intrusion' ? 'red' : 'gray'
+}
+
+/**
  * 종류별 글자 색·굵기. 문서에 종류별 중요도가 없어 강사님 피드백으로 정함
  * 침입만 밝은 빨강(type-alert)으로 강조하고, 배회·이탈·쓰러짐은 기본 모양(ivory semibold)
  * 오탐 의심(priority=LOW) 이벤트도 같은 규칙을 따른다
@@ -82,11 +91,14 @@ export function hasClipAssessment(type: string): boolean {
   return type === 'loitering' || type === 'fall'
 }
 
-/** 진행 상태 (ended_at 기준) */
+/**
+ * 진행 상태 (ended_at 기준)
+ * 화면설계서 4.3은 진행 중 회색·종료 초록이지만, 진행 중이 먼저 보이고 초록은 처리 완료 등에만 쓰도록 바꿨다(2026-12-28 결정, #263)
+ */
 export function stateDisplay(endedAt: number | null): StatusDisplay {
   return endedAt == null
-    ? { label: '진행 중', tone: 'gray' }
-    : { label: '종료', tone: 'green' }
+    ? { label: '진행 중', tone: 'ivory' }
+    : { label: '종료', tone: 'gray' }
 }
 
 const QUICK_STATUS: Record<string, StatusDisplay> = {

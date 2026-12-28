@@ -24,7 +24,7 @@ interface EventGroupProps {
   list: InfiniteEventList
   /** 없으면 제목 줄 없이 열 이름 줄부터 그린다 (판단 완료 탭) */
   title?: string
-  /** 제목 줄 색 네모의 색 */
+  /** 제목 글자와 건수 배지의 색 */
   tone?: GroupTone
   /** 같은 카메라 동시 발생 묶음을 행 왼쪽 대괄호로 표시 (화면설계서 W-02 #7, 3.4). 판단 대기 그룹만 */
   bundles?: boolean
@@ -59,7 +59,6 @@ function EventGroup({
 
   const headerContent = title ? (
     <>
-      <span aria-hidden className={`size-2.5 shrink-0 rounded-[2px] ${GROUP_STYLE[tone].marker}`} />
       <span className={`text-[17px] font-bold ${GROUP_STYLE[tone].title}`}>{title}</span>
       {list.total != null && (
         <span
@@ -139,7 +138,7 @@ function GroupBody({
         <button
           type="button"
           onClick={() => list.refetch()}
-          className="rounded border border-line2 px-2.5 py-1 text-xs text-ivory hover:bg-line"
+          className="h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line"
         >
           다시 시도
         </button>

@@ -210,7 +210,7 @@ export function MultiDropdown<T extends string>({
   values,
   options,
   onChange,
-  display = (selected) => selected.map((o) => o.label).join(', '),
+  display = (selected) => (selected.length === options.length ? '전체' : selected.map((o) => o.label).join(', ')),
   minSelected = 1,
   align = 'left',
 }: MultiDropdownProps<T>) {

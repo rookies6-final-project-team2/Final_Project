@@ -54,9 +54,9 @@ function CameraGrid({ onOpenCamera, returnFocusCameraId }: CameraGridProps) {
       label="실시간 영상"
       header={
         <>
-          {/* Figma 선택 없음: 제목 16px Bold ivory, 보조 13.5px Regular mute */}
-          <h2 className="text-base font-bold text-ivory">실시간 영상</h2>
-          <span className="text-[13.5px] text-mute">전체 카메라</span>
+          {/* 패널 제목은 14px Bold (화면설계서 4.2). Figma는 16px */}
+          <h2 className="text-sm font-bold text-ivory">실시간 영상</h2>
+          <span className="text-[13px] text-mute">전체 카메라</span>
           <LiveRoiToggle className="ml-auto" />
         </>
       }
@@ -70,7 +70,7 @@ function CameraGrid({ onOpenCamera, returnFocusCameraId }: CameraGridProps) {
           <button
             type="button"
             onClick={() => cameras.refetch()}
-            className="rounded border border-line2 px-2.5 py-1 text-xs text-ivory hover:bg-line"
+            className="h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line"
           >
             다시 시도
           </button>
