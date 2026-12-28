@@ -30,7 +30,7 @@ interface Notice {
 
 const NOTICE_CLASS: Record<Notice['tone'], string> = {
   amber: 'text-amber',
-  red: 'text-red',
+  red: 'text-type-alert',
   green: 'text-green',
 }
 

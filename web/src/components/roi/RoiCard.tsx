@@ -65,7 +65,7 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
             roi.rules.map((rule) => <li key={rule.key}>{ruleSummary(rule)}</li>)
           )}
         </ul>
-        {hasError && <p className="mt-2 text-xs text-red">입력값을 확인하십시오.</p>}
+        {hasError && <p className="mt-2 text-xs text-type-alert">입력값을 확인하십시오.</p>}
       </section>
     )
   }

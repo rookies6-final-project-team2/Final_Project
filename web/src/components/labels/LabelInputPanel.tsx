@@ -169,7 +169,7 @@ function LabelInputPanel({
 
       <div className="mt-auto flex flex-col gap-2.5">
         {errorText != null && (
-          <p role="alert" className="text-[13px] text-red">
+          <p role="alert" className="text-[13px] text-type-alert">
             {errorText}
           </p>
         )}

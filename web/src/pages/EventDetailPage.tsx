@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import VlmVerdictPanel from '../components/dashboard/VlmVerdictPanel.tsx'
 import DetailPageState from '../components/detail/DetailPageState.tsx'
 import DispatchInfoCard from '../components/detail/DispatchInfoCard.tsx'
@@ -8,11 +8,11 @@ import EventInfoCard from '../components/detail/EventInfoCard.tsx'
 import ReviewDecisionCard from '../components/detail/ReviewDecisionCard.tsx'
 import { useEventDetail } from '../hooks/useEventDetail.ts'
 import { useRoiConfig } from '../hooks/useRoiConfig.ts'
-import { shortId } from '../lib/eventDetailDisplay.ts'
 
-// W-03 이벤트 상세 (화면설계서 W-03 #1~#9, Figma 디자인 v0.3 "W-03_이벤트상세")
+// W-03 이벤트 상세 (화면설계서 W-03 #2~#9, Figma 디자인 v0.3 "W-03_이벤트상세")
 // 왼쪽: 녹화 영상(#3~#5) / 오른쪽: 이벤트 정보(#6) · VLM 판정(#7) · 관제 판단(#8) · 출동 정보(#9, 출동 확정 후)
 // 이벤트 정보는 Figma에서 영상 아래지만 스크롤 없이 함께 보이도록 오른쪽 맨 위에 둔다(2026-12-28 결정, #263)
+// 이동 경로(#1 "이벤트 목록 / event_id 축약")는 다른 화면과 맞춰 두지 않는다. 목록은 헤더 [이벤트]로 간다(2026-12-28 결정, #263)
 // 오른쪽 열 폭은 Figma 1440 기준 420. 화면 폭에 따라 380~480 사이로 늘어나고 왼쪽 열이 나머지를 쓴다. 세로는 스크롤
 // ROI명·감시 구역은 R-01. 불러오지 못하면 roi_id를 그대로 쓰고 감시 구역은 그리지 않는다
 // 녹화 영상은 이벤트마다 새로 만든다(key). 묶인 이벤트 링크로 옮겨도 재생 상태가 이어지지 않는다
@@ -26,23 +26,11 @@ function EventDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        {/* 이동 경로 (화면설계서 W-03 #1) */}
-        <nav aria-label="이동 경로" className="text-xs text-faint">
-          <Link to="/events" className="hover:text-ivory">
-            이벤트 목록
-          </Link>
-          <span aria-hidden> / </span>
-          <span title={eventId} className="tabular-nums">
-            {shortId(eventId)}
-          </span>
-        </nav>
-        {detail != null ? (
-          <EventDetailHeader detail={detail} roiName={roiName} />
-        ) : (
-          <h1 className="sr-only">이벤트 상세</h1>
-        )}
-      </div>
+      {detail != null ? (
+        <EventDetailHeader detail={detail} roiName={roiName} />
+      ) : (
+        <h1 className="sr-only">이벤트 상세</h1>
+      )}
 
       {detail == null ? (
         <DetailPageState query={query} />

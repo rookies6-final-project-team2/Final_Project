@@ -1,12 +1,11 @@
-// W-03 이벤트 상세 표시 규칙 (화면설계서 W-03 #1·#6·#8·#9 "관제 판단 상태" 표, 4.3 상태값 표시 매핑)
+// W-03 이벤트 상세 표시 규칙 (화면설계서 W-03 #6·#8·#9 "관제 판단 상태" 표, 4.3 상태값 표시 매핑)
 // 문서에 없는 값이 오면 원문을 회색으로 보여 준다(fallback)
 import type { EventDetail, EventDispatch, EventReview } from '../types/eventDetail.ts'
 import { dispatchStatusDisplay, type StatusDisplay } from './eventDisplay.ts'
 
 /**
  * UUID 축약. Figma 디자인 v0.3 예시 "3f1c2a9e…4b11"처럼 앞 8자리…뒤 4자리, 짧은 ID는 그대로
- * - 이동 경로의 "event_id 축약" (화면설계서 W-03 #1)
- * - 출동 ID (dispatch_id는 UUID v4, API 설계서 2.1). 화면은 전체 ID를 title로 함께 둔다
+ * 출동 ID에 쓴다 (dispatch_id는 UUID v4, API 설계서 2.1). 화면은 전체 ID를 title로 함께 둔다
  */
 export function shortId(id: string): string {
   return id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id

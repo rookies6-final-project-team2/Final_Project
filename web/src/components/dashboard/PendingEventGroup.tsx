@@ -138,7 +138,7 @@ function PendingEventGroup({
         <p className="shrink-0 px-3 text-sm text-mute">불러오는 중입니다.</p>
       ) : list.isError && list.items.length === 0 ? (
         <div className="flex shrink-0 items-center gap-3 px-3 text-sm">
-          <span className="text-red">목록을 불러오지 못했습니다.</span>
+          <span className="text-type-alert">목록을 불러오지 못했습니다.</span>
           <button
             type="button"
             onClick={() => list.refetch()}

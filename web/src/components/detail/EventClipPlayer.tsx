@@ -34,11 +34,11 @@ interface EventClipPlayerProps {
 
 /**
  * 영상·시간축·컨트롤 묶음의 폭. 넓은 화면에서도 첫 화면에 다 보이도록 영상 높이를 화면 높이 기준으로 줄이고 가운데에 둔다
- * 324px = 영상 위(헤더 60 + 본문 여백 24 + 이동 경로·제목 약 52 + 간격 20 + 패널 안쪽 15 ≈ 171)
+ * 300px = 영상 위(헤더 60 + 본문 여백 24 + 제목 약 28 + 간격 20 + 패널 안쪽 15 ≈ 147)
  *       + 영상 아래(간격 · 두 줄 시간축 · 재생 컨트롤 36 · 패널 안쪽 15 ≈ 129) + 아래 여백 24
  * 1440×900에서는 상한(1024px)이 왼쪽 열(약 926px)보다 넓어 Figma 배치 그대로다. 아주 낮은 창에서도 560px보다 작아지지 않는다
  */
-const W03_RESERVED_HEIGHT = 324
+const W03_RESERVED_HEIGHT = 300
 
 function columnStyle(reservedHeight: number): CSSProperties {
   return { width: `min(100%, max(560px, calc((100dvh - ${reservedHeight}px) * 16 / 9)))` }

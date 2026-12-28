@@ -53,7 +53,7 @@ function AppLayout() {
   const closeToast = (eventId: string) =>
     setToasts((prev) => prev.filter((t) => t.event_id !== eventId))
 
-  // [보기]: 대시보드에서 그 이벤트를 선택한다 (DashboardPage가 ?event=를 읽음)
+  // [보기]: 대시보드에서 그 이벤트를 선택한다. 이미 처리됐으면 상세로 간다 (DashboardPage가 ?event=를 읽음)
   const viewToast = (eventId: string) => {
     closeToast(eventId)
     navigate(`/?event=${encodeURIComponent(eventId)}`)

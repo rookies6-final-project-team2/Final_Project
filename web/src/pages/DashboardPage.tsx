@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import CameraFocusView from '../components/dashboard/CameraFocusView.tsx'
 import CameraGrid from '../components/dashboard/CameraGrid.tsx'
 import CameraThumbnailRow from '../components/dashboard/CameraThumbnailRow.tsx'
@@ -88,14 +88,23 @@ function DashboardPage() {
   }, [move, clear, selected, focusCamera, closeCamera])
 
   // 신규 이벤트 토스트 [보기]로 온 경우(/?event=<id>): 처리할 이벤트 조회가 끝나면 그 이벤트를 선택하고 쿼리를 지운다
-  // TODO(임시 규칙, #85): 목록에 없으면(이미 처리됨, 아직 안 불러온 페이지) 선택하지 않고 쿼리만 지운다
+  // 목록에 없으면(다른 관제 요원이 이미 처리함 등) 그 이벤트의 상세로 보낸다. [뒤로]를 누르면 알림을 본 화면으로 돌아간다
+  // 목록 조회가 실패했으면 처리 여부를 알 수 없으므로 대시보드에 머문다
+  // TODO(임시 규칙, #263): 화면설계서에는 "W-01에서 해당 이벤트 선택"만 있다
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedEventId = searchParams.get('event')
   const { selectEvent } = selection
   const listSettled =
     pending.ready && !pending.needCheck.isFetching && !pending.suspected.isFetching
+  const listFailed = pending.needCheck.isError || pending.suspected.isError
+  const requestedInList = pending.ordered.some((e) => e.event_id === requestedEventId)
   useEffect(() => {
     if (requestedEventId == null || !listSettled) return
+    if (!requestedInList && !listFailed) {
+      navigate(`/events/${encodeURIComponent(requestedEventId)}`, { replace: true })
+      return
+    }
     selectEvent(requestedEventId)
     setSearchParams(
       (prev) => {
@@ -105,7 +114,7 @@ function DashboardPage() {
       },
       { replace: true },
     )
-  }, [requestedEventId, listSettled, selectEvent, setSearchParams])
+  }, [requestedEventId, listSettled, listFailed, requestedInList, navigate, selectEvent, setSearchParams])
 
   const viewCamera = cameraItems.find((c) => c.camera_id === selection.viewCameraId) ?? null
   // [출동]·[출동 안 함] 대상: 체크한 이벤트를 표시 순서대로
