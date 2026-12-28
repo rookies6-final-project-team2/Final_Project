@@ -5,6 +5,9 @@
 """
 import ast
 import csv
+import json
+import os
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -452,16 +455,59 @@ def test_boxes_csv_columns_and_rows(tmp_path):
 
 # ---------- 명령줄 ----------
 
-def test_defaults_match_detection_adapter():
-    tree = ast.parse((MODEL_DIR.parent / "engine" / "app" / "detection_adapter.py").read_text(encoding="utf-8"))
-    cls = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "DetectionAdapter")
+ADAPTER_PATH = MODEL_DIR.parent / "engine" / "app" / "detection_adapter.py"
+SCRIPT_PATH = MODEL_DIR / "scripts" / "extract_fp_candidates.py"
+
+
+def adapter_tree():
+    """엔진 DetectionAdapter 소스를 구문 트리로 읽는다(ultralytics를 불러오지 않음)."""
+    return ast.parse(ADAPTER_PATH.read_text(encoding="utf-8"))
+
+
+def engine_get_detection_conf():
+    """엔진의 get_detection_conf 함수만 꺼내 실행 가능한 함수로 만든다(어댑터 모듈은 불러오지 않음)."""
+    func = next((n for n in adapter_tree().body
+                 if isinstance(n, ast.FunctionDef) and n.name == "get_detection_conf"), None)
+    if func is None:
+        pytest.fail(f"{ADAPTER_PATH}에 get_detection_conf가 없음. engine이 develop 최신인지 확인 "
+                    "(git pull --rebase origin develop)")
+    namespace = {"os": os, "json": json, "re": re}  # 함수가 쓰는 표준 라이브러리만 준다
+    module = ast.Module(body=[func], type_ignores=[])
+    exec(compile(module, str(ADAPTER_PATH), "exec"), namespace)
+    return namespace["get_detection_conf"]
+
+
+def test_defaults_match_detection_adapter(monkeypatch):
+    # 이 PC의 환경변수에 영향을 받지 않도록 엔진 임계값 환경변수를 모두 지운 상태로 비교한다
+    monkeypatch.delenv("DETECTION_CONF", raising=False)
+    monkeypatch.delenv("DETECTION_CONF_OVERRIDES", raising=False)
+    cls = next(n for n in ast.walk(adapter_tree()) if isinstance(n, ast.ClassDef) and n.name == "DetectionAdapter")
     consts = {t.id: ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
               for t in n.targets if isinstance(t, ast.Name)}
     args = fp.parse_args(["--raw", "r", "--model", "m", "--out", "o"])
     assert args.imgsz == consts["IMGSZ"] == 960
-    assert args.conf == consts["CONF"] == 0.10
+    assert args.conf == engine_get_detection_conf()("cam3") == 0.10     # 환경변수가 없을 때 엔진 기본값
     assert (args.cams, args.every, args.max_per_reason, args.limit_minutes, args.date, args.notes) == (
         ["cam3", "cam4"], 2.0, 200, None, None, None)
+
+
+def test_conf_default_ignores_detection_conf_env(monkeypatch):
+    # 엔진 임계값을 올려도 수집 스크립트는 낮은 conf 후보를 계속 모은다
+    get_conf = engine_get_detection_conf()
+    monkeypatch.setenv("DETECTION_CONF", "0.45")
+    monkeypatch.setenv("DETECTION_CONF_OVERRIDES", '{"cam3": 0.6}')
+    assert get_conf("cam3") == 0.6 and get_conf("cam4") == 0.45     # 엔진은 환경변수를 따라 바뀜
+    args = fp.parse_args(["--raw", "r", "--model", "m", "--out", "o"])
+    assert args.conf == 0.10
+    assert fp.parse_args(["--raw", "r", "--model", "m", "--out", "o", "--conf", "0.2"]).conf == 0.2   # 직접 지정은 그대로
+
+
+def test_script_never_reads_environment_variables():
+    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"))
+    attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in ("getenv", "environ", "environb")}
+    from_os = [a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "os"
+               for a in n.names if a.name in ("getenv", "environ", "environb")]
+    assert not attrs and not from_os, f"환경변수를 읽는 코드가 있음: {sorted(attrs | set(from_os))}"
 
 
 def test_engine_box_filter_is_loaded_from_engine_folder():

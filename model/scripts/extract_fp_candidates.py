@@ -2,8 +2,9 @@
 교육장 카메라 녹화본에서 오탐 후보와 사람 프레임을 뽑아 라벨링용 데이터로 저장한다.
 
 녹화 파일은 <raw>/<camera>/2026-12-28_00-32-58-114457.mp4 처럼 이름이 녹화 시작 시각(UTC, 뒤 6자리는
-마이크로초)이다. 영상을 순서대로 읽어 --every 초마다 한 장씩 추론하고(engine/app/detection_adapter.py와
-같은 imgsz·conf·중복 박스 제거), 프레임마다 아래 저장 사유를 정한다. 해당하는 사유는 모두 기록한다.
+마이크로초)이다. 영상을 순서대로 읽어 --every 초마다 한 장씩 추론하고(engine/app/detection_adapter.py의
+DetectionAdapter와 같은 imgsz·중복 박스 제거), 프레임마다 아래 저장 사유를 정한다. 해당하는 사유는 모두 기록한다.
+탐지 conf는 --conf(기본 0.10)이며 엔진의 DETECTION_CONF 환경변수는 읽지 않는다(엔진 임계값을 올려도 낮은 conf 후보를 계속 모으기 위함).
 사람인지 오탐인지는 검수에서 정하므로 conf 0.30 이상도 normal_conf로 뽑는다.
 
 박스별 사유(box_reason): 박스마다 아래 중 하나
@@ -496,7 +497,7 @@ def _load_nested_keep_indices():
 
 
 def make_detector(model_path, imgsz, conf):
-    """YOLO 가중치를 불러와 프레임 → [(x1, y1, x2, y2, conf)] 함수를 만든다(DetectionAdapter와 같은 설정)."""
+    """YOLO 가중치를 불러와 프레임 → [(x1, y1, x2, y2, conf)] 함수를 만든다(imgsz·중복 박스 제거는 DetectionAdapter와 같음)."""
     try:
         from ultralytics import YOLO  # torch·ultralytics는 추론할 때만 불러온다
     except ImportError:
@@ -704,10 +705,11 @@ def parse_args(argv=None):
     ap.add_argument("--notes", help="시간 메모 CSV (camera,date,start,end,type,memo, 시각은 KST)")
     ap.add_argument("--cams", nargs="+", default=["cam3", "cam4"])
     ap.add_argument("--date", help="처리할 KST 날짜 (YYYY-MM-DD). 없으면 모두")
-    # imgsz·conf 기본값은 engine/app/detection_adapter.py의 IMGSZ·CONF와 같게 둔다
+    # imgsz 기본값은 DetectionAdapter.IMGSZ와 같게 둔다. conf 기본값 0.10은 엔진 기본값(get_detection_conf)과 같지만
+    # DETECTION_CONF 환경변수는 읽지 않는다: 엔진 임계값을 올려도 낮은 conf 후보를 계속 모으기 위함
     ap.add_argument("--every", type=float, default=2.0, help="추론 간격(초)")
     ap.add_argument("--imgsz", type=int, default=960)
-    ap.add_argument("--conf", type=float, default=0.10)
+    ap.add_argument("--conf", type=float, default=0.10, help="탐지 임계값 (엔진의 DETECTION_CONF 환경변수와 무관)")
     ap.add_argument("--max-per-reason", type=int, default=200,
                     help="카메라·날짜·사유별 최대 장수 (사유마다 따로 고른 뒤 합침)")
     ap.add_argument("--limit-minutes", type=float, help="파일마다 앞부분만 처리(시험용)")
