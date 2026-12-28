@@ -63,7 +63,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 백엔드 조회 mock 서버(저장소 루트의 `backend/README.md`)를 8001로 띄우고 `API_PROXY_TARGET=http://127.0.0.1:8001`, `VITE_ENABLE_MOCK=false`로 둡니다. 이벤트 목록, 이벤트 상세, 대시보드 선택 상태(근거 스냅샷 · 구간 재생 · VLM 판정)를 확인할 수 있습니다. 샘플 영상 준비는 `backend/README.md`를 따릅니다. 이 서버는 카메라 목록(C-01)과 S-01을 제공하지 않아 카메라 칸이 비고 헤더에 연결 끊김이 표시됩니다.
 
 ## ROI 설정(W-04) 시험
-헤더 [ROI 설정]은 카메라 목록(C-01)의 첫 카메라로, 대시보드 카메라 타일의 [ROI 설정]은 그 카메라로 이동합니다. 실제 백엔드에는 아직 ROI 저장(R-02)이 없어 mock 모드(`VITE_ENABLE_MOCK=true`)에서 시험합니다.
+헤더 [ROI 설정]은 카메라 목록(C-01)의 첫 카메라로, 대시보드 카메라 타일의 [ROI 설정]은 그 카메라로 이동합니다. 아래 순서는 mock 모드(`VITE_ENABLE_MOCK=true`) 기준입니다. mock의 저장 검사는 실제 백엔드 R-02와 같은 조건으로 맞춰 두었습니다.
 
 - mock의 ROI 설정은 브라우저 탭 안에만 저장되고, 새로고침하면 처음 값으로 돌아갑니다
 - 브라우저 콘솔에서 `__mockRoi`로 저장 상태를 바꿀 수 있습니다(`src/mocks/handlers/rois.ts`)

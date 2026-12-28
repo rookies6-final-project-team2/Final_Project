@@ -4,8 +4,13 @@ import type { RoiRule, RoiSchedule } from '../types/roi.ts'
 
 export type KnownRuleType = 'intrusion' | 'loitering' | 'leaving' | 'fall'
 
-/** [+ 규칙 추가] 순서 (Figma 디자인 v0.3 "침입 · 배회 · 이탈 · 쓰러짐") */
 export const RULE_TYPES: readonly KnownRuleType[] = ['intrusion', 'loitering', 'leaving', 'fall']
+
+/**
+ * 일반 ROI의 [+ 규칙 추가] 목록과 순서
+ * 쓰러짐은 화면 전체(roi-full)에만 둘 수 있어 뺀다. 일반 ROI에 넣으면 R-02가 400으로 거부한다 (#219)
+ */
+export const ADDABLE_RULE_TYPES: readonly KnownRuleType[] = ['intrusion', 'loitering', 'leaving']
 
 /** 시간 길이 키 (화면 단위 초) */
 export type RuleFieldKey = 'min_ms' | 'clear_ms' | 'dwell_ms' | 'lookback_ms' | 'hold_ms'
