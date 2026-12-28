@@ -20,6 +20,8 @@ scripts/blur_heads.py               사람 박스 머리 부분 블러 사본 �
 scripts/inspect_event_labels.py     사건사고 라벨을 트랙·속성별 색으로 그려 확인
 scripts/convert_fall_2class.py      사건사고 + CAUCAFall → 쓰러짐 2클래스(person / fall) 데이터셋 (4.9)
 scripts/train_fall_2class.py        쓰러짐 2클래스 학습(v6 후보)과 v4 비교 평가 (4.9)
+scripts/extract_fp_candidates.py    교육장 카메라 녹화본에서 오탐 후보·사람 프레임을 뽑아 라벨링용 데이터로 저장
+tests/test_extract_fp_candidates.py 위 스크립트 시험 (모델 없이 실행)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
 splits/night/excluded.txt            야간에서 손상으로 뺀 이미지 3장
 splits/night/report.txt              야간 필터링·분할 통계
@@ -147,6 +149,26 @@ v3 채택 기준(원래 12/17 시연 모델 결정 예정, 학습이 일찍 끝�
 3. 주간 test에서 사전학습 yolo26s 이상
 
 미달이면 시연은 카메라의 `is_ir`에 따라 야간 v2 / 주간 사전학습 yolo26s를 나눠 쓴다.
+
+## 오탐 후보 수집 (교육장 카메라 녹화본)
+
+녹화본(`<raw>/cam3/2026-12-28_00-32-58-114457.mp4`, 파일 이름 = 녹화 시작 시각 UTC)을 2초마다 추론해 오탐 후보와 사람 프레임을 뽑는다. imgsz 960과 겹친 박스 제거는 엔진 `DetectionAdapter`와 같다. conf는 `--conf`(기본 0.10)이고 엔진의 `DETECTION_CONF` 환경변수는 읽지 않는다(엔진 임계값을 올려도 낮은 conf 후보를 계속 모으기 위함).
+
+```
+python scripts/extract_fp_candidates.py --raw <녹화 폴더> --model <v4 best.pt> --out <출력 폴더> \
+  --notes <시간 메모.csv> --cams cam3 cam4 --date 2026-12-28
+python scripts/extract_fp_candidates.py ... --limit-minutes 10   # 시험용: 파일마다 앞 10분만
+```
+
+- `--notes` CSV 열: `camera,date,start,end,type,memo` (시각은 KST, `type`은 `empty`(사람 없음)·`person`·`object`, 판정에는 `empty`만 씀)
+- 박스별 사유(`box_reason`): `fixed`(IoU 0.7 이상인 같은 자리 박스가 2분 넘게 끊기지 않고 30분 이상 계속 나옴. 같은 자리를 마지막으로 본 뒤 2분을 넘겨 다시 나오면 처음부터 다시 센다. **30분 넘게 앉아 있는 사람도 fixed가 될 수 있다**), 나머지는 conf로 `low_conf`(0.10~0.30 미만)·`normal_conf`(0.30 이상). fixed 박스는 conf 판단에서 뺀다. 사람인지 오탐인지는 검수에서 정한다
+- 프레임 사유(`reasons`): 위 세 가지 중 해당하는 것 전부 + 빈 시간대 사유 `empty_box`(empty 시간에 박스 있음)·`background`(empty 시간에 박스 없음)
+- 5분 중복 제거와 `--max-per-reason`(카메라·날짜·사유별, 시간대별로 고르게)은 사유마다 따로 적용하고 고른 것을 합친다. 여러 사유로 뽑힌 이미지는 한 번만 저장하므로 사유별 장수의 합이 이미지 수보다 클 수 있다. 자세한 기준은 스크립트 맨 위 설명
+- 출력: `images/`(원본), `labels/`(YOLO 초안, conf 없음), `preview/`(박스·conf 표시), `boxes.csv`(박스마다 한 줄, `box_reason` 열 포함, `verdict`·`fp_type`은 사람이 채움), `summary.txt`(사유별 장수와 중복 없는 이미지 수). 출력 폴더가 비어 있지 않으면 덮어쓰지 않고 오류로 끝난다
+- `--every`는 120초(2분) 이하여야 한다. 더 크면 같은 자리가 항상 끊긴 것으로 계산돼 fixed를 알 수 없어 오류로 끝난다
+- 녹화 파일 이름을 UTC 시각으로 읽는다. MediaMTX 컨테이너 시간대를 KST로 바꾸면 파일 이름이 KST로 만들어져 시각이 9시간 어긋난다
+- 결과 이미지(`images`, `preview`)에 교육생이 찍혀 있으므로 `--out` 폴더는 팀 드라이브에만 두고 저장소에 올리지 않는다
+- 녹화본·이미지는 저장소에 올리지 않는다(`.gitignore`). 시험: `cd model && python -m pytest tests -q`
 
 ## 결과
 
