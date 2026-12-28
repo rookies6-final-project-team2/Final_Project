@@ -47,5 +47,17 @@ export function columnAlign(key: ColumnKey): ColumnAlign {
 /** 행 높이(px). EventRow의 h-10과 같아야 한다 (위쪽 구분선 포함, border-box) */
 export const EVENT_ROW_HEIGHT_PX = 40
 
-/** 확인 필요·오탐 의심 그룹 상자에 한 번에 보이는 행 수. 넘으면 상자 안에서 스크롤 */
-export const VISIBLE_ROWS = 6
+/** 확인 필요·오탐 의심 그룹 상자에 한 번에 보이는 최소 행 수 (화면설계서 W-02 #5). 넘으면 상자 안에서 스크롤 */
+const MIN_VISIBLE_ROWS = 6
+
+/**
+ * 그룹 상자의 행 영역 최대 높이(CSS). 최소 6행이고, 화면이 높으면 남는 높이를 그룹 수로 나눠 행 단위로 늘린다(#263)
+ * 행 영역 밖 높이: 위쪽 201px(헤더 60 + 본문 여백 24 + 탭 49 + 필터 36 + 간격 16×2) + 아래 여백 24
+ *   + 그룹마다 74px(제목 26 + 간격 10 + 열 이름 줄·테두리 약 38) + 그룹 사이 24px + 접힌 판단 완료 제목 줄 50px(간격 24 + 26)
+ */
+export function groupRowsMaxHeight(groupCount: number, hasDoneRow: boolean): string {
+  const count = Math.max(groupCount, 1)
+  const outside = 201 + 24 + 74 * count + 24 * (count - 1) + (hasDoneRow ? 50 : 0)
+  const min = MIN_VISIBLE_ROWS * EVENT_ROW_HEIGHT_PX
+  return `max(${min}px, round(down, (100dvh - ${outside}px) / ${count}, ${EVENT_ROW_HEIGHT_PX}px))`
+}

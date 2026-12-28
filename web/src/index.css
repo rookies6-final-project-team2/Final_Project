@@ -71,7 +71,7 @@
   scrollbar-gutter: stable;
 }
 
-/* 행 6개 높이 상자 안 세로 스크롤 (max-height는 컴포넌트에서 상수로 지정) */
+/* 이벤트 그룹 상자 안 세로 스크롤 (max-height는 groupRowsMaxHeight로 지정) */
 @utility event-scroll-box {
   @apply scroll-thin;
   overflow-y: auto;

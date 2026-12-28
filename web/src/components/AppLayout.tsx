@@ -12,7 +12,8 @@ import NewEventToasts from './NewEventToasts.tsx'
  */
 const MAX_TOASTS = 3
 
-// 공통 레이아웃: 최소 1280px, 그 이상은 화면 폭에 맞춰 늘어남 (1440 고정 폭 아님)
+// 공통 레이아웃: 창 폭 최소 1280px, 그 이상은 화면 폭에 맞춰 늘어남 (1440 고정 폭 아님)
+// 1280px 창에서 세로 스크롤바(15~17px)가 생겨도 가로 스크롤이 나오지 않게 최소 폭은 1260px로 둔다
 // 대시보드는 영상을 크게 보이려고 본문 여백을 16px로 줄인다 (다른 화면은 24px)
 // TODO(팀 확인, #85): 대시보드 여백 16px는 Figma(24px)와 다름
 // S-01 SSE는 여기서 하나만 연다. 화면을 옮겨도 연결이 이어진다
@@ -59,7 +60,7 @@ function AppLayout() {
   }
 
   return (
-    <div className="min-h-screen min-w-[1280px] bg-night">
+    <div className="min-h-screen min-w-[1260px] bg-night">
       <AppHeader streamLost={streamState === 'lost'} />
       <main className={mainPadding}>
         <Outlet />

@@ -13,7 +13,6 @@ import {
   type EventBundle,
 } from '../../lib/eventBundles.ts'
 import type { EventListItem } from '../../types/event.ts'
-import { EVENT_ROW_HEIGHT_PX } from './eventColumns.ts'
 import Chevron from '../Chevron.tsx'
 import EventRow, { type RowBundle } from './EventRow.tsx'
 import EventTableHeader from './EventTableHeader.tsx'
@@ -29,10 +28,10 @@ interface EventGroupProps {
   /** 같은 카메라 동시 발생 묶음을 행 왼쪽 대괄호로 표시 (화면설계서 W-02 #7, 3.4). 판단 대기 그룹만 */
   bundles?: boolean
   /**
-   * 한 번에 보일 행 수. 넘으면 그룹 상자 안에서 세로 스크롤하고, 다음 페이지도 상자 끝에서 부른다
+   * 행 영역 최대 높이(CSS 값, groupRowsMaxHeight). 넘으면 그룹 상자 안에서 세로 스크롤하고, 다음 페이지도 상자 끝에서 부른다
    * 없으면 높이 제한 없이 페이지 스크롤
    */
-  maxRows?: number
+  rowsMaxHeight?: string
   /** LOW 행 요약 앞에 "오탐 의심" 글자 (판단 완료 탭) */
   markLowPriority?: boolean
   /** 접기 가능한 그룹이면 현재 펼침 여부와 토글 */
@@ -47,7 +46,7 @@ function EventGroup({
   title,
   tone = 'neutral',
   bundles: showBundles = false,
-  maxRows,
+  rowsMaxHeight,
   markLowPriority = false,
   collapsible,
 }: EventGroupProps) {
@@ -79,7 +78,7 @@ function EventGroup({
         list={list}
         bundles={bundles}
         markLowPriority={markLowPriority}
-        maxRows={maxRows}
+        rowsMaxHeight={rowsMaxHeight}
       />
     </div>
   )
@@ -118,12 +117,12 @@ function GroupBody({
   list,
   bundles,
   markLowPriority,
-  maxRows,
+  rowsMaxHeight,
 }: {
   list: InfiniteEventList
   bundles: EventBundle[]
   markLowPriority: boolean
-  maxRows: number | undefined
+  rowsMaxHeight: string | undefined
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -162,7 +161,7 @@ function GroupBody({
     />
   )
 
-  const bounded = maxRows != null
+  const bounded = rowsMaxHeight != null
 
   const rows = (
     <>
@@ -197,10 +196,10 @@ function GroupBody({
     </>
   )
 
-  // 높이 제한 그룹: 행 maxRows개 높이까지 보이고 상자 안에서 스크롤
+  // 높이 제한 그룹: rowsMaxHeight까지 보이고 상자 안에서 스크롤
   // 제한 없는 그룹: 스크롤바 자리만 확보해 열 이름 줄·다른 그룹과 열 위치를 맞춘다
   return bounded ? (
-    <FadingScrollBox scrollRef={scrollRef} maxHeight={maxRows * EVENT_ROW_HEIGHT_PX}>
+    <FadingScrollBox scrollRef={scrollRef} maxHeight={rowsMaxHeight}>
       {rows}
     </FadingScrollBox>
   ) : (
@@ -218,7 +217,7 @@ function FadingScrollBox({
   children,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>
-  maxHeight: number
+  maxHeight: string
   children: ReactNode
 }) {
   const contentRef = useRef<HTMLDivElement>(null)
