@@ -1,7 +1,7 @@
 """
 주·야간 통합 운영(모델 1개)과 분리 운영(모델 2개)의 GPU 메모리 · 처리 FPS · 전환 시간 측정 (이슈 #222)
 
-엔진과 같은 DetectionAdapter(imgsz 960, conf 0.10, ByteTrack)로 같은 영상 구간을 처리한다.
+엔진과 같은 DetectionAdapter(imgsz 960, conf 기본 0.10, ByteTrack)로 같은 영상 구간을 처리한다.
 엔진처럼 카메라마다 어댑터(모델)를 따로 만들고, 카메라가 여러 대면 카메라마다 스레드 하나로 동시에 돌린다.
 시나리오마다 새 프로세스에서 실행해 CUDA 컨텍스트 · 캐시 메모리가 섞이지 않게 한다.
 
@@ -228,6 +228,7 @@ def run_load_scenario(name, args):
     infer_all = [v for _, inf in results for v in inf]
     out = {
         "scenario": name, "cameras": cams, "models_loaded": cams * per_cam,
+        "conf_by_camera": {cam[0].camera_id: cam[0].conf for cam in adapters},
         "weights": [Path(w).name for w in weights],
         "load_and_warmup_s": round(load_s, 2),
         "mem_after_load": mem_loaded,
@@ -310,6 +311,7 @@ def run_swap(args):
 
     return {
         "scenario": "swap", "repeats": args.repeats, "weights": [Path(args.split).name],
+        "conf_by_camera": {cur.camera_id: cur.conf},
         "resident": resident, "reload": reload,
         "resident_first_after_switch_ms_median": med(resident, "first_after_switch_ms"),
         "resident_steady_ms_median": med(resident, "steady_ms"),
@@ -330,7 +332,11 @@ def report(results, args):
     vid = next((r["video"] for r in results if "video" in r), {})
     lines.append(f"- 장비: {env.get('gpu')} · torch {env.get('torch')} (CUDA {env.get('cuda')}) · ultralytics {env.get('ultralytics')}")
     lines.append(f"- 입력: {vid.get('video')} {vid.get('width')}x{vid.get('height')}, {vid.get('start_sec')}초부터 "
-                 f"{args.frames}프레임, imgsz 960, conf 0.10, 워밍업 {args.warmup}프레임")
+                 f"{args.frames}프레임, imgsz 960, 워밍업 {args.warmup}프레임")
+    for r in results:
+        if r.get("conf_by_camera"):
+            values = ", ".join(f"{cam}={conf}" for cam, conf in r["conf_by_camera"].items())
+            lines.append(f"- {r['scenario']} 탐지 conf: {values}")
     lines.append(f"- 통합: {Path(args.unified).name} / 분리: {Path(args.split).name} ×2 (주간 자리 대신)")
     lines.append("")
     lines.append("| 구성 | 카메라 | 모델 수 | GPU 메모리 nvidia-smi (MiB) | torch 최대 할당 (MiB) | 카메라당 FPS | 합계 FPS | 추론 ms 평균 / p95 |")

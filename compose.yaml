@@ -56,6 +56,8 @@ services:
       EVENT_LOG_PATH: ${EVENT_LOG_PATH:-}
       ENGINE_VERSION: ${APP_VERSION:-develop}
       MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v4.pt}   # 컨테이너 안 가중치 경로
+      DETECTION_CONF: ${DETECTION_CONF:-0.10}
+      DETECTION_CONF_OVERRIDES: ${DETECTION_CONF_OVERRIDES:-}   # 빈 값은 엔진에서 빈 JSON 객체로 처리
       # ROI 설정 파일(컨테이너 안 경로, 규격서 3.4). 비우면 그 카메라는 판정 없이 detections · status 만 발행
       ROI_CONFIG_PATH: ${ROI_CONFIG_PATH:-/config/roi/roi_cam1.json}   # 시연 영상(compose.demo.yaml)은 /config/roi/roi_cam1_trespass03.json
       ROI_CONFIG_PATH_CAM2: ${ROI_CONFIG_PATH_CAM2:-}
