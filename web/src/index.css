@@ -24,7 +24,7 @@
   --color-amber: #f2b84b;
   --color-green: #4cc38a;
 
-  /* 빨강 글자 강조: 이벤트 종류(W-01 카드·W-02 표), 옅은 빨강 바탕 칩·배지의 글자. red는 raised·line·옅은 빨강 바탕에서 글자 대비 4.5 미만이라 밝게 둔다 */
+  /* 빨강 글자 강조: 이벤트 종류(W-01 카드·W-02 표), 옅은 빨강 바탕 칩·배지의 글자, 오류 안내 문구. red는 raised·line·옅은 빨강 바탕에서 글자 대비 4.5 미만이라 밝게 둔다 */
   --color-type-alert: #ff7a7a;
 
   /* 글꼴 */
@@ -36,6 +36,12 @@
  * 오른쪽 열(SelectedEventView의 aside, container 이름 side-column)의 자식에만 쓴다
  */
 @custom-variant side-short (@container side-column (max-height: 479px));
+
+/*
+ * 화면 높이가 1000px 이상일 때 (예: 1920×1080 전체 화면)
+ * 이벤트 상세 오른쪽 카드의 간격을 넓힌다. 그보다 낮으면 출동 정보까지 스크롤 없이 보이도록 좁게 둔다
+ */
+@custom-variant screen-tall (@media (min-height: 1000px));
 
 /* 상자 안 세로 스크롤바: 얇고 어둡게 (다크 테마) */
 @utility scroll-thin {
@@ -65,7 +71,7 @@
   scrollbar-gutter: stable;
 }
 
-/* 행 6개 높이 상자 안 세로 스크롤 (max-height는 컴포넌트에서 상수로 지정) */
+/* 이벤트 그룹 상자 안 세로 스크롤 (max-height는 groupRowsMaxHeight로 지정) */
 @utility event-scroll-box {
   @apply scroll-thin;
   overflow-y: auto;

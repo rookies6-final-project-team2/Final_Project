@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLiveStream } from '../../hooks/useLiveStream.ts'
 import { isCameraOffline } from '../../lib/cameraDisplay.ts'
 import { reportLiveStreamFrame } from '../../lib/liveStreams.ts'
@@ -23,6 +23,8 @@ interface LiveStreamVideoProps {
   liveBoxes?: { highlight: ReadonlySet<number> }
   /** ROI 구역(R-01)을 그릴 때 true (대시보드 ROI 표시 토글). 영상이 실제로 보일 때만 그린다. 썸네일은 넘기지 않는다 */
   showRois?: boolean
+  /** 영상이 실제로 보일 때만 맨 위에 올릴 표시 (LIVE). 연결 중·실패·연결 끊김에는 그리지 않는다 */
+  playingBadge?: ReactNode
 }
 
 /** 첫 프레임 전 영상 크기를 모를 때 쓰는 비율 (16:9) */
@@ -45,6 +47,7 @@ function LiveStreamVideo({
   showRetry = false,
   liveBoxes,
   showRois = false,
+  playingBadge,
 }: LiveStreamVideoProps) {
   const offline = isCameraOffline(camera?.status)
   const webrtcUrl = camera?.webrtc_url ?? null
@@ -136,6 +139,7 @@ function LiveStreamVideo({
           videoSize={videoSize ?? DEFAULT_VIDEO_SIZE}
         />
       )}
+      {message == null && playingBadge}
       {message != null && (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center">
           <span className={`text-faint ${size === 'sm' ? 'text-sm' : 'text-xs'}`}>{message}</span>

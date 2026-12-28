@@ -22,7 +22,7 @@ interface LabelQueueProps {
 }
 
 // 검토 대기열 (화면설계서 W-05 #3, Figma "W-05_라벨 검토")
-// 행: "발생 시각 카메라 · 종류" / "VLM 결과 · 관제 판단" / 배회·쓰러짐의 권고와 판단이 다르면 "권고·판단 불일치"
+// 행: "발생 시각" / "카메라 · 종류" / "VLM 결과 · 관제 판단" / 배회·쓰러짐의 권고와 판단이 다르면 "권고·판단 불일치"
 // 오른쪽 상태: ✓ 사람 / 오탐 / 검토 중은 칩, 미입력은 글자. 입력 건수는 진행률에만 둔다(12/17 팀 의견)
 // 행을 누르면 그 항목으로 옮긴다. 지금 항목이 바뀌면 보이는 곳으로 스크롤한다
 // 머리줄 숫자는 지금까지 받은 건수(전체 미입력 건수는 진행률). 남은 이벤트가 있으면 목록 맨 아래에 [더 불러오기]
@@ -105,13 +105,8 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQu
                   }`}
                 >
                   <span className="flex w-full items-center gap-2">
-                    {/* 순서는 "시각 카메라 · 종류". 폭이 모자라면 카메라명만 줄이고 종류는 항상 보인다(#210) */}
-                    <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[13px] whitespace-nowrap">
-                      <span className="shrink-0 font-bold text-ivory tabular-nums">{formatKst(item.started_at)}</span>{' '}
-                      <span title={item.camera_name ?? item.camera_id} className="min-w-0 truncate text-mute">
-                        {item.camera_name ?? item.camera_id}
-                      </span>{' '}
-                      <span className="shrink-0 text-mute">· {typeLabel(item.type)}</span>
+                    <span className="min-w-0 flex-1 text-[13px] font-bold whitespace-nowrap text-ivory tabular-nums">
+                      {formatKst(item.started_at)}
                     </span>
                     {outcome == null && !current ? (
                       <span className="shrink-0 text-xs text-mute">{status.label}</span>
@@ -120,6 +115,13 @@ function LabelQueue({ items, outcomes, currentIndex, onSelect, footer }: LabelQu
                         <StatusChip label={status.label} tone={status.tone} />
                       </span>
                     )}
+                  </span>
+                  {/* 1280px에서도 카메라명이 보이도록 둘째 줄에 둔다(#263). 그래도 길면 카메라명만 줄이고 종류는 항상 보인다(#210) */}
+                  <span className="flex w-full items-baseline gap-1 text-[13px] whitespace-nowrap text-mute">
+                    <span title={item.camera_name ?? item.camera_id} className="min-w-0 truncate">
+                      {item.camera_name ?? item.camera_id}
+                    </span>{' '}
+                    <span className="shrink-0">· {typeLabel(item.type)}</span>
                   </span>
                   <span className="truncate text-xs text-faint">
                     {queueVlmText(item)} · {queueReviewText(item)}

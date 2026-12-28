@@ -35,7 +35,7 @@ export interface RowBundle {
 const dash = <span className="text-center text-faint">—</span>
 
 // 이벤트 표 한 행. 클릭·Enter로 W-03 이동 (화면설계서 W-02 #4·#6·#12)
-// 그룹과 관계없이 같은 글자색으로 그린다 (그룹은 제목 줄 색 네모로만 구분)
+// 그룹과 관계없이 같은 글자색으로 그린다 (그룹은 제목 줄로만 구분)
 function EventRow({ item, markLowPriority = false, bundle }: EventRowProps) {
   const navigate = useNavigate()
   const recommendation = dispatchRecommendation(item)
@@ -80,7 +80,7 @@ function EventRow({ item, markLowPriority = false, bundle }: EventRowProps) {
           : ''
       }`}
     >
-      {/* 발생 시각. 연쇄 묶음 행이면 글자 왼쪽에 대괄호를 붙인다
+      {/* 발생 시각. 동시 발생 묶음 행이면 글자 왼쪽에 대괄호를 붙인다
           가로선 8px, 가로선 끝과 글자 사이 10px. 글자 폭이 행마다 같아(tabular 숫자) 세로선도 같은 x에 놓인다
           각 행이 자기 조각만 그려 상자 스크롤로 일부가 가려져도 보이는 행의 선은 이어진다
           행에는 position을 주지 않는다: 아래 행 배경(hover)이 겹쳐 그린 선을 덮지 않게 */}

@@ -154,7 +154,7 @@ function DateRangeDropdown({ label, from, to, onChange }: DateRangeDropdownProps
                 type="button"
                 disabled={!canApply}
                 onClick={() => apply(draftFrom || null, draftTo || null)}
-                className="rounded bg-ivory px-3 py-1.5 text-xs font-bold text-night hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="h-8 rounded-full bg-ivory px-4 text-xs font-bold text-night hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 적용
               </button>

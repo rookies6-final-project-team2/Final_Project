@@ -86,7 +86,7 @@ function AppHeader({ streamLost = false }: AppHeaderProps) {
         <button
           type="button"
           onClick={() => navigate('/login')}
-          className="rounded border border-line2 px-3 py-1.5 text-sm text-ivory hover:bg-raised"
+          className="h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line"
         >
           로그아웃
         </button>

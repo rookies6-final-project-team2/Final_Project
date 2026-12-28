@@ -51,7 +51,7 @@ function LoadMoreSentinel({
           <button
             type="button"
             onClick={fetchNextPage}
-            className="rounded border border-line2 px-2.5 py-1 text-ivory hover:bg-line"
+            className="h-8 rounded-full border border-line2 px-4 font-bold text-ivory hover:bg-line"
           >
             다시 시도
           </button>

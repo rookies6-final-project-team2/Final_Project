@@ -5,6 +5,7 @@ import EventDetailPage from './pages/EventDetailPage.tsx'
 import EventListPage from './pages/EventListPage.tsx'
 import LabelReviewPage from './pages/LabelReviewPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
+import NotFoundPage from './pages/NotFoundPage.tsx'
 import RoiIndexPage from './pages/RoiIndexPage.tsx'
 import RoiSettingsPage from './pages/RoiSettingsPage.tsx'
 
@@ -20,6 +21,7 @@ export const router = createBrowserRouter([
       { path: 'roi', element: <RoiIndexPage /> }, // W-04 첫 카메라로 이동
       { path: 'roi/:cameraId', element: <RoiSettingsPage /> }, // W-04
       { path: 'labels/review', element: <LabelReviewPage /> }, // W-05
+      { path: '*', element: <NotFoundPage /> }, // 없는 주소
     ],
   },
 ])

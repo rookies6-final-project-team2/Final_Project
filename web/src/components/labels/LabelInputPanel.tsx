@@ -43,6 +43,7 @@ const LABEL_OPTIONS: { value: OperatorLabel; key: string; title: string; descrip
 const comparisonBoxClass = {
   green: 'border-green/40 bg-green/10 text-green',
   amber: 'border-amber/40 bg-amber/10 text-amber',
+  ivory: 'border-line2 bg-raised text-ivory',
   gray: 'border-line2 bg-raised text-mute',
   red: 'border-red/40 bg-red/10 text-type-alert',
 } as const
@@ -168,7 +169,7 @@ function LabelInputPanel({
 
       <div className="mt-auto flex flex-col gap-2.5">
         {errorText != null && (
-          <p role="alert" className="text-[13px] text-red">
+          <p role="alert" className="text-[13px] text-type-alert">
             {errorText}
           </p>
         )}

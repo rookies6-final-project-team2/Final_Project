@@ -75,6 +75,17 @@ export function normalizePoint([x, y]: readonly [number, number]): RoiPoint {
   return [fix(x), fix(y)]
 }
 
+/** 저장할 좌표(소수 4자리) 기준으로 넓이가 0인지. 점이 한 줄이거나 넓이가 서로 상쇄되면 R-02가 400으로 거부한다 */
+export function hasZeroArea(polygon: readonly RoiPoint[]): boolean {
+  // 소수 오차가 없게 10000배 정수로 계산 (신발끈 공식)
+  const points = polygon.map((p) => normalizePoint(p).map((v) => Math.round(v * 10000)))
+  const twiceArea = points.reduce((sum, [x1, y1], i) => {
+    const [x2, y2] = points[(i + 1) % points.length]
+    return sum + x1 * y2 - x2 * y1
+  }, 0)
+  return twiceArea === 0
+}
+
 export function isRoiFull(roi: Pick<RoiDraft, 'roi_id'>): boolean {
   return roi.roi_id === ROI_FULL_ID
 }
@@ -240,6 +251,9 @@ export function validateDraft(draft: ConfigDraft): DraftErrors {
     // 화면설계서 7장 "ROI 안내" 문구
     if (roi.polygon.length < 3) {
       errors[roiErrorPath(roi.key, 'polygon')] = '꼭짓점 3개 이상으로 구역을 그리십시오.'
+    } else if (hasZeroArea(roi.polygon)) {
+      // TODO(임시 문구, #263): 화면설계서에 없는 문구
+      errors[roiErrorPath(roi.key, 'polygon')] = '구역의 넓이가 없습니다. 꼭짓점 위치를 옮기십시오.'
     }
     // 규칙이 없는 ROI는 판정하지 않으므로 저장하지 않는다 (2026-12-17 결정). 화면 전체는 쓰러짐 규칙이 고정이라 해당 없음
     // TODO(임시 문구, #185): 화면설계서에 없는 문구
@@ -257,7 +271,8 @@ export function validateDraft(draft: ConfigDraft): DraftErrors {
           continue
         }
         const sec = Number(text)
-        if (!Number.isFinite(sec) || sec <= 0) {
+        // 0.0004초처럼 반올림하면 0밀리초가 되는 값도 막는다 (R-02는 1밀리초 이상만 받는다)
+        if (!Number.isFinite(sec) || (secTextToMs(text) ?? 0) <= 0) {
           errors[path] = '0보다 큰 숫자를 입력하십시오.'
         } else if (
           (field.minSec != null && sec < field.minSec) ||
