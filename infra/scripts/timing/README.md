@@ -114,6 +114,27 @@ docker exec -it team2-mediamtx ffmpeg -nostdin -hide_banner -loglevel warning \
 docker compose -f compose.yaml -f compose.wg.yaml run --rm --no-deps -v "$PWD/timing:/tools:ro" -v "$PWD/timing_out:/out" \
   gst-engine python3 /tools/probe.py --url rtsp://mediamtx:8554/timetest --seconds 200 --out /out/rx_A.csv
 ```
+시험 B(5.3)는 송출기 `send_live.py`에 python · numpy · ffmpeg가 모두 필요한데 두 이미지 모두 한쪽만 있어서,
+MediaMTX 컨테이너와 네트워크를 같이 쓰는 임시 컨테이너에서 보냅니다(127.0.0.1 publish 권한 그대로 사용, 끝나면 삭제).
+
+```bash
+# 준비 (1~2분, send_live.py · analyze.py 도 ~/team2-cctv/timing/ 에 복사)
+docker run -d --name timing-sender --network container:team2-mediamtx \
+  -v "$PWD/timing:/tools:ro" -v "$PWD/timing_out:/out" python:3.12-slim sleep 3600
+docker exec timing-sender bash -c "apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null && pip install -q numpy && echo READY"
+
+# 서버 터미널 2: 수신 먼저 (11분)
+docker compose -f compose.yaml -f compose.wg.yaml run --rm --no-deps -v "$PWD/timing:/tools:ro" -v "$PWD/timing_out:/out" \
+  gst-engine python3 /tools/probe.py --url rtsp://mediamtx:8554/timetest --seconds 660 --out /out/rx_B.csv
+# 서버 터미널 1: 5초 안에 송출 (60초 × 10회차)
+docker exec -it timing-sender python /tools/send_live.py --url rtsp://127.0.0.1:8554/timetest \
+  --cycle-seconds 60 --cycles 10 --out /out/tx_B.csv
+
+# 분석 · 정리
+python3 timing/analyze.py --rx timing_out/rx_B.csv --tx timing_out/tx_B.csv
+docker rm -f timing-sender
+```
+
 PC에서는 SSH 터널(`ssh -N -L 19996:10.8.0.2:9996 team2@<서버>`)을 열고 `fetch_clip.py --api http://localhost:19996`으로 꺼냅니다.
 PowerShell에서 `analyze.py` 출력을 `Select-String`으로 넘기면 cp949 인코딩 오류가 나므로 `$env:PYTHONIOENCODING="utf-8"`을 먼저 설정합니다.
 
@@ -128,6 +149,7 @@ PowerShell에서 `analyze.py` 출력을 `Select-String`으로 넘기면 cp949 �
 | 12/14 | A (GPU 서버) | MediaMTX v1.21.4, `useAbsoluteTimestamp: false`, 서버 NTP 동기화 yes. 컨테이너 안 ffmpeg `-c:v copy` 반복, 200초, offset 5 · 70 · 130 | 3003프레임, 누락·중복 0, 반복 경계 66.7~66.9ms, recv−ts 중앙값 3.9ms · P95 4.5ms. 녹화본 흔들림 0.7ms, 차이 중앙값 방식1 540.3ms · 방식2 533.3ms (세 구간 동일) |
 | 12/14 | A 요청 위치 (GPU 서버) | 같은 녹화, offset 70.2 · 70.5 · 70.8 (앞 키프레임과 1200 · 500 · 800ms) | 방식1 540.3ms로 모두 같음. 방식2 533.3 / 500.0 / 533.3ms. 요청 시작 앞 키프레임부터의 프레임은 첫 pts로 몰려 나옴 |
 | 12/14 | C (GPU 서버) | 송출기 재시작 후 새 녹화 파일, 100초, offset 70 | 누락·중복 0, recv−ts 3.7ms. 녹화본 흔들림 0.7ms, 차이 중앙값 방식1 541.1ms · 방식2 533.0ms (A와 1ms 안) |
+| 12/28 | B (GPU 서버) | 송출 컨테이너(MediaMTX 네트워크 공유, python:3.12-slim + ffmpeg)에서 `send_live.py` 60초 × 10회차, `probe.py` 594초 수신 | 8913프레임, 누락 · 중복 0, 재연결 0, 평균 15.01fps. 반복 경계 66.1~69.4ms. T_rx−T_tx 중앙값 6.4ms · P95 7.6ms, T_ref−T_tx 중앙값 −1.6ms · P95 0.6ms, recv−ts 중앙값 8.0ms · P95 10.3ms → 5.3 통과 |
 | | cam2 (6.2 #9) | 카메라 설치 후 | |
 
 **5.1 판정(12/14, cam1 · 배포 경로): A안 + 고정 보정값 −540ms, 방식1 기준.**
