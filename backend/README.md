@@ -27,6 +27,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
 | `app/mqtt/subscriber.py` | MQTT 구독 루프 (고정 client ID, clean_session=false, 끊기면 재접속) |
+| `app/mqtt/publisher.py` | 구독 연결을 공유하는 ROI 설정 발행기. 최신 저장값 조회·재시도·재접속 복구 |
 | `app/ingest/` | 저장 로직. `service.py` 메시지 처리, `events.py` events upsert·engine_offline 종료, `detections.py` 프레임 저장·삭제, `status.py` engine_status, `cleanup.py` 주기 삭제 |
 | `tests/test_schema.py` | 스키마 스모크 테스트 (샘플 메시지 저장, CHECK·FK 확인) |
 | `tests/test_mqtt_schemas.py` | MQTT 메시지 검증 테스트 (DB 불필요) |
@@ -35,6 +36,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01, R-01 (DB 필요) |
 | `tests/test_rois_api.py`, `tests/test_roi_validation.py` | R-01·R-02 응답, 저장 요청 검증 및 오류 처리 (DB 없이 실행) |
 | `tests/test_rois_db.py` | R-02 전체 교체·동시 저장·롤백 및 R-01 재조회 (PostgreSQL 필요) |
+| `tests/test_roi_mqtt.py` | R-02 저장부터 MQTT 재접속·백엔드 재기동 복구까지 검증 (로컬 PostgreSQL과 Mosquitto 필요) |
 | `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
 | `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
@@ -224,8 +226,49 @@ R-01 GET에서 받은 `config_version`(최초에는 null), `common`, `rois`를 �
 | 404 `CAMERA_NOT_FOUND` | 등록 카메라 목록 확인 |
 | 409 `CONFIG_CONFLICT` | 다른 요청이 먼저 저장함. GET으로 최신 설정을 확인하고 다시 편집 |
 
-현재 저장 범위는 PostgreSQL의 `cameras.roi_config`까지다. MQTT로 발행하지 않으며
-`applied=null`이므로 웹 저장 성공만으로 엔진에 적용되었는지 알 수 없다.
+### ROI 발행과 복구
+
+R-02의 200은 PostgreSQL의 `cameras.roi_config`에 저장이 완료됐다는 뜻이다.
+커밋 후에만 카메라 ID를 발행 대기 목록에 넣는다. 브로커가 끊겨도 응답은 200이며
+400·404·409 또는 롤백된 요청은 발행을 요청하지 않는다.
+
+발행기는 DB에서 최신 전체 설정을 읽어 `cctv/{camera_id}/config/roi`에 QoS 1,
+retain으로 보낸다. 같은 카메라의 대기 알림은 합치므로 연속 저장 시 중간 버전은
+생략될 수 있다. PUBACK은 브로커 수신 확인이다. 엔진 수신·적용 연동 전에는
+엔진이 로컬 ROI 파일을 사용하며 R-01·R-02의 `applied`는 null이다.
+
+- 최초 접속과 재접속마다 저장 완료된 카메라를 다시 조회해 발행한다. 커밋 직후
+  백엔드가 종료됐거나 브로커가 retained 메시지를 잃었어도 저장된 버전과 시각을 그대로 쓴다.
+- 발행 타임아웃은 5초다. 목록 조회 실패와 일시적인 개별 조회·발행 실패는 3초 후 재시도한다.
+  최초 저장 전 시드는 생략한다. 손상된 설정은 경고를 남기고 건너뛰며 기존 retained 메시지를 유지한다.
+- `common.min_conf`는 발행 시에만 카메라별 값 → 공통값 → 0.10 순으로 채운다.
+  DB와 웹 응답에는 넣지 않으며 엔진의 탐지 임계값과 별도로 관리한다.
+
+**임계값만 바꿀 때 새 버전을 발급하는 절차가 마련되기 전까지 운영 환경에서는
+`ROI_MIN_CONF=0.10`, `ROI_MIN_CONF_OVERRIDES='{}'`를 유지한다.**
+임계값만 바꾸고 재시작하면 같은 `config_version`과 `updated_at`에 다른 `min_conf`가 실릴 수 있다.
+
+카메라별 예외까지 반영한 판정 기준(`ROI_MIN_CONF`)은 엔진의 탐지 기준(`DETECTION_CONF`) 이상으로 두는 것을 권장한다.
+엔진이 탐지 단계에서 제외한 객체는 판정 기준을 낮춰도 되살릴 수 없다. 두 서비스가 서로의 설정을
+검사하지 않으므로 카메라별 실제 적용값을 비교한다.
+
+**백엔드를 재시작하기 전에 두 환경변수를 확인한다.** `ROI_MIN_CONF_OVERRIDES`의 JSON 형식이나
+카메라 ID가 잘못됐거나 공통값·개별값이 허용 범위를 벗어나면 백엔드 전체가 기동에 실패한다.
+예를 들어 개별값에 숫자 대신 `true`를 넣으면 웹 API와 MQTT 이벤트 수신·저장도 시작되지 않는다.
+
+### 개발·시연 DB 초기화
+
+운영 복구는 기존 버전과 설정을 보존하는 백업 복원을 우선한다. 개발·시연 환경에서
+버전을 1부터 다시 시작해야 한다면 다음 순서를 따른다.
+
+1. 대상 DB·브로커·카메라 ID를 확인하고 DB와 해당 ROI retained 메시지를 백업한다.
+2. 백엔드 발행기와 대상 엔진을 중지한다. 재접속 시 이전 설정이 다시 발행되지 않도록 한다.
+3. 대상 DB를 초기화하고 마이그레이션과 카메라 시드를 적용한다.
+4. 대상 카메라의 `cctv/{camera_id}/config/roi`에만 빈 retained 메시지를 보내 이전 값을 제거한다.
+   다른 카메라, 다른 토픽과 브로커 전체 데이터는 유지한다.
+5. 백엔드와 엔진을 다시 시작한다. 엔진이 이전 버전을 기억하면 새 버전 1을 무시할 수 있으므로
+   대상 엔진의 이전 적용 상태도 초기화한다.
+6. 최초 저장 후 DB와 브로커의 버전·시각이 같은지 확인한다. 엔진 수신 연동 후에는 적용 버전도 확인한다.
 
 ### R-01·R-02 테스트
 
@@ -235,10 +278,37 @@ R-01 GET에서 받은 `config_version`(최초에는 null), `common`, `rois`를 �
 
 ```sh
 python -m pytest -q tests/test_roi_validation.py tests/test_rois_api.py tests/test_rois_db.py tests/test_mock_rois.py
+python -m pytest -q tests/test_roi_settings.py tests/test_roi_publisher.py tests/test_mqtt_subscriber.py
 ```
 
 `DATABASE_URL`이 없으면 DB 통합 테스트는 생략된다. 통합 테스트는 임시 카메라
 (`t-*`)를 등록하고 종료 시 해당 행만 삭제한다. 동시 저장 검증에는 독립된 연결 두 개가 필요하다.
+
+### ROI 발행·장애 복구 통합 테스트
+
+기존 Docker PostgreSQL(5432, `app` DB)과 Mosquitto(1883)를 실행한 상태에서
+`backend` 가상환경을 사용한다. `DATABASE_URL`은 위 DB 테스트와 같은 로컬 주소로 설정한다.
+두 변수 중 하나라도 없으면 이 통합 테스트를 건너뛴다. 호스트는 `127.0.0.1` 또는 `localhost`만 허용한다.
+
+```powershell
+# backend 폴더에서 실행. TEST_MQTT_HOST는 이 테스트를 실행할 때만 지정한다.
+$env:TEST_MQTT_HOST = "127.0.0.1"
+try {
+    python -m pytest -q -rs -s tests/test_roi_mqtt.py
+} finally {
+    Remove-Item Env:TEST_MQTT_HOST
+}
+```
+
+테스트는 임시 카메라 한 대를 등록하고 해당 ID로 복구 목록과 발행 토픽을 제한한다.
+공유 브로커는 계속 실행하며 전용 Client ID로 중복 접속해 테스트 연결만 끊는다.
+신규 구독자로 최초·수정 저장, 연결 중단 중 연속 저장, retained 유실 후 재접속과
+백엔드 lifespan 재시작 시의 전체 설정을 확인한다. DB 원본과 버전·시각도 비교한다.
+
+정상 종료와 테스트 실패 시 임시 토픽에만 빈 retained 메시지를 보내 제거를 확인하고
+임시 카메라 행을 삭제한다. 프로세스를 강제 종료했다면 실행 로그에서 임시 ID를 먼저 확인한다.
+그 ID의 `cctv/{camera_id}/config/roi` retained와 `cameras` 행만 정리한다.
+접두어로 일괄 삭제하거나 브로커·DB 전체를 초기화하지 않는다.
 
 ## 환경변수
 
@@ -252,6 +322,8 @@ python -m pytest -q tests/test_roi_validation.py tests/test_rois_api.py tests/te
 | `MQTT_CLIENT_ID` | 기본 `backend-1`. 고정 값이어야 꺼져 있던 동안의 events를 브로커가 쌓아 둠. 같은 ID로 두 개를 띄우면 서로 접속을 끊음 |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | 브로커 계정 (AWS `backend`). 로컬은 비움 |
 | `MQTT_CA_PATH` | 팀 자체 CA 파일 경로. 값이 있으면 TLS로 접속 |
+| `ROI_MIN_CONF` | 이벤트 판정 공통 최소 신뢰도. 0~1 범위, 기본 0.10 |
+| `ROI_MIN_CONF_OVERRIDES` | 카메라 ID별 판정 최소 신뢰도 JSON 객체. 기본 `{}`, 값은 0~1 범위의 숫자 |
 | `BACKEND_HOST`, `BACKEND_PORT` | uvicorn 바인딩. 기본 `127.0.0.1`, `8000`. 컨테이너는 Dockerfile이 `BACKEND_HOST=0.0.0.0` |
 | `DETECTION_RETENTION_HOURS` | detection_frames 보관 시간 (recv_ts 기준). 기본 120(5일, 12/17 6시간에서 늘림. 탐지 단계 오탐 후보를 서버가 꺼진 주말을 넘겨 모으기 위함) |
 | `DETECTION_CLEANUP_INTERVAL_SEC` | 삭제 주기. 기본 600 (10분) |
@@ -278,7 +350,7 @@ alembic check                       # 모델과 마이그레이션 차이가 없
 python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
 ```
 
-시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙(실험 전 임시 기본값 비율 1.2 · 유지 2초 · 종료 3초, 12/17 결정)만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. MQTT 발행 연동 전에는 웹에서 저장해도 엔진은 로컬 파일 설정으로 동작합니다.
+시드는 없는 카메라만 넣고 이미 있는 카메라는 건드리지 않습니다(웹에서 저장한 `roi_config`를 덮어쓰지 않음). `roi_config`에는 화면 전체 ROI(`roi-full`)와 쓰러짐 규칙(실험 전 임시 기본값 비율 1.2 · 유지 2초 · 종료 3초, 12/17 결정)만 들어가고 `config_version`·`updated_at`·`common`은 null입니다. 최초 저장 전 시드는 MQTT 발행과 복구에서 제외합니다.
 
 **이미 등록된 cam2를 시연용으로 바꾸기 (12/14)**: 중간 발표 시연에서 cam2는 실습실 카메라 대신 야간 IR 쓰러짐 데이터셋 영상을 송출합니다(`compose.demo.yaml`). 시드는 이미 있는 카메라를 바꾸지 않으므로, 12/14 이전에 시드를 돌린 DB는 한 번 직접 고칩니다. 관제 웹의 카메라 이름과 VLM 요청의 `is_ir`가 이 값을 씁니다.
 ```bash
@@ -413,6 +485,7 @@ alembic upgrade head && pytest -q
 | E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 엔진 연동 전 `applied=null`, 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
+| R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
 
