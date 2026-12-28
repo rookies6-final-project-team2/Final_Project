@@ -33,7 +33,7 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
 export function FieldError({ id, message }: { id: string; message: string | undefined }) {
   if (message == null) return null
   return (
-    <p id={id} className="mt-1 text-xs leading-4 text-red">
+    <p id={id} className="mt-1 text-xs leading-4 text-type-alert">
       {message}
     </p>
   )

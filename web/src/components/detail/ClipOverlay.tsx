@@ -5,7 +5,7 @@ import VideoContainArea from '../VideoContainArea.tsx'
 interface ClipOverlayProps {
   /** 영상 원본 크기. 0~1 좌표는 이 크기 전체 기준 */
   videoSize: { width: number; height: number }
-  /** 이 이벤트의 ROI. 감시 구역 표시를 끄거나 R-01에서 찾지 못하면 null */
+  /** 이 이벤트의 ROI. ROI 표시를 끄거나 R-01에서 찾지 못하면 null */
   roi: Roi | null
   /** 지금 재생 시각의 대상 bbox. 탐지 박스 표시를 끄거나 숨길 때(공백 등) null */
   bbox: Bbox | null

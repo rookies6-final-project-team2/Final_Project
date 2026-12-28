@@ -54,9 +54,9 @@ function CameraGrid({ onOpenCamera, returnFocusCameraId }: CameraGridProps) {
       label="실시간 영상"
       header={
         <>
-          {/* Figma 선택 없음: 제목 16px Bold ivory, 보조 13.5px Regular mute */}
-          <h2 className="text-base font-bold text-ivory">실시간 영상</h2>
-          <span className="text-[13.5px] text-mute">전체 카메라</span>
+          {/* 패널 제목은 14px Bold (화면설계서 4.2). Figma는 16px */}
+          <h2 className="text-sm font-bold text-ivory">실시간 영상</h2>
+          <span className="text-[13px] text-mute">전체 카메라</span>
           <LiveRoiToggle className="ml-auto" />
         </>
       }
@@ -66,11 +66,11 @@ function CameraGrid({ onOpenCamera, returnFocusCameraId }: CameraGridProps) {
       ) : cameras.isError && cameras.data == null ? (
         // 다시 불러오기만 실패했으면 이전 타일을 그대로 보인다 (처음 조회 실패일 때만 안내)
         <div className="flex items-center gap-3 text-sm">
-          <span className="text-red">카메라 목록을 불러오지 못했습니다.</span>
+          <span className="text-type-alert">카메라 목록을 불러오지 못했습니다.</span>
           <button
             type="button"
             onClick={() => cameras.refetch()}
-            className="rounded border border-line2 px-2.5 py-1 text-xs text-ivory hover:bg-line"
+            className="h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line"
           >
             다시 시도
           </button>

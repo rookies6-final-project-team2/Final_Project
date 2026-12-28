@@ -19,7 +19,7 @@ function EventInfoCard({ detail, roiName }: EventInfoCardProps) {
   const reason = endReasonLabel(detail.end_reason)
 
   return (
-    <DetailCard titleId="event-info-title" title="이벤트 정보">
+    <DetailCard titleId="event-info-title" title="이벤트 정보" dense>
       <InfoRows
         rows={[
           {

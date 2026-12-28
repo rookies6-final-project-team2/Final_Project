@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { VISIBLE_ROWS } from '../components/events/eventColumns.ts'
+import { groupRowsMaxHeight } from '../components/events/eventColumns.ts'
 import EventFilterBar from '../components/events/EventFilterBar.tsx'
 import EventGroup from '../components/events/EventGroup.tsx'
 import { useEventList } from '../hooks/useEventList.ts'
@@ -54,6 +54,11 @@ function EventListPage() {
   const done = useInfiniteEventList(plans.done.query, plans.done.visible)
 
   const waitingTotal = waitingCount.data?.total_count
+  // 확인 필요·오탐 의심이 화면 높이를 나눠 쓴다
+  const rowsMaxHeight = groupRowsMaxHeight(
+    [plans.needCheck, plans.suspected].filter((p) => p.visible).length,
+    tab === 'all' && plans.done.visible,
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -99,14 +104,14 @@ function EventListPage() {
 
       {/* 그룹마다 상자 하나 (제목 줄 → 열 이름 줄 → 행), 그룹 사이 24px */}
       <div className="flex flex-col gap-6">
-        {/* 확인 필요·오탐 의심: 행 VISIBLE_ROWS개 높이까지, 넘으면 상자 안 스크롤 */}
+        {/* 확인 필요·오탐 의심: 최소 6행, 화면이 높으면 더 보인다. 넘으면 상자 안 스크롤 */}
         {plans.needCheck.visible && (
           <EventGroup
             list={needCheck}
             title="확인 필요"
             tone="red"
             bundles
-            maxRows={VISIBLE_ROWS}
+            rowsMaxHeight={rowsMaxHeight}
           />
         )}
         {plans.suspected.visible && (
@@ -115,7 +120,7 @@ function EventListPage() {
             title="오탐 의심"
             tone="amber"
             bundles
-            maxRows={VISIBLE_ROWS}
+            rowsMaxHeight={rowsMaxHeight}
           />
         )}
 

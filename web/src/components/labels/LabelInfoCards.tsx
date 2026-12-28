@@ -47,7 +47,7 @@ function LabelInfoCards({ query, detail, roiName }: LabelInfoCardsProps) {
       </DetailCard>
 
       <div className="rounded-xl border border-line2 bg-panel px-[18px] py-4">
-        <VlmVerdictPanel query={query} />
+        <VlmVerdictPanel query={query} heading="h2" />
       </div>
 
       <DetailCard

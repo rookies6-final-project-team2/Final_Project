@@ -78,16 +78,15 @@ function SelectedEventView({
         </div>
 
         <aside style={selectedAsideStyle} className={`${selectedAsideClass} [container:side-column/size]`}>
-          {/* VLM 판정: 위쪽 나머지(약 60%). 넘치면 이 칸만 스크롤. 아래 16px는 구분선과의 여백 */}
+          {/* VLM 판정: 출동 여부 위의 나머지 높이. 넘치면 이 칸만 스크롤. 아래 16px는 구분선과의 여백 */}
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-4">
             <VlmVerdictPanel query={detailQuery} />
           </div>
           {/*
-            출동 여부: 구분선을 맨 위에 둔 블록이 오른쪽 열 높이의 40% (아래 끝 = 큰 영상 아래 끝)
-            구분선 아래 24px에 제목. 오른쪽 열이 480px 미만(side-short)이면 비율 대신 내용 높이
-            (153px = 구분선 1 + 위 여백 16 + 제목 20 + 12 + ✓ 안내 16 + 12 + 버튼 48 + 12 + 자동 배치 안내 16)
+            출동 여부: 구분선을 맨 위에 둔 블록이 오른쪽 열 높이의 40%. 내용은 위에서부터 놓고 남는 높이는 아래에 둔다(#263)
+            구분선 아래 24px에 제목. 오른쪽 열이 480px 미만(side-short)이면 비율 대신 내용 높이, 제목 위 16px
           */}
-          <div className="flex h-[40%] min-h-[153px] shrink-0 flex-col border-t border-line pt-6 side-short:h-auto side-short:pt-4">
+          <div className="min-h-[40%] shrink-0 border-t border-line pt-6 side-short:min-h-0 side-short:pt-4">
             <DispatchActions
               checkedCount={checkedEvents.length}
               onReject={() => openDialog('reject')}

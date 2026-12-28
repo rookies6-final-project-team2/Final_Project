@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { isRoiFull, roiErrorPath, type DraftErrors, type RoiDraft } from '../../lib/roiDraft.ts'
-import { isKnownRuleType, RULE_TYPES, type KnownRuleType, type RuleFieldKey } from '../../lib/roiRules.ts'
+import { ADDABLE_RULE_TYPES, isKnownRuleType, type KnownRuleType, type RuleFieldKey } from '../../lib/roiRules.ts'
 import type { ScheduleDraft } from '../../lib/roiSchedule.ts'
 import { ruleSummary } from '../../lib/roiSummary.ts'
 import { typeLabel } from '../../lib/eventDisplay.ts'
@@ -34,6 +34,7 @@ const cardBase = 'rounded-xl border bg-panel p-4'
 function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
   const full = isRoiFull(roi)
   const nameError = errors[roiErrorPath(roi.key, 'name')]
+  const polygonError = errors[roiErrorPath(roi.key, 'polygon')]
   const rulesError = errors[roiErrorPath(roi.key, 'rules')]
   const hasError = Object.keys(errors).some((path) => path.startsWith(`${roi.key}/`))
   const displayName = roi.name.trim() || '이름 없음'
@@ -64,7 +65,7 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
             roi.rules.map((rule) => <li key={rule.key}>{ruleSummary(rule)}</li>)
           )}
         </ul>
-        {hasError && <p className="mt-2 text-xs text-red">입력값을 확인하십시오.</p>}
+        {hasError && <p className="mt-2 text-xs text-type-alert">입력값을 확인하십시오.</p>}
       </section>
     )
   }
@@ -94,6 +95,7 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
         <Toggle checked={roi.enabled} onChange={(v) => actions.setEnabled(roi.key, v)} label={`${displayName} 사용`} />
       </div>
       <FieldError id={`${nameId}-error`} message={nameError} />
+      <FieldError id={`roi-${roi.key}-polygon-error`} message={polygonError} />
 
       <div className="mt-4 space-y-3">
         {roi.rules.map((rule) => (
@@ -127,12 +129,12 @@ interface AddRuleProps {
 }
 
 /**
- * [+ 규칙 추가]. 누르면 아직 없는 유형 버튼을 보인다(같은 ROI에 같은 유형은 하나, 2026-12-17 결정)
+ * [+ 규칙 추가]. 누르면 아직 없는 유형 버튼을 보인다(같은 ROI에 같은 유형은 하나, 2026-12-17 결정. 쓰러짐은 화면 전체에만 둔다)
  * 새 규칙은 판정 정의서 기본값으로 채운다
  */
 function AddRule({ existing, onAdd }: AddRuleProps) {
   const [open, setOpen] = useState(false)
-  const available = RULE_TYPES.filter((type) => !existing.includes(type))
+  const available = ADDABLE_RULE_TYPES.filter((type) => !existing.includes(type))
 
   if (!open) {
     return (
@@ -142,7 +144,7 @@ function AddRule({ existing, onAdd }: AddRuleProps) {
         onClick={() => setOpen(true)}
         className="mt-4 text-[13px] font-bold text-ivory hover:text-mute disabled:cursor-not-allowed disabled:text-faint"
       >
-        + 규칙 추가 (침입 · 배회 · 이탈 · 쓰러짐)
+        + 규칙 추가 ({ADDABLE_RULE_TYPES.map(typeLabel).join(' · ')})
       </button>
     )
   }

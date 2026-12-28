@@ -1,8 +1,8 @@
-import { chipBaseClass, toneChipClass, typeLabel } from '../../lib/eventDisplay.ts'
 import { ruleErrorPath, type DraftErrors, type RuleDraft } from '../../lib/roiDraft.ts'
 import { isKnownRuleType, RULE_FIELDS, type RuleFieldKey } from '../../lib/roiRules.ts'
 import type { ScheduleDraft } from '../../lib/roiSchedule.ts'
 import { ruleSummary } from '../../lib/roiSummary.ts'
+import EventTypeChip from '../EventTypeChip.tsx'
 import { SecondsField } from './RoiFormControls.tsx'
 import ScheduleEditor from './ScheduleEditor.tsx'
 
@@ -27,12 +27,11 @@ const FIELD_HINT: Partial<Record<RuleFieldKey, string>> = { dwell_ms: '10초~10�
 function RuleCard({ roiKey, rule, removable, errors, onValueChange, onScheduleChange, onRemove }: RuleCardProps) {
   const fields = isKnownRuleType(rule.type) ? RULE_FIELDS[rule.type] : null
   const idBase = `roi-${roiKey}-${rule.key}`
-  const tone = rule.type === 'intrusion' ? 'red' : 'gray'
 
   return (
     <div className="rounded-lg border border-line2 bg-raised/40 p-3">
       <div className="flex items-center justify-between">
-        <span className={`${chipBaseClass} ${toneChipClass[tone]}`}>{typeLabel(rule.type)}</span>
+        <EventTypeChip type={rule.type} />
         {removable && (
           <button type="button" onClick={onRemove} className="text-xs text-mute hover:text-ivory">
             삭제

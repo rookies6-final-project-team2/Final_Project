@@ -7,7 +7,7 @@ interface CameraSelectorProps {
 }
 
 // 카메라 선택 (화면설계서 W-04 #1, Figma 디자인 v0.3 "W-04_ROI설정")
-// 카메라마다 버튼 하나. IR 카메라는 이름 뒤에 "(IR)". 고른 카메라는 밝은 칸
+// 카메라마다 버튼 하나. IR 카메라는 이름 뒤에 "· IR"(다른 화면과 같은 표기. 화면설계서 예시는 "(IR)"). 고른 카메라는 밝은 칸
 function CameraSelector({ cameras, currentId, onSelect }: CameraSelectorProps) {
   if (cameras.length === 0) return null
   return (
@@ -27,7 +27,7 @@ function CameraSelector({ cameras, currentId, onSelect }: CameraSelectorProps) {
             }`}
           >
             {camera.name}
-            {camera.is_ir && ' (IR)'}
+            {camera.is_ir && ' · IR'}
           </button>
         )
       })}

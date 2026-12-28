@@ -79,8 +79,9 @@ function LabelReviewPage() {
   }
 
   const renderTop = (progress: ReactNode) => (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-bold text-ivory">라벨 검토</h1>
+    <div>
+      {/* 화면 이름은 헤더 메뉴로 보이므로 다른 화면처럼 화면 읽기 프로그램용으로만 둔다 */}
+      <h1 className="sr-only">라벨 검토</h1>
       {/* 필터는 왼쪽, 진행률은 오른쪽 끝(W-02 필터 줄의 정렬·초기화 배치와 같음)
           자리가 모자라면 진행 막대가 먼저 줄고, 그래도 모자라면 진행률이 다음 줄 오른쪽으로 넘어간다 */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

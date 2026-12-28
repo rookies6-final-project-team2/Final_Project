@@ -67,11 +67,11 @@ function SnapshotView({ query }: SnapshotViewProps) {
   if (snapshot == null) return <VideoFrame message="근거 이미지가 없습니다." />
 
   if (load.failed) {
-    if (waiting) return <VideoFrame message="이미지를 준비하는 중입니다" />
+    if (waiting) return <VideoFrame message="이미지를 준비하는 중입니다." />
     // TODO(임시 문구, #85)
     return (
       <VideoFrame
-        message="이미지를 불러오지 못했습니다."
+        message="근거 이미지를 불러오지 못했습니다."
         action={{
           label: '다시 시도',
           onClick: () => {

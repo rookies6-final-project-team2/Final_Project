@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
 import CameraFocusView from '../components/dashboard/CameraFocusView.tsx'
 import CameraGrid from '../components/dashboard/CameraGrid.tsx'
 import CameraThumbnailRow from '../components/dashboard/CameraThumbnailRow.tsx'
@@ -10,6 +9,7 @@ import { useDashboardSelection } from '../hooks/useDashboardSelection.ts'
 import { usePendingGroupCollapse } from '../hooks/usePendingGroupCollapse.ts'
 import { useLiveDetectionsStream } from '../hooks/useLiveDetections.ts'
 import { usePendingEvents } from '../hooks/usePendingEvents.ts'
+import { useRequestedEvent } from '../hooks/useRequestedEvent.ts'
 import type { ListSort } from '../lib/eventListParams.ts'
 
 /** 입력칸·선택 상자에 포커스가 있으면 방향키·Esc를 그 요소에 맡긴다 */
@@ -87,25 +87,8 @@ function DashboardPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [move, clear, selected, focusCamera, closeCamera])
 
-  // 신규 이벤트 토스트 [보기]로 온 경우(/?event=<id>): 처리할 이벤트 조회가 끝나면 그 이벤트를 선택하고 쿼리를 지운다
-  // TODO(임시 규칙, #85): 목록에 없으면(이미 처리됨, 아직 안 불러온 페이지) 선택하지 않고 쿼리만 지운다
-  const [searchParams, setSearchParams] = useSearchParams()
-  const requestedEventId = searchParams.get('event')
-  const { selectEvent } = selection
-  const listSettled =
-    pending.ready && !pending.needCheck.isFetching && !pending.suspected.isFetching
-  useEffect(() => {
-    if (requestedEventId == null || !listSettled) return
-    selectEvent(requestedEventId)
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete('event')
-        return next
-      },
-      { replace: true },
-    )
-  }, [requestedEventId, listSettled, selectEvent, setSearchParams])
+  // 신규 이벤트 토스트 [보기]로 온 경우(/?event=<id>)
+  useRequestedEvent(pending, selectedId, selection.selectEvent)
 
   const viewCamera = cameraItems.find((c) => c.camera_id === selection.viewCameraId) ?? null
   // [출동]·[출동 안 함] 대상: 체크한 이벤트를 표시 순서대로
