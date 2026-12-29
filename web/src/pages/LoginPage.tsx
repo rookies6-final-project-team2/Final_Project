@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { Navigate } from 'react-router'
+import { Navigate, useLocation } from 'react-router'
 import LoginForm from '../components/login/LoginForm.tsx'
 import ServiceIntro from '../components/login/ServiceIntro.tsx'
+import type { LoginLocationState } from '../components/RequireAuth.tsx'
 import { isOperator, ME_QUERY_KEY, useMe } from '../hooks/useMe.ts'
 
 // W-00 로그인 (화면설계서 5장). 공통 헤더 없이 표시한다
@@ -19,6 +20,7 @@ function LoginPage() {
 
 function LoginScreen() {
   const queryClient = useQueryClient()
+  const state = useLocation().state as LoginLocationState | null
 
   // 앞 사용자가 보던 데이터를 지운다. 관제 화면이 모두 닫힌 뒤라 지워도 다시 조회하지 않는다
   useEffect(() => {
@@ -30,7 +32,7 @@ function LoginScreen() {
     <main className="flex min-h-screen min-w-[1260px] bg-night">
       <ServiceIntro />
       <div className="flex grow items-center justify-center py-12">
-        <LoginForm />
+        <LoginForm sessionExpired={state?.sessionExpired === true} />
       </div>
     </main>
   )

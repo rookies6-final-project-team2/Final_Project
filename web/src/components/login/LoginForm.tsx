@@ -13,6 +13,14 @@ const FAILURE_MESSAGES: Record<LoginFailure, string> = {
   failed: '일시적인 오류가 발생했습니다. 다시 시도하십시오.',
 }
 
+/** 화면설계서 3.6 */
+const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인하십시오.'
+
+interface LoginFormProps {
+  /** 로그인이 만료되어 이 화면으로 왔는지 */
+  sessionExpired: boolean
+}
+
 const labelClass = 'mb-2.5 block text-xs text-mute'
 
 function inputClass(invalid: boolean): string {
@@ -22,7 +30,7 @@ function inputClass(invalid: boolean): string {
 }
 
 /** W-00 #2~#4 로그인 입력 (Figma 디자인 v0.3 "W-00_로그인" 오른쪽) */
-function LoginForm() {
+function LoginForm({ sessionExpired }: LoginFormProps) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -60,6 +68,15 @@ function LoginForm() {
       <p className="mt-3 text-[13px] leading-4 text-mute">
         관제 요원 계정으로 로그인하십시오. <SampleBadge />
       </p>
+
+      {sessionExpired && (
+        <p
+          role="alert"
+          className="mt-5 rounded-xl border border-amber/60 bg-amber/10 px-3.5 py-3 text-[13px] leading-4 font-bold text-amber"
+        >
+          {SESSION_EXPIRED_MESSAGE}
+        </p>
+      )}
 
       <div className="mt-6">
         <label htmlFor="login-id" className={labelClass}>

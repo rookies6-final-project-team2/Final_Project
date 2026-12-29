@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
+import { recheckSession } from '../lib/sessionCheck.ts'
 import { resyncAfterReconnect } from '../lib/streamResync.ts'
 import type { CameraListResponse } from '../types/camera.ts'
 import type {
@@ -47,7 +48,7 @@ function parseData<T>(event: Event): T | null {
  * - 끊긴 동안과 다시 맞추는 동안 받은 알림(Last-Event-ID 재전송 포함)으로는 재조회하지 않고 모아 두었다가,
  *   다 맞춘 뒤 한 번만 반영한다. 토스트는 그대로 띄운다
  * - 재조회가 실패해도 TanStack Query가 이전 데이터를 남기므로 화면은 이전 값을 유지한다
- * TODO(미결): 세션 만료·로그아웃 때 연결 끊기(API 설계서 9장)는 A-01~04 연동 때
+ * - 완전히 끊기면(CLOSED) 세션이 끝난 것인지 확인한다. 끝났으면 화면이 내려가며 이 연결도 닫힌다 (lib/sessionCheck.ts)
  */
 export function useEventStream({ onCreated }: UseEventStreamOptions = {}): StreamState {
   const queryClient = useQueryClient()
@@ -131,6 +132,7 @@ export function useEventStream({ onCreated }: UseEventStreamOptions = {}): Strea
         // CONNECTING이면 브라우저가 다시 붙는다. CLOSED면 브라우저가 포기한 것이라 새로 연결한다
         if (es.readyState === EventSource.CLOSED) {
           es.close()
+          recheckSession(queryClient)
           retryTimer = setTimeout(() => {
             if (!disposed) connect()
           }, RECONNECT_DELAY_MS)

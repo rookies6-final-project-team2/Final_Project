@@ -44,6 +44,13 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 - mock 모드: 시험 계정은 `src/mocks/fixtures/auth.ts`에 있습니다. 한 번 로그인하면 새로고침하거나 개발 서버를 다시 켜도 유지됩니다
 - 백엔드와 시험할 때(`VITE_ENABLE_MOCK=false`): 백엔드의 로그인 API(A-01~A-04)와 계정이 필요합니다. 로그인 API가 없는 서버에 연결하면 화면에 들어갈 수 없습니다
 
+mock 모드에서는 브라우저 콘솔의 `__mockAuth`로 아래 상황을 만들 수 있습니다.
+- 세션 만료: 로그인한 뒤 `__mockAuth.expire()`를 입력하고 다른 메뉴로 옮기면 로그인 화면에 "로그인이 만료되었습니다. 다시 로그인하십시오."가 나옵니다
+- 실시간 연결이 끊겨서 만료를 알게 되는 경우: `http://localhost:5173/?mock_sse=drop`을 엽니다. 약 40초 뒤 헤더에 "실시간 연결 끊김"이 보이면 5초 안에 `__mockAuth.expire()`를 입력합니다. 다시 연결하다가 만료를 알게 되어 같은 안내가 나옵니다
+- API 실패: `__mockAuth.fail('logout')`(`'login'` · `'me'` · `'renew'`도 가능)을 입력하면 `__mockAuth.restore()`를 부를 때까지 그 요청이 500으로 실패합니다
+
+세션은 처음 열 때와 그 뒤 5분마다 연장합니다(A-04). 대시보드는 화면이 보이는 동안, 다른 화면은 최근 5분 안에 마우스나 키보드를 썼을 때만 연장합니다. 간격은 `src/hooks/useSessionRenewal.ts`의 `RENEW_INTERVAL_MS`입니다.
+
 ## 실시간 영상(WHEP) 로컬 시험
 대시보드는 C-01의 `webrtc_url`(WHEP 주소)로 MediaMTX에 연결합니다. 값이 `null`이면 연결하지 않고 "영상 연결 전입니다."를 보입니다.
 

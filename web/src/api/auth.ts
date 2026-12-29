@@ -19,6 +19,11 @@ export function fetchMe(signal?: AbortSignal) {
   return apiGet<AuthUser>('/auth/me', {}, signal, { handlesUnauthorized: true })
 }
 
+/** A-03을 로그인한 뒤에 다시 부른다. 이때의 401은 세션이 끝난 것이므로 만료로 알린다 */
+export function recheckMe() {
+  return apiGet<AuthUser>('/auth/me')
+}
+
 /**
  * A-04 POST /auth/session/renew. 성공 204, 만료·폐기된 세션은 401
  * TODO(백엔드 확인, #266): 경로와 응답 코드는 API 설계서 9장에 "협의용 제안"으로 적혀 있다

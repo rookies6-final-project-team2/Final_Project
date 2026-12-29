@@ -4,6 +4,8 @@ import { ApiError } from '../api/client.ts'
 import type { AuthUser } from '../types/auth.ts'
 import { ME_QUERY_KEY } from './useMe.ts'
 
+export const LOGOUT_MUTATION_KEY = ['auth', 'logout'] as const
+
 /** A-02. 401은 세션이 이미 끝난 것이므로 로그아웃된 것으로 본다 */
 async function endSession(): Promise<void> {
   try {
@@ -21,6 +23,7 @@ async function endSession(): Promise<void> {
 export function useLogout() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: LOGOUT_MUTATION_KEY,
     mutationFn: endSession,
     onSuccess: () => {
       queryClient.setQueryData<AuthUser | null>(ME_QUERY_KEY, null)

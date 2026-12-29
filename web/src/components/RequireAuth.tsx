@@ -1,7 +1,14 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet } from 'react-router'
+import { useSessionExpiry } from '../hooks/useSessionExpiry.ts'
 import { isOperator, useMe } from '../hooks/useMe.ts'
 import { isUnsupportedApi, UNSUPPORTED_MESSAGE } from '../lib/apiErrorMessage.ts'
+
+/** 로그인 화면으로 보낼 때 함께 넘기는 값 */
+export interface LoginLocationState {
+  /** 로그인이 만료되어 왔으면 true. 로그인 화면에 안내한다 */
+  sessionExpired?: boolean
+}
 
 /**
  * TODO(임시 규칙, #266): 로그인 확인(A-03)이 서버·네트워크 오류로 실패했을 때의 화면은 화면설계서에 없다
@@ -15,6 +22,7 @@ const SERVER_ERROR_MESSAGE = '일시적인 오류가 발생했습니다. 다시 
  */
 function RequireAuth() {
   const me = useMe()
+  const expired = useSessionExpiry()
 
   // 로그아웃한 뒤 [뒤로]를 누르면 브라우저가 로그인했을 때의 페이지를 그대로 되살릴 수 있다
   // 되살아난 페이지는 이미 끊긴 연결과 예전 데이터를 갖고 있으므로, 새로고침해서 로그인 확인부터 다시 한다
@@ -26,7 +34,10 @@ function RequireAuth() {
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
-  if (me.data !== undefined) return isOperator(me.data) ? <Outlet /> : <Navigate to="/login" replace />
+  if (isOperator(me.data)) return <Outlet />
+  if (me.data !== undefined) {
+    return <Navigate to="/login" replace state={expired ? ({ sessionExpired: true } satisfies LoginLocationState) : null} />
+  }
 
   return (
     <main className="flex min-h-screen min-w-[1260px] flex-col items-center justify-center gap-4 bg-night px-6 text-center">
