@@ -179,7 +179,7 @@ export function toEventDetail(item: EventListItem): EventDetail {
       gaps: [],
       url: null,
     },
-    // 중간 발표 시연 카드는 이미지 없이 표시한다 (API 설계서 7.2)
+    // mock에는 근거 프레임 이미지가 없다. null이면 이미지 없이 표시한다 (API 설계서 7.2)
     snapshot: null,
     clip_assessment: clipAssessment,
     // 구간 판정 성공 결과가 있으면 그 값, 없으면 quick NOT_PERSON 여부 (API 설계서 7.2)

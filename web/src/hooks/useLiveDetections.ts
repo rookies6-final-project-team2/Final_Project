@@ -15,7 +15,7 @@ const STREAM_URL = `${import.meta.env.VITE_API_BASE_URL ?? '/api/v1'}/stream/det
 
 /**
  * 첫 응답이 SSE가 아니어서(예: 백엔드가 꺼져 proxy 502) 브라우저가 다시 붙지 않을 때 새로 연결할 때까지의 시간
- * S-01(useEventStream)과 같은 값. TODO(임시 규칙): 값은 문서에 없다
+ * S-01(useEventStream)과 같은 값. TODO(임시 규칙, #146): 값은 문서에 없다
  */
 const RECONNECT_DELAY_MS = 5_000
 

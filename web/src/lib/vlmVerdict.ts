@@ -1,5 +1,5 @@
 // E-02 → VLM 판정 표시 (화면설계서 W-01 #15, W-03 "VLM 판정 변형" 표, 4.3 상태값 표시 매핑)
-// W-01 대시보드와 W-03 이벤트 상세가 함께 쓴다
+// W-01 대시보드, W-03 이벤트 상세, W-05 라벨 검토가 함께 쓴다
 import type { EventDetail } from '../types/eventDetail.ts'
 import { hasClipAssessment, quickStatusDisplay, type StatusDisplay } from './eventDisplay.ts'
 

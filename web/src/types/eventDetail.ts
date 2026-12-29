@@ -1,6 +1,6 @@
 // E-02 이벤트 상세 타입 (API 설계서 7.2)
 // 시각은 UTC epoch 밀리초. 구조가 문서에 정해지지 않은 필드(rule, appearance, reasons, timeline)는 unknown으로 둔다
-// TODO: rule·appearance·reasons·timeline 구조는 VLM 입출력 명세 v0.8·엔진 규칙 설정으로 확정
+// TODO(문서 확인, #85): rule·appearance·reasons·timeline 구조는 VLM 입출력 명세 v0.8·엔진 규칙 설정으로 확정
 import type {
   ClipAssessmentStatus,
   DispatchStatus,

@@ -207,5 +207,3 @@ export function useRoiEditor(config: RoiConfig | undefined, onEdit?: () => void)
     reloadFromServer: () => setReloadRequested(true),
   }
 }
-
-export type RoiEditor = ReturnType<typeof useRoiEditor>

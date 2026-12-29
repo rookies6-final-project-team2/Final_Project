@@ -10,7 +10,7 @@ interface LabelProgressProps {
 }
 
 // 진행률 (화면설계서 W-05 #1, Figma "W-05_라벨 검토"): "미입력 n건 중 k번째", 입력 건수, 진행 막대
-// 막대는 저장한 건수 / n. "입력 n"은 막대와 함께 여기에만 둔다(대기열 머리줄에는 두지 않음, 12/17 팀 의견)
+// 막대는 저장한 건수 / n. "입력 n"은 막대와 함께 여기에만 둔다(대기열 머리줄에는 두지 않음, 12/17 팀 결정)
 // TODO(임시 문구, #193): 모두 입력한 뒤의 진행률 문구는 화면설계서에 없다
 // 받은 항목을 모두 입력했지만 남은 이벤트가 있으면 "모두 입력" 대신 "미입력 n건"만 보인다
 function LabelProgress({ total, currentIndex, saved, hasMore }: LabelProgressProps) {

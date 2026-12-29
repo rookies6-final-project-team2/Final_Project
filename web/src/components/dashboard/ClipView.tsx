@@ -41,8 +41,8 @@ function ClipView({ query }: ClipViewProps) {
   if (source.kind === 'message') return <VideoFrame message={source.text} />
 
   if (failedSrc === source.src) {
-    // <video>로는 E-04의 409·404·502를 구분할 수 없어 임시 문구 하나로 묶는다
-    // TODO(E-04 오류 구분, #85): 502 "영상 서버가 꺼져 있어 지금은 재생할 수 없습니다"(화면설계서 8장 #3), 409 CLIP_RECORDING, 404 CLIP_SEGMENT_NOT_FOUND(E-02 재조회)는 오류 코드를 확인하는 요청을 따로 둬서 처리
+    // <video>만으로는 E-04의 409·404·502를 구분할 수 없어 지금은 임시 문구 하나로 묶는다
+    // TODO(E-04 오류 구분, #85): 502 "영상 서버가 꺼져 있어 지금은 재생할 수 없습니다"(화면설계서 8장 #3), 409 CLIP_RECORDING, 404 CLIP_SEGMENT_NOT_FOUND(E-02 재조회)는 이벤트 상세(EventClipPlayer)처럼 probeError로 오류 코드를 확인해 나눈다
     return (
       <VideoFrame
         message="영상을 불러오지 못했습니다."

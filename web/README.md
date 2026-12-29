@@ -1,6 +1,6 @@
 # web
 
-관제 웹: 실시간 대시보드(WebRTC · 실시간 검출 박스), SSE 이벤트 알림, 이벤트 목록, 이벤트 상세(녹화 구간 영상 · 대상 박스 · 시간축 · VLM 판정 · 관제 판단 · 출동 정보).
+관제 웹: 로그인, 실시간 대시보드(WebRTC · 실시간 검출 박스), SSE 이벤트 알림, 이벤트 목록, 이벤트 상세(녹화 구간 영상 · 대상 박스 · 시간축 · VLM 판정 · 관제 판단 · 출동 정보), ROI 설정, 라벨 검토.
 
 - 실시간 영상 테스트: 아래 "실시간 영상(WHEP) 로컬 시험" 참고
 - 녹화 구간 재생: E-02 `clip.url` 우선, 없으면 E-04
@@ -28,9 +28,10 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 | `npm run lint` | ESLint 검사 |
 | `npm run build` | 타입 검사 + 배포용 빌드 (`dist/`, 커밋하지 않음) |
 | `npm run preview` | 빌드 결과 미리 보기 |
+| `npm run mock:sync` | `docs/interface/mock/api/sse_stream.txt`를 mock 폴더로 복사. 원본이 바뀌었을 때만 실행 |
 
 ## 환경변수
-값은 `web/.env`에 두고(커밋하지 않음), 새 변수는 `web/.env.example`에 이름과 공개 가능한 기본값만 추가합니다. Vite는 `web/` 폴더의 `.env`만 읽으며, 브라우저에서 쓰는 변수는 이름이 `VITE_`로 시작해야 합니다.
+값은 `web/.env`에 두고(커밋하지 않음), 새 변수는 `web/.env.example`에 이름과 공개 가능한 기본값만 추가합니다. Vite는 `web/` 폴더의 환경변수 파일만 읽고(저장소 루트의 `.env`는 읽지 않음), 같은 변수가 `web/.env.local`에도 있으면 그 값을 씁니다. 브라우저에서 쓰는 변수는 이름이 `VITE_`로 시작해야 합니다.
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
@@ -56,7 +57,7 @@ mock 모드에서는 브라우저 콘솔의 `__mockAuth`로 아래 상황을 만
 
 1. 저장소 루트에서 MediaMTX를 켭니다: `docker compose up -d mediamtx`. 브라우저에서 `http://localhost:8889/cam1`이 재생되면 정상입니다 (cam1은 반복 영상. 로컬 cam2는 가상 카메라라 `compose.demo.yaml`을 덧붙여 띄울 때만 재생되고, 아니면 "영상을 불러오지 못했습니다."로 보입니다)
 2. mock 모드(`VITE_ENABLE_MOCK=true`)는 mock 카메라의 `webrtc_url`이 `http://localhost:8889/cam1/whep`이라 그대로 재생됩니다
-3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다
+3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다. 백엔드에 로그인 API(A-01~A-04)가 있어야 화면에 들어갈 수 있습니다
 4. 시연 영상(cam1 침입 · 배회, cam2 야간 쓰러짐)으로 볼 때는 `docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx gst-engine`으로 띄웁니다(GPU PC는 `-f compose.gpu.yaml`도 붙임, 영상 파일 준비는 저장소 루트의 `infra/README.md` 2-5)
 
 - 같은 카메라는 타일·썸네일·크게 보기에 함께 보여도 연결 하나를 같이 씁니다

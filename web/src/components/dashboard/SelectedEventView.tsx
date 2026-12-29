@@ -37,7 +37,7 @@ interface SelectedEventViewProps {
 // 이벤트 선택 상태의 영상 패널 (화면설계서 W-01 #10~#16, Figma 디자인 v0.3)
 // 머리줄에 선택한 이벤트 정보 줄, 본문은 영상 탭과 큰 영상(왼쪽), 오른쪽 열(VLM 판정 → 출동 여부)
 // 큰 영상은 왼쪽 정렬(왼쪽 끝이 정보 줄과 맞음). VLM 판정은 위에서 시작하고, 출동 여부와 겹칠 만큼 길면 VLM 칸만 스크롤
-// 배치 값은 selectedLayout.ts (카메라 크게 보기와 같이 씀)
+// 배치 값은 selectedLayout.ts
 function SelectedEventView({
   event,
   viewCamera,
