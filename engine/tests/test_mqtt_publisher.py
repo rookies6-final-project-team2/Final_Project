@@ -1,9 +1,10 @@
-"""mqtt_publisher.py 단위 테스트. 브로커 · paho 없이 가짜 클라이언트로 끊김 · 큐 · LWT 동작을 확인한다.
+"""mqtt_publisher.py 단위 테스트. 가짜 클라이언트로 끊김 · 큐 · LWT · ROI 구독을 확인한다.
 
 실행: engine/ 폴더에서 `python -m pytest tests/test_mqtt_publisher.py -q`
 실제 브로커 확인은 engine/README.md 의 로컬 mosquitto 절차(3.6 6번)로 한다.
 """
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -38,6 +39,10 @@ class FakeClient:
         self.paho_pending = []  # NO_CONN 으로 paho 내부 큐에 남은 메시지 (재접속 때 on_connect 다음에 다시 보냄)
         self.on_connect = None
         self.on_disconnect = None
+        self.on_message = None
+        self.on_subscribe = None
+        self.subscriptions = []
+        self.subscribe_rc = 0
 
     def username_pw_set(self, username, password):
         self.auth = (username, password)
@@ -67,6 +72,10 @@ class FakeClient:
     def disconnect(self):
         self.disconnected = True
 
+    def subscribe(self, topic, qos=0):
+        self.subscriptions.append((topic, qos))
+        return self.subscribe_rc, len(self.subscriptions)
+
     def publish(self, topic, payload, qos=0, retain=False):
         if self.queue_full:
             return FakeInfo(MQTT_ERR_QUEUE_SIZE)
@@ -89,11 +98,14 @@ class FakeClient:
     def drop(self):
         self.on_disconnect(self, None, 1)
 
+    def receive(self, topic, payload, retain=False):
+        self.on_message(self, None, SimpleNamespace(topic=topic, payload=payload, retain=retain))
+
     def topics(self):
         return [p[0] for p in self.published]
 
 
-def make(settings=None, queue_max=1000):
+def make(settings=None, queue_max=1000, on_roi_config=None):
     clients = []
 
     def factory(client_id):
@@ -102,7 +114,7 @@ def make(settings=None, queue_max=1000):
         return c
 
     pub = MqttPublisher("cam1", settings or MqttSettings(), client_factory=factory, queue_max=queue_max)
-    pub.start()
+    pub.start(on_roi_config=on_roi_config)
     return pub, (clients[0] if clients else None)
 
 
@@ -198,9 +210,10 @@ def test_events_sent_immediately_when_connected_and_requeued_after_drop():
     assert [p[1]["seq"] for p in c.published] == [0, 1, 2]
 
 
-def test_no_conn_publish_is_not_sent_twice():
+@pytest.mark.parametrize("on_roi_config", [None, lambda payload: None], ids=["publish_only", "with_roi"])
+def test_no_conn_publish_is_not_sent_twice(on_roi_config):
     """NO_CONN 이면 paho 가 이미 큐에 넣었으므로 우리 큐에서 빼야 재접속 후 한 번만 나간다(중복 발행 수정)."""
-    pub, c = make()
+    pub, c = make(on_roi_config=on_roi_config)
     c.connect()
     c.fail_publish = True  # 끊긴 걸 아직 모르는 순간
     pub.publish_event(ev(0))
@@ -302,3 +315,116 @@ def test_connect_fail_is_counted_and_reset_on_connect(capsys):
     assert "접속 실패" in capsys.readouterr().out
     c.connect()
     assert pub.connect_failures == 0
+
+
+def test_publish_only_does_not_subscribe():
+    _, c = make()
+    c.connect()
+    c.drop()
+    c.connect()
+    assert c.subscriptions == []
+    assert c.on_message is None and c.on_subscribe is None
+
+
+@pytest.mark.parametrize("camera_id", ["cam1", "cam2"])
+def test_roi_subscribes_only_on_success_and_resubscribes(camera_id, capsys):
+    received = []
+    c = FakeClient(f"engine-{camera_id}")
+    pub = MqttPublisher(camera_id, MqttSettings(), client_factory=lambda cid: c)
+    pub.start(on_roi_config=received.append)
+    c.connect(rc=5)
+    assert c.subscriptions == []
+    topic = f"cctv/{camera_id}/config/roi"
+    c.connect()
+    assert c.subscriptions == [(topic, 1)]
+    c.on_subscribe(c, None, 1, (1,))
+    c.receive(topic, b'{"config_version":1}', retain=True)
+    c.drop()
+    c.connect()
+    assert c.subscriptions == [(topic, 1), (topic, 1)]
+    c.on_subscribe(c, None, 2, [1])
+    c.receive(topic, b'{"config_version":2}', retain=True)
+    assert received == [b'{"config_version":1}', b'{"config_version":2}']
+    assert "[warn] ROI 구독" not in capsys.readouterr().out
+
+
+def test_roi_forwards_only_exact_topic_including_live_delete():
+    received = []
+    _, c = make(on_roi_config=received.append)
+    c.connect()
+    c.receive("cctv/cam2/config/roi", b"other")
+    c.receive("cctv/cam1/config/roi/extra", b"extra")
+    c.receive("cctv/cam1/events", b"event")
+    c.receive("cctv/cam1/config/roi", b"\xff")  # 형식 검증은 판정 작업 스레드가 맡는다.
+    c.receive("cctv/cam1/config/roi", b"", retain=False)
+    c.receive("cctv/cam1/config/roi", b"", retain=True)
+    assert received == [b"\xff", b"", b""]
+
+
+@pytest.mark.parametrize("failure", ["rc", "exception", "denied", "downgraded"])
+def test_roi_subscription_failure_keeps_publishing_and_retries_on_reconnect(failure, capsys, monkeypatch):
+    pub, c = make(on_roi_config=lambda payload: None)
+    pub.publish_event(ev(0))
+    with monkeypatch.context() as patch:
+        if failure == "rc":
+            patch.setattr(c, "subscribe_rc", MQTT_ERR_NO_CONN)
+        elif failure == "exception":
+            def fail(topic, qos):
+                raise RuntimeError("subscribe failed")
+            patch.setattr(c, "subscribe", fail)
+        c.connect()
+        if failure in ("denied", "downgraded"):
+            c.on_subscribe(c, None, 1, (128,) if failure == "denied" else (0,))
+    assert "[warn] ROI 구독" in capsys.readouterr().out
+    assert pub.connected and pub.queued_events == 0
+    pub.publish_event(ev(1))
+    assert [p[1] for p in c.published] == [ev(0), ev(1)]
+    attempts = len(c.subscriptions)
+    c.drop()
+    c.connect()
+    assert c.subscriptions[attempts:] == [("cctv/cam1/config/roi", 1)]
+
+
+def test_roi_callback_error_does_not_interrupt_next_delivery_or_publish(capsys):
+    received = []
+
+    def receive(payload):
+        if not payload:
+            raise ValueError("test")
+        received.append(payload)
+
+    pub, c = make(on_roi_config=receive)
+    c.connect()
+    c.receive("cctv/cam1/config/roi", b"")
+    assert "[warn] ROI 수신" in capsys.readouterr().out
+    c.receive("cctv/cam1/config/roi", b"next")
+    assert received == [b"next"]
+    assert pub.publish_detections({"frame_seq": 1})
+    assert c.published == [("cctv/cam1/detections", {"frame_seq": 1}, 0, False)]
+
+
+def test_roi_shares_authenticated_connection_and_preserves_replay_and_offline():
+    settings = MqttSettings(port=8883, ca_path="/certs/ca.crt", username="engine-cam1", password="pw")
+    pub, c = make(settings, on_roi_config=lambda payload: None)
+    assert c.client_id == "engine-cam1" and c.auth == ("engine-cam1", "pw")
+    assert c.tls == settings.ca_path
+    assert c.will[0] == "cctv/cam1/status" and c.will[1]["state"] == "offline"
+    assert c.will[2:] == (1, True)
+    c.connect()
+    c.drop()
+    pub.publish_event(ev(1))
+    pub.publish_event(ev(2))
+    pub.publish_status({"ts": 1})
+    pub.publish_status({"ts": 2})
+    assert not pub.publish_detections({"frame_seq": 1})
+    c.connect()
+    assert pub.publish_detections({"frame_seq": 2})
+    assert c.published == [
+        ("cctv/cam1/events", ev(1), 1, False),
+        ("cctv/cam1/events", ev(2), 1, False),
+        ("cctv/cam1/status", {"ts": 2}, 1, True),
+        ("cctv/cam1/detections", {"frame_seq": 2}, 0, False),
+    ]
+    pub.close()
+    assert c.published[-1] == c.will
+    assert c.disconnected and not c.started

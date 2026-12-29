@@ -8,9 +8,10 @@
 - 수신 콜백(GStreamer 스트리밍 스레드)은 submit()으로 최신 프레임 1칸에 넣고 바로 돌아간다.
   콜백 안에서 추론하면 스트리밍 스레드가 막혀 appsink drop=true 가 동작하지 않고 위쪽에 패킷이 쌓여 지연이 늘어난다.
 - 카메라별 작업 스레드가 1칸에서 꺼내 추론 · 판정 · 발행한다. 밀린 프레임은 덮어써서 버린다(항상 최신 프레임 처리).
+- MQTT 콜백은 설정을 별도 큐에 넣는다. 작업 스레드가 프레임 처리 사이에 수신 순서대로 적용한다.
 - 어댑터 · RuleEngine 은 작업 스레드만 쓴다(정상 종료 때는 작업 스레드를 멈춘 뒤 메인 스레드가 close_all).
 - status 는 GLib 메인 루프의 1초 tick 에서 만든다(프레임이 안 와도 발행되도록).
-- self._lock 은 1칸 프레임 · 통계 · last_error 만 보호한다. 잡은 채로 발행기 · 어댑터 · RuleEngine 을 부르지 않는다.
+- self._lock 은 대기 중인 프레임과 설정 · 통계 · 적용 상태를 보호한다. 잡은 채로 발행기 · 어댑터 · RuleEngine 을 부르지 않는다.
 
 이 모듈은 ultralytics · GStreamer 를 import 하지 않는다(어댑터는 밖에서 만들어 넣음) → 모델 없이 단위 테스트 가능.
 """
@@ -23,9 +24,11 @@ from dataclasses import dataclass
 
 try:
     from app.mqtt_messages import build_detections, build_event, build_status
+    from app.roi_config import validate_roi_config
     from app.rules import RuleEngine
 except ModuleNotFoundError:  # 컨테이너: app/ 내용이 /app 에 바로 복사됨
     from mqtt_messages import build_detections, build_event, build_status
+    from roi_config import validate_roi_config
     from rules import RuleEngine
 
 # status 발행 간격(초). 규격서 2.2 · 3.3 "5초마다 + 상태가 바뀔 때"
@@ -61,6 +64,7 @@ class RoiSetup:
     config_source: str
     config_version: int
     error: str = None
+    file_config: dict = None  # 시작 시 읽은 원본. 판정용 설정과 분리해 파일 복귀에 사용한다.
 
 
 def load_roi_setup(camera_id, path):
@@ -74,17 +78,11 @@ def load_roi_setup(camera_id, path):
     try:
         with open(path, encoding="utf-8") as f:
             config = json.load(f)
-        if not isinstance(config, dict):
-            raise ValueError("JSON 객체가 아님")
-        if config.get("camera_id") != camera_id:
-            raise ValueError(f"camera_id 가 다름({config.get('camera_id')!r})")
-        version = config.get("config_version")
-        if isinstance(version, bool) or not isinstance(version, int):
-            raise ValueError(f"config_version 이 정수가 아님({version!r})")
-        rule_engine = RuleEngine(camera_id, config)
+        validated = validate_roi_config(camera_id, config, source="file")
+        rule_engine = RuleEngine(camera_id, validated)
     except Exception as exc:  # 파일 없음 · JSON 오류 · 필수 키 없음 모두 같은 처리
         return RoiSetup(None, "none", None, f"roi config invalid: {path}: {type(exc).__name__}: {exc}")
-    return RoiSetup(rule_engine, "file", version)
+    return RoiSetup(rule_engine, "file", config["config_version"], file_config=config)
 
 
 class _Window:
@@ -118,9 +116,13 @@ class CameraPipeline:
         self.adapter = adapter
         self.publisher = publisher
         self.rule_engine = roi_setup.rule_engine
+        self._file_config = roi_setup.file_config
+        self._file_error = roi_setup.error  # MQTT 설정을 삭제하면 초기 파일 오류도 다시 드러난다.
         self.config_source = roi_setup.config_source
         self.config_version = roi_setup.config_version
-        self.roi_error = roi_setup.error  # 설정이 none 인 동안 계속 유지
+        self.roi_error = roi_setup.error
+        if self._file_config is not None:
+            self._warn_conf_mismatch(self._file_config)
         self.model = model
         self.engine_version = engine_version
         self._clock = clock
@@ -129,6 +131,7 @@ class CameraPipeline:
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self._pending = None  # 최신 프레임 1칸
+        self._pending_configs = deque()  # 삭제와 재설정은 덮어쓰지 않는다.
         self._stopping = False
         self._thread = None
 
@@ -146,17 +149,34 @@ class CameraPipeline:
         self._suppressed_errors = 0
 
         # status (GLib 메인 스레드만 씀)
-        self._last_state = None
+        self._last_status_key = None
         self._last_status_at = None
+
+    def _warn_conf_mismatch(self, config):
+        min_conf = config["common"]["min_conf"]
+        if self.adapter.conf > min_conf:
+            log(self.camera_id, f"[warn] CONF={self.adapter.conf} > min_conf={min_conf} "
+                                f"({self.config_source} v{self.config_version}): "
+                                "탐지 단계에서 제외된 객체는 ROI 판정에 사용할 수 없습니다.")
 
     # ---------- 수신 콜백 (스트리밍 스레드) ----------
     def submit(self, frame):
         """최신 프레임 1칸에 넣는다. 작업 스레드가 아직 꺼내지 않은 프레임은 버린다(덮어씀)."""
         now = self._clock()
         with self._cond:
+            if self._stopping:
+                return
             self._pending = frame
             self._received.add(now)
             self._last_frame_ts = frame.ts
+            self._cond.notify()
+
+    def submit_roi_config(self, payload):
+        """Paho 네트워크 스레드에서 호출. 첫 프레임 전에도 설정을 받을 수 있다."""
+        with self._cond:
+            if self._stopping:
+                return
+            self._pending_configs.append(payload)
             self._cond.notify()
 
     # ---------- 작업 스레드 ----------
@@ -165,10 +185,11 @@ class CameraPipeline:
         self._thread.start()
 
     def stop(self, timeout=None):
-        """작업 스레드를 멈춘다. 처리 중인 프레임은 끝까지 처리하고, 1칸에 남은 프레임은 버린다."""
+        """처리 중인 작업은 끝내고 대기 중인 프레임과 설정은 버린다."""
         with self._cond:
             self._stopping = True
             self._pending = None
+            self._pending_configs.clear()
             self._cond.notify()
         if self._thread is not None:
             self._thread.join(timeout)
@@ -176,15 +197,79 @@ class CameraPipeline:
     def _run(self):
         while True:
             with self._cond:
-                while self._pending is None and not self._stopping:
+                while self._pending is None and not self._pending_configs and not self._stopping:
                     self._cond.wait()
                 if self._stopping:
                     return
-                frame, self._pending = self._pending, None
+                if self._pending_configs:
+                    frame = None
+                    payload = self._pending_configs.popleft()
+                else:
+                    frame, self._pending = self._pending, None
+            if frame is None:  # b""도 설정 삭제 요청이다.
+                try:
+                    self._apply_roi_config(payload)
+                except Exception as exc:
+                    error = f"roi config invalid: {type(exc).__name__}: {exc}"
+                    with self._lock:
+                        self.roi_error = error
+                    log(self.camera_id, f"[warn] ROI 설정 처리 실패: {error}")
+                continue
             try:
                 self.process(frame)
             except Exception as exc:  # 한 프레임 오류로 작업 스레드가 죽지 않게 함
                 self._on_process_error(frame, exc)
+
+    def _apply_roi_config(self, payload):
+        """작업 스레드에서만 호출한다. 출처가 바뀌면 이전 버전 번호와 비교하지 않는다."""
+        if payload == b"":
+            if self.config_source != "mqtt":
+                # 잘못된 MQTT 설정만 삭제된 경우 기존 파일 판정과 타이머는 유지한다.
+                with self._lock:
+                    self.roi_error = self._file_error
+                log(self.camera_id, f"ROI 설정 무시: 삭제할 MQTT 설정 없음 ({self.config_source})")
+                return
+            source = "file" if self._file_config is not None else "none"
+            raw = self._file_config
+        else:
+            source = "mqtt"
+            raw = json.loads(payload.decode("utf-8"))
+
+        engine = self.rule_engine
+        if source == "none":
+            version = None
+            ended = engine.close_all(self.last_processed_ts, reason="config_changed")
+            engine = None
+        else:
+            config = validate_roi_config(self.camera_id, raw, source=source)
+            version = config["config_version"]
+            if source == self.config_source and version <= self.config_version:
+                log(self.camera_id, f"ROI 설정 무시: 수신 mqtt v{version} <= 적용 v{self.config_version}")
+                return
+            if engine is None:
+                engine = RuleEngine(self.camera_id, config)
+                # none에서 탐지만 하던 동안의 프레임은 새 규칙의 판정 시각이 아니다.
+                self.last_processed_ts = self.last_processed_ts_source = None
+                ended = []
+            else:
+                ended = engine.update_config(config, self.last_processed_ts)
+
+        # 종료 이벤트는 교체 전 규칙의 결과다. 발행 중에도 새 규칙과 출처가 어긋나지 않게 한다.
+        old_source, old_version = self.config_source, self.config_version
+        with self._lock:
+            self.rule_engine = engine
+            self.config_source = source
+            self.config_version = version
+            self._active_events = 0
+            self.roi_error = self._file_error if source == "none" else None
+        log(self.camera_id, f"ROI 설정 적용: {old_source} → {source} (config_version={version})")
+        if source != "none":
+            self._warn_conf_mismatch(config)
+        for event in ended:
+            try:
+                self.publisher.publish_event(build_event(event, config_source=old_source, config_version=old_version))
+            except Exception as exc:  # 이미 적용된 설정을 잘못된 설정으로 보고하지 않는다.
+                log(self.camera_id, f"[error] config_changed 종료 발행 실패: {type(exc).__name__}: {exc}")
 
     def _on_process_error(self, frame, exc):
         with self._lock:
@@ -210,6 +295,11 @@ class CameraPipeline:
             out = {"objects": [dict(o, roi_ids=[]) for o in frame_input["objects"]], "events": []}
             active = 0
 
+        # RuleEngine이 판정을 건너뛴 중복·역순 프레임으로 종료 시각을 되돌리지 않는다.
+        if self.last_processed_ts is None or frame.ts > self.last_processed_ts:
+            self.last_processed_ts = frame.ts
+            self.last_processed_ts_source = frame.ts_source
+
         self.publisher.publish_detections(build_detections(
             camera_id=self.camera_id, engine_run_id=self.engine_run_id, frame_seq=frame.frame_seq,
             ts=frame.ts, ts_source=frame.ts_source, recv_ts=frame.recv_ts, infer_ms=infer_ms,
@@ -218,8 +308,6 @@ class CameraPipeline:
         for event in out["events"]:
             self._publish_event(event, out["objects"])
 
-        self.last_processed_ts = frame.ts
-        self.last_processed_ts_source = frame.ts_source
         delay_ms = frame.recv_ts - frame.ts if frame.ts_source == "ntp" else None
         now = self._clock()
         with self._lock:
@@ -245,29 +333,31 @@ class CameraPipeline:
             processed = self._processed.values(now)
             last_frame_ts = self._last_frame_ts
             active = self._active_events
-            process_error = self._process_error
+            config_source = self.config_source
+            config_version = self.config_version
+            last_error = receiver_error or self._process_error or self.roi_error
         return build_status(
             camera_id=self.camera_id, state=state, ts=self._wall_ms(), last_frame_ts=last_frame_ts,
             fps_in=len(received) / STATS_WINDOW_SEC,
             fps_infer=len(processed) / STATS_WINDOW_SEC,
             delay_ms_avg=_avg([d for _i, d in processed]),
             infer_ms_avg=_avg([i for i, _d in processed]),
-            active_events=active, config_source=self.config_source, config_version=self.config_version,
+            active_events=active, config_source=config_source, config_version=config_version,
             engine_version=self.engine_version, model=self.model,
-            # 지금 수신 문제 > 처리 오류 > ROI 설정 오류 순으로 하나
-            last_error=receiver_error or process_error or self.roi_error,
+            last_error=last_error,
         )
 
     def tick(self, state, receiver_error=None):
-        """1초마다 호출. 상태가 바뀌었거나 STATUS_INTERVAL_SEC 가 지났으면 status 를 발행하고 돌려준다."""
+        """1초마다 호출. 연결·설정·오류가 바뀌거나 STATUS_INTERVAL_SEC가 지나면 발행한다."""
         now = self._clock()
         due = (self._last_status_at is None
                or now - self._last_status_at >= STATUS_INTERVAL_SEC - TICK_TOLERANCE_SEC)
-        if state == self._last_state and not due:
-            return None
         message = self.status_message(state, receiver_error)
+        key = (state, message["config_source"], message["config_version"], message["last_error"])
+        if key == self._last_status_key and not due:
+            return None
         self.publisher.publish_status(message)
-        self._last_state = state
+        self._last_status_key = key
         self._last_status_at = now
         return message
 

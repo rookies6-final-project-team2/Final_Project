@@ -146,6 +146,39 @@ def payload():
     }
 
 
+@pytest.mark.parametrize(("status", "expected"), [
+    (None, None),
+    ({"state": "online"}, None),
+    ({"state": "offline", "config_source": None, "config_version": None}, None),
+    ({"state": "offline", "config_source": "mqtt", "config_version": 1}, None),
+    ({"state": "online", "config_source": "unknown", "config_version": 1}, None),
+    ({"state": "online", "config_source": "none", "config_version": None},
+     {"config_source": "none", "config_version": None}),
+    ({"state": "online", "config_source": "file", "config_version": 1},
+     {"config_source": "file", "config_version": 1}),
+    ({"state": "reconnecting", "config_source": "mqtt", "config_version": 1},
+     {"config_source": "mqtt", "config_version": 1}),
+    ({"state": "online", "config_source": "mqtt", "config_version": 1, "last_error": "roi config invalid"},
+     {"config_source": "mqtt", "config_version": 1}),
+])
+def test_applied_uses_engine_status_on_read_and_save(query, payload, status, expected):
+    """저장 버전이 바뀌어도 엔진이 보고한 출처·버전만 applied로 반환한다."""
+    payload["config_version"] = 1
+    query.return_value.one_or_none.return_value = SimpleNamespace(roi_config=payload, engine_status=status)
+    current = get("cam1")
+    assert current.status_code == 200
+    assert current.json()["config_version"] == 1
+    assert current.json()["applied"] == expected
+
+    saved = request_rois("PUT", "cam1", json=payload)
+    assert saved.status_code == 200
+    assert saved.json()["config_version"] == 2
+    assert saved.json()["applied"] == expected
+    update_params = query.await_args.args[0].compile().params
+    assert "engine_status" not in update_params
+    assert "applied" not in update_params["roi_config"]
+
+
 @pytest.mark.parametrize("version", [None, 3])
 def test_save_rois(query, payload, version, monkeypatch):
     """정상 커밋을 마친 뒤에만 발행기에 카메라 ID를 한 번 넘긴다."""

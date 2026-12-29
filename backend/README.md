@@ -228,6 +228,22 @@ R-01 GET에서 받은 `config_version`(최초에는 null), `common`, `rois`를 �
 | 404 `CAMERA_NOT_FOUND` | 등록 카메라 목록 확인 |
 | 409 `CONFIG_CONFLICT` | 다른 요청이 먼저 저장함. GET으로 최신 설정을 확인하고 다시 편집 |
 
+### R-01·R-02 저장 버전과 적용 상태
+
+응답 최상위 `config_version`은 DB에 저장된 버전이다. `applied`는 같은 카메라의
+`cameras.engine_status`에 기록된 최신 엔진 보고값에서 출처와 버전만 가져온다.
+
+| 엔진 상태 | `applied` 예시 |
+|---|---|
+| 첫 status 수신 전, offline 또는 출처 불명 | `null` |
+| 판정 설정 없음 | `{"config_source":"none","config_version":null}` |
+| 초기 파일 사용 중 | `{"config_source":"file","config_version":1}` |
+| MQTT 설정 사용 중 | `{"config_source":"mqtt","config_version":2}` |
+
+R-02는 엔진의 적용을 기다리지 않는다. 예를 들어 v2 저장 직후에는 `applied`가 여전히 MQTT v1일 수 있다.
+엔진의 다음 status가 저장된 뒤 R-01로 다시 조회한다. `applied.config_source`가 `mqtt`이고
+`applied.config_version`이 저장 버전과 같아야 해당 웹 설정의 적용을 확인할 수 있다.
+
 ### ROI 발행과 복구
 
 R-02의 200은 PostgreSQL의 `cameras.roi_config`에 저장이 완료됐다는 뜻이다.
@@ -236,8 +252,7 @@ R-02의 200은 PostgreSQL의 `cameras.roi_config`에 저장이 완료됐다는 �
 
 발행기는 DB에서 최신 전체 설정을 읽어 `cctv/{camera_id}/config/roi`에 QoS 1,
 retain으로 보낸다. 같은 카메라의 대기 알림은 합치므로 연속 저장 시 중간 버전은
-생략될 수 있다. PUBACK은 브로커 수신 확인이다. 엔진 수신·적용 연동 전에는
-엔진이 로컬 ROI 파일을 사용하며 R-01·R-02의 `applied`는 null이다.
+생략될 수 있다. PUBACK은 브로커 수신 확인이다. 엔진 적용 여부는 R-01의 `applied`로 확인한다.
 
 - 최초 접속과 재접속마다 저장 완료된 카메라를 다시 조회해 발행한다. 커밋 직후
   백엔드가 종료됐거나 브로커가 retained 메시지를 잃었어도 저장된 버전과 시각을 그대로 쓴다.
@@ -270,7 +285,7 @@ retain으로 보낸다. 같은 카메라의 대기 알림은 합치므로 연속
    다른 카메라, 다른 토픽과 브로커 전체 데이터는 유지한다.
 5. 백엔드와 엔진을 다시 시작한다. 엔진이 이전 버전을 기억하면 새 버전 1을 무시할 수 있으므로
    대상 엔진의 이전 적용 상태도 초기화한다.
-6. 최초 저장 후 DB와 브로커의 버전·시각이 같은지 확인한다. 엔진 수신 연동 후에는 적용 버전도 확인한다.
+6. 최초 저장 후 DB와 브로커의 버전·시각이 같은지 확인한다. R-01의 `applied`에서 MQTT 출처와 적용 버전도 확인한다.
 
 ### R-01·R-02 테스트
 
@@ -486,7 +501,7 @@ alembic upgrade head && pytest -q
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
 | E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
-| R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 엔진 연동 전 `applied=null`, 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
+| R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정과 엔진 적용 상태(`applied`) 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
 | L-01 | `PUT /events/{event_id}/label` | 관제 라벨 저장. 다시 보내면 덮어씀. `PERSON`에 온 `false_positive_type`은 버리고 null로 저장. 오탐인데 종류가 없거나 값이 잘못되면 400 `INVALID_PARAMETER`, 없는 이벤트는 404 `EVENT_NOT_FOUND` |
 | L-01 | `DELETE /events/{event_id}/label` | 관제 라벨 삭제. 204(라벨이 없어도 204) |

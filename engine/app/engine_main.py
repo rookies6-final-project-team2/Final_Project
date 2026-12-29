@@ -12,7 +12,7 @@ AI 엔진 진입점 (Dockerfile CMD): RTSP 수신 → 사람 탐지·추적 → 
   MODEL_PATH            가중치 파일(컨테이너 안 경로). 없거나 로드에 실패하면 오류 로그 후 종료 코드 1
   DETECTION_CONF        YOLO 탐지 최소 신뢰도(기본 0.10)
   DETECTION_CONF_OVERRIDES  카메라별 탐지 최소 신뢰도(JSON 객체)
-  ROI_CONFIG_PATH       cam1 ROI 설정 파일(규격서 3.4). 비우면 판정 없이 detections · status 만
+  ROI_CONFIG_PATH       cam1 초기 ROI 파일(규격서 3.4). 비우면 MQTT 설정을 받기 전까지 판정하지 않음
   ROI_CONFIG_PATH_CAM2 ~ _CAM8  cam2~cam8 ROI 설정 파일. 규칙은 위와 같음
   ENGINE_VERSION        status 의 engine_version, 기본 develop
 """
@@ -75,7 +75,7 @@ def main():
         return 1
 
     for p in pipelines.values():
-        p.publisher.start()
+        p.publisher.start(on_roi_config=p.submit_roi_config)
         p.start()
 
     def on_frame(frame):

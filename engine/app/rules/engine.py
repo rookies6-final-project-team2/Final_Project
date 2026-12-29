@@ -36,23 +36,25 @@ class RuleEngine:
     def __init__(self, camera_id, roi_config):
         """roi_config는 MQTT 규격서 3.4 형식(samples/roi_cam1.json)."""
         self.camera_id = camera_id
-        self._common = roi_config["common"]
-        self._rois = roi_config["rois"]
+        self._common, self._rois, self._rules = self._prepare_config(roi_config)
         self._last_ts = None
         self._invalid_size_frames = 0  # width·height가 잘못된 프레임 수 (경고 로그 간격용)
         self._last_ts_source = None  # close_all 기본 ts_source (마지막으로 판정한 프레임)
-        # 규칙은 ROI 순서대로 만들어 이벤트 출력 순서를 고정함. enabled false ROI에는 만들지 않음
-        self._rules = []
-        for roi in self._rois:
+
+    def _prepare_config(self, roi_config):
+        """현재 판정 상태를 건드리지 않고 새 설정의 규칙을 ROI 순서대로 만든다."""
+        common = roi_config["common"]
+        rois = roi_config["rois"]
+        rules = []
+        for roi in rois:
             if not roi.get("enabled", True):
                 continue
             for rule in roi.get("rules", []):
                 rule_class = RULE_CLASSES.get(rule["type"])
                 if rule_class is None:
                     continue
-                self._rules.append(
-                    rule_class(camera_id, roi["roi_id"], rule, self._common, UPDATE_INTERVAL_MS)
-                )
+                rules.append(rule_class(self.camera_id, roi["roi_id"], rule, common, UPDATE_INTERVAL_MS))
+        return common, rois, rules
 
     def process(self, frame):
         """프레임 1개를 처리해 {"objects": roi_ids가 붙은 객체, "events": 이벤트 목록}을 돌려준다."""
@@ -100,14 +102,21 @@ class RuleEngine:
         self._invalid_size_frames += 1
 
     def update_config(self, roi_config, ts):
-        """설정 변경 처리 (config_changed end). 아직 구현하지 않음."""
-        raise NotImplementedError
+        """검증된 설정으로 교체하고 이전 규칙의 config_changed 종료 이벤트를 돌려준다.
+
+        새 규칙 생성에 실패하면 이전 규칙과 진행 상태를 그대로 둔다. 교체 후에도
+        중복·역순 프레임을 거르기 위해 카메라의 마지막 판정 시각은 유지한다.
+        """
+        prepared = self._prepare_config(roi_config)
+        events = self.close_all(ts, reason="config_changed")
+        self._common, self._rois, self._rules = prepared
+        return events
 
     def close_all(self, ts, reason="engine_stop", ts_source=None):
         """진행 중 이벤트를 모두 end해서 이벤트 목록으로 돌려준다(rule_module.md 2장, MQTT 규격서 4.2 ①).
 
         ts는 호출하는 쪽이 정한다. 엔진 정상 종료는 그 카메라에서 마지막으로 처리한 프레임의 ts(12/12 결정).
-        ended_at = ts(규격서 3.2 engine_stop). ts_source를 주지 않으면 마지막으로 판정한 프레임의 값.
+        ended_at = ts(규격서 3.2 engine_stop · config_changed). ts_source를 주지 않으면 마지막으로 판정한 프레임의 값.
         이벤트 순서는 process()와 같이 ROI 순서 → track_id 오름차순.
         """
         if ts_source is None:

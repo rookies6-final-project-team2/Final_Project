@@ -25,13 +25,18 @@ class Roi(BaseModel):
         return [{key: value for key, value in rule.items() if key != "min_conf"} for rule in rules]
 
 
+class RoiApplied(BaseModel):
+    config_source: Literal["file", "mqtt", "none"]
+    config_version: int | None
+
+
 class RoiConfigResponse(BaseModel):
     camera_id: str
     config_version: int | None
     updated_at: int | None
     common: RoiCommon | None
     rois: list[Roi]
-    applied: None  # 엔진 적용 상태 연동 전
+    applied: RoiApplied | None
 
 
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]

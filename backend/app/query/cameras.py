@@ -46,7 +46,21 @@ async def list_cameras(conn: AsyncConnection, base: str | None) -> list[dict[str
     return [to_item(r, base) for r in await conn.execute(stmt)]
 
 
-def _roi_response(camera_id: str, config: dict[str, Any]) -> dict[str, Any]:
+def _applied_roi(row) -> dict[str, Any] | None:
+    """설정 없음(none)과 엔진 적용 상태를 알 수 없는 경우를 구분한다."""
+    status = getattr(row, "engine_status", None)
+    if not isinstance(status, dict) or status.get("state") == "offline":
+        return None
+    source = status.get("config_source")
+    if source not in ("file", "mqtt", "none"):
+        return None
+    return {
+        "config_source": source,
+        "config_version": None if source == "none" else status.get("config_version"),
+    }
+
+
+def _roi_response(camera_id: str, config: dict[str, Any], applied: dict[str, Any] | None) -> dict[str, Any]:
     version = config.get("config_version")
     common = config.get("common")
     rois = config.get("rois")
@@ -66,7 +80,7 @@ def _roi_response(camera_id: str, config: dict[str, Any]) -> dict[str, Any]:
             "cooldown_ms": common.get("cooldown_ms"),
         },
         "rois": rois,
-        "applied": None,  # 엔진 적용 상태는 MQTT 연동 시 채운다.
+        "applied": applied,
     }
 
 
@@ -89,8 +103,11 @@ async def list_saved_camera_ids(conn: AsyncConnection) -> list[str]:
 
 async def get_roi_config(conn: AsyncConnection, camera_id: str) -> dict[str, Any] | None:
     """미등록 카메라는 None, 설정이 없는 등록 카메라는 시드 기본값을 반환한다."""
-    config = await get_saved_roi_config(conn, camera_id)
-    return None if config is None else _roi_response(camera_id, config)
+    stmt = select(Camera.roi_config, Camera.engine_status).where(Camera.camera_id == camera_id)
+    row = (await conn.execute(stmt)).one_or_none()
+    if row is None:
+        return None
+    return _roi_response(camera_id, row.roi_config or {}, _applied_roi(row))
 
 
 class RoiConfigConflict(Exception):
@@ -106,7 +123,7 @@ async def save_roi_config(
     rois: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
     """호출자의 engine.begin() 트랜잭션에서 검증된 전체 설정을 저장한다. 미등록이면 None."""
-    stmt = select(Camera.roi_config).where(Camera.camera_id == camera_id).with_for_update()
+    stmt = select(Camera.roi_config, Camera.engine_status).where(Camera.camera_id == camera_id).with_for_update()
     row = (await conn.execute(stmt)).one_or_none()
     if row is None:
         return None
@@ -123,4 +140,5 @@ async def save_roi_config(
         "rois": rois,
     }
     await conn.execute(update(Camera).where(Camera.camera_id == camera_id).values(roi_config=config))
-    return _roi_response(camera_id, config)
+    # 새 설정은 커밋 후 발행하므로 적용 상태는 잠금을 얻을 때 읽은 엔진 보고값이다.
+    return _roi_response(camera_id, config, _applied_roi(row))
