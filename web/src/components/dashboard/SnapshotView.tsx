@@ -29,7 +29,7 @@ interface SnapshotViewProps {
 }
 
 // 근거 스냅샷 탭 (화면설계서 W-01 #13, API 설계서 7.2 snapshot {ts, url, track_id, bbox})
-// 시작 프레임 이미지와 그 프레임의 대상 bbox(빨강, "대상 #n")
+// 시작 프레임 이미지와 그 프레임의 대상 bbox(빨강). 번호 라벨은 표시하지 않는다(화면설계서 3.1)
 // <img> 오류로는 HTTP 상태를 알 수 없어 모든 실패를 업로드 전(403·404)으로 보고,
 // presigned URL은 쿼리를 붙이면 서명이 깨지므로 E-02를 다시 조회해 새 URL로 다시 그린다
 function SnapshotView({ query }: SnapshotViewProps) {
@@ -95,7 +95,7 @@ function SnapshotView({ query }: SnapshotViewProps) {
           <img
             key={`${snapshot.url}#${load.failures}`}
             src={snapshot.url}
-            alt={`근거 프레임, 대상 #${snapshot.track_id}`}
+            alt="이벤트 대상이 표시된 근거 프레임"
             onLoad={(e) => {
               const img = e.currentTarget
               const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : null
@@ -114,11 +114,7 @@ function SnapshotView({ query }: SnapshotViewProps) {
               height: `${(y2 - y1) * 100}%`,
             }}
             className="absolute rounded-sm border-2 border-red"
-          >
-            <span className="absolute bottom-full left-[-2px] mb-0.5 rounded-sm bg-red-fill px-1.5 text-[11px] font-bold whitespace-nowrap text-ivory">
-              대상 #{snapshot.track_id}
-            </span>
-          </div>
+          />
         </div>
       </div>
     </VideoFrame>
