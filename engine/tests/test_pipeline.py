@@ -43,6 +43,7 @@ def frame(seq, ts, ts_source="ntp", delay=8, cam="cam1"):
 
 class FakeAdapter:
     MODEL_ID = "yolo26s-person-v4"
+    conf = 0.10
 
     def __init__(self, objects_at=None, infer_ms=20.0):
         self.objects_at = objects_at or (lambda ts: [])
@@ -460,6 +461,176 @@ def test_active_events_in_status():
     pipe, _adapter, _pub, _clock = make(objects_at=lambda ts: [person()])
     play(pipe, T0, T0 + 2000)
     assert pipe.status_message("online")["active_events"] == 1
+
+
+def test_roi_status_on_next_tick_then_every_five_seconds(capsys):
+    pipe, _, pub, clock = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000)
+    assert pipe.tick("online")["active_events"] == 1
+    for payload, source, version in [
+        (roi_payload(2), "mqtt", 2),  # 파일과 버전 번호가 같아도 출처는 바뀐다.
+        (roi_payload(3, empty=True), "mqtt", 3),
+        (b"", "file", 2),
+    ]:
+        before = len(pub.of("status"))
+        pipe._apply_roi_config(payload)
+        assert len(pub.of("status")) == before
+        clock.now += 1
+        msg = pipe.tick("online")
+        assert (msg["config_source"], msg["config_version"], msg["active_events"]) == (source, version, 0)
+        assert msg["last_error"] is None
+    for _ in range(4):
+        clock.now += 1
+        assert pipe.tick("online") is None
+    clock.now += 1
+    assert pipe.tick("online") is not None
+    assert len(pub.of("status")) == 5
+    assert "ROI 설정 적용" in capsys.readouterr().out
+
+
+def test_status_keeps_one_snapshot_if_config_changes_while_building_message():
+    pipe, _, _, clock = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000)
+
+    # 통계를 읽은 뒤 메시지 시각을 채우는 순간에 설정 교체가 끝나는 상황을 재현한다.
+    def switch_config():
+        pipe._apply_roi_config(roi_payload(1))
+        return 42
+
+    pipe._wall_ms = switch_config
+    before = pipe.tick("online")
+    assert (before["config_source"], before["config_version"], before["active_events"]) == ("file", 2, 1)
+    pipe._wall_ms = lambda: 43
+    clock.now += 1
+    after = pipe.tick("online")
+    assert (after["config_source"], after["config_version"], after["active_events"]) == ("mqtt", 1, 0)
+
+
+@pytest.mark.parametrize("payload,reason", [
+    (b"{", "JSONDecodeError"),
+    (b"\xff", "UnicodeDecodeError"),
+    (roi_payload(4, "cam2"), "camera_id"),
+    (DEMO_ROI.read_bytes(), "leaving"),
+], ids=["json", "utf8", "wrong_camera", "unsupported_rule"])
+def test_roi_error_retains_active_config_until_recovery(payload, reason, capsys):
+    pipe, _, pub, clock = make(objects_at=lambda ts: [person()])
+    pipe._apply_roi_config(roi_payload(3))
+    play(pipe, T0, T0 + 1000)
+    assert pipe.tick("online")["last_error"] is None
+    pipe.start()
+    try:
+        pipe.submit_roi_config(payload)
+        assert wait_for(lambda: pipe.roi_error is not None)
+        clock.now += 1
+        failed = pipe.tick("online")
+        assert reason in failed["last_error"]
+        assert (failed["config_source"], failed["config_version"], failed["active_events"]) == ("mqtt", 3, 1)
+        # 재전송·구버전은 복구로 보지 않고 진행 중인 판정도 건드리지 않는다.
+        pipe.submit_roi_config(roi_payload(3))
+        pipe.submit_roi_config(roi_payload(2))
+        pipe.submit(frame(3, T0 + 1500))
+        assert wait_for(lambda: pipe.last_processed_ts == T0 + 1500)
+        clock.now += 1
+        assert pipe.tick("online") is None
+        assert pipe.roi_error == failed["last_error"]
+        assert len(pub.of("event")) == 1
+        pipe.submit_roi_config(roi_payload(4))
+        assert wait_for(lambda: pipe.roi_error is None)
+        clock.now += 1
+        recovered = pipe.tick("online")
+        assert recovered["last_error"] is None and recovered["config_version"] == 4
+        assert recovered["active_events"] == 0
+    finally:
+        pipe.stop(timeout=2)
+    logs = capsys.readouterr().out
+    assert "ROI 설정 처리 실패" in logs and "ROI 설정 무시" in logs
+
+
+def test_roi_error_priority_and_file_recovery():
+    pipe, adapter, _, clock = make()
+    pipe.start()
+    try:
+        pipe.submit_roi_config(b"{")
+        assert wait_for(lambda: pipe.roi_error is not None)
+        adapter.fail = True
+        pipe.submit(frame(1, T0))
+        assert wait_for(lambda: (pipe.status_message("online")["last_error"] or "").startswith("process error"))
+        assert pipe.tick("online", "RTSP error")["last_error"] == "RTSP error"
+        clock.now += 1
+        assert "bad frame" in pipe.tick("online")["last_error"]
+        adapter.fail = False
+        pipe.submit(frame(2, T0 + 100))
+        assert wait_for(lambda: pipe.status_message("online")["last_error"] == pipe.roi_error)
+        clock.now += 1
+        assert "JSONDecodeError" in pipe.tick("online")["last_error"]
+        pipe.submit_roi_config(b"")  # 잘못된 MQTT 설정 삭제. 파일 판정은 그대로 유지
+        assert wait_for(lambda: pipe.roi_error is None)
+        clock.now += 1
+        assert pipe.tick("online")["last_error"] is None
+    finally:
+        pipe.stop(timeout=2)
+
+
+def test_invalid_initial_file_error_only_returns_when_mqtt_removed(tmp_path):
+    path = tmp_path / "invalid.json"
+    path.write_bytes(b"{")
+    pipe, _, _, clock = make(roi_path=path)
+    initial = pipe.tick("reconnecting")["last_error"]
+    assert initial.startswith("roi config invalid")
+    pipe._apply_roi_config(roi_payload(1))
+    clock.now += 1
+    assert pipe.tick("reconnecting")["last_error"] is None
+    pipe._apply_roi_config(b"")
+    clock.now += 1
+    msg = pipe.tick("reconnecting")
+    assert (msg["config_source"], msg["config_version"], msg["last_error"]) == ("none", None, initial)
+
+
+def test_end_publish_failure_does_not_report_invalid_config(monkeypatch, capsys):
+    pipe, _, pub, _ = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000)
+
+    def fail(message):
+        raise OSError("event log unavailable")
+
+    monkeypatch.setattr(pub, "publish_event", fail)
+    pipe.submit_roi_config(roi_payload(1))
+    pipe.start()
+    try:
+        assert wait_for(lambda: pipe.config_source == "mqtt")
+    finally:
+        pipe.stop(timeout=2)
+    assert "config_changed 종료 발행 실패" in capsys.readouterr().out
+    msg = pipe.tick("online")
+    assert (msg["config_version"], msg["active_events"], msg["last_error"]) == (1, 0, None)
+
+
+@pytest.mark.parametrize("conf, warn", [(0.05, False), (0.10, False), (0.25, True)])
+def test_detection_conf_warning_on_file_mqtt_and_restore(conf, warn, monkeypatch, capsys):
+    monkeypatch.setattr(FakeAdapter, "conf", conf)
+    pipe, adapter, _, _ = make()
+    for payload, source in [(None, "file"), (roi_payload(1), "mqtt"), (b"", "file")]:
+        if payload is not None:
+            pipe._apply_roi_config(payload)
+        logs = capsys.readouterr().out
+        assert ("[warn] CONF" in logs) == warn
+        if warn:
+            assert "CONF=0.25" in logs and "min_conf=0.1" in logs and source in logs
+        assert pipe.status_message("online")["last_error"] is None
+        assert adapter.conf == conf and pipe.rule_engine._common["min_conf"] == 0.10
+
+
+def test_warning_uses_applied_camera_config_only(capsys):
+    pipe, _, _, _ = make(roi_path=None)
+    config = json.loads(roi_payload(1))
+    config["common"]["min_conf"] = 0.05
+    payload = json.dumps(config).encode()
+    pipe._apply_roi_config(payload)
+    assert "min_conf=0.05" in capsys.readouterr().out
+    pipe._apply_roi_config(payload)  # 중복
+    pipe._apply_roi_config(roi_payload(2))
+    pipe._apply_roi_config(b"")
+    assert "[warn] CONF" not in capsys.readouterr().out
 
 
 # ---------- 정상 종료 ----------
