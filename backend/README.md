@@ -18,11 +18,12 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
 | `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답, E-02 `GET /api/v1/events/{event_id}` 상세 |
+| `app/api/labels.py` | L-01 `PUT`·`DELETE /api/v1/events/{event_id}/label` 라벨 저장·삭제, L-02 `GET /api/v1/labels` 라벨 목록 |
 | `app/api/cameras.py` | C-01 카메라 목록, R-01·R-02 카메라별 ROI 설정 조회·저장 |
 | `app/api/roi_schemas.py` | ROI 응답 모델 및 저장 요청 검증 |
 | `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
 | `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
-| `app/query/` | E-01·E-02·C-01·R-01·R-02 SQL |
+| `app/query/` | E-01·E-02·C-01·R-01·R-02·L-01·L-02 SQL |
 | `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
 | `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
@@ -34,6 +35,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_health.py` | H-01·바인딩 주소 테스트 (DB 불필요) |
 | `tests/test_ingest.py` | 저장 테스트 (중복 제거, 순서 뒤바뀜, start 유실, engine_offline, 삭제, 커밋 뒤 훅 호출) |
 | `tests/test_events_api.py` | E-01 필터·정렬·커서·include_total·updated_since, E-02 상세, C-01, R-01 (DB 필요) |
+| `tests/test_labels_api.py` | L-01 저장·덮어쓰기·삭제와 알림, L-02 정렬·필터·커서 (DB 필요) |
 | `tests/test_rois_api.py`, `tests/test_roi_validation.py` | R-01·R-02 응답, 저장 요청 검증 및 오류 처리 (DB 없이 실행) |
 | `tests/test_rois_db.py` | R-02 전체 교체·동시 저장·롤백 및 R-01 재조회 (PostgreSQL 필요) |
 | `tests/test_roi_mqtt.py` | R-02 저장부터 MQTT 재접속·백엔드 재기동 복구까지 검증 (로컬 PostgreSQL과 Mosquitto 필요) |
@@ -437,7 +439,7 @@ cd backend
 alembic upgrade head && pytest -q
 ```
 
-`DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`·`test_events_api.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다. SSE·S-02·오류 형식 테스트는 DB 없이 돕니다.
+`DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`·`test_events_api.py`·`test_labels_api.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다. SSE·S-02·오류 형식 테스트는 DB 없이 돕니다.
 
 ## 스키마 규칙
 
@@ -486,6 +488,9 @@ alembic upgrade head && pytest -q
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 엔진 연동 전 `applied=null`, 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
+| L-01 | `PUT /events/{event_id}/label` | 관제 라벨 저장. 다시 보내면 덮어씀. `PERSON`에 온 `false_positive_type`은 버리고 null로 저장. 오탐인데 종류가 없거나 값이 잘못되면 400 `INVALID_PARAMETER`, 없는 이벤트는 404 `EVENT_NOT_FOUND` |
+| L-01 | `DELETE /events/{event_id}/label` | 관제 라벨 삭제. 204(라벨이 없어도 204) |
+| L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. 근거 프레임 업로드 전까지 `snapshot`은 null |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
 
@@ -509,11 +514,22 @@ alembic upgrade head && pytest -q
 | `size` | 1~100, 기본 20 |
 | `include_total` | true면 같은 필터의 전체 개수 `total_count` |
 
-정렬마다 DB 설계서 4장 인덱스로 키셋 조회합니다(OFFSET 없음). 같은 밀리초는 event_id로 순서를 정합니다. 1차에는 VLM·출동·라벨이 없어 `quick_status`·`clip_status`·`priority`는 저장값, `summary`·`dispatch_needed`·`operator_label`·`dispatch_*`·`reviewed_at`은 null입니다.
+정렬마다 DB 설계서 4장 인덱스로 키셋 조회합니다(OFFSET 없음). 같은 밀리초는 event_id로 순서를 정합니다. 1차에는 VLM·출동이 없어 `quick_status`·`clip_status`·`priority`는 저장값, `summary`·`dispatch_needed`·`dispatch_*`·`reviewed_at`은 null입니다. `operator_label`은 L-01로 저장한 값이고, 라벨이 없으면 null입니다.
+
+### L-02 쿼리
+
+| 쿼리 | 값 |
+|---|---|
+| `label` | PERSON, FALSE_POSITIVE, none(라벨 없음) 중 하나. 생략하면 라벨이 있는 이벤트만 |
+| `camera_id` (반복), `false_positive_type` (반복) | 카메라, 오탐 종류 |
+| `from`, `to` | started_at 범위(epoch ms, 양 끝 포함) |
+| `cursor`, `size` | E-01과 같음. 기본 20, 최대 100 |
+
+로그인(3.27) 전에는 `labeled_by`가 null이고 권한 확인(403)이 없습니다. 근거 프레임의 S3 `training/` 복사는 후속 작업입니다.
 
 ### S-01 알림 규칙
 
-- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료) = event_id, updated_at, priority. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
+- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료, 관제 라벨 저장·삭제) = event_id, updated_at, priority. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
 - 저장 트랜잭션이 커밋된 뒤 알립니다. 알림을 받고 E-01을 조회하면 그 값이 보입니다.
 - SSE id는 백엔드 시작 시각(epoch ms)부터 1씩 늘어납니다. 최근 1000건을 메모리 버퍼에 두고, `Last-Event-ID`로 재연결하면 그 다음 것부터 다시 보냅니다. 버퍼 밖(오래 끊김·백엔드 재시작)이면 다시 보내지 않고 새 메시지부터 보냅니다.
 - `camera.status`는 status를 받을 때마다 보내지만, 버퍼(재전송 대상)에는 카메라 state가 바뀐 것만 id를 붙여 넣습니다. state가 같은 status와 ping은 id 없이 보냅니다.

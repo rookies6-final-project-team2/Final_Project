@@ -19,6 +19,7 @@ from app.api.cameras import router as cameras_router
 from app.api.errors import install_error_handlers
 from app.api.events import router as events_router
 from app.api.health import router as health_router
+from app.api.labels import router as labels_router
 from app.api.stream import router as stream_router
 from app.config import MqttSettings, RetentionSettings, RoiSettings, database_url, live_detections_interval_ms
 from app.ingest.cleanup import run_cleanup
@@ -77,5 +78,6 @@ app = FastAPI(title="AIVIS backend", lifespan=lifespan)
 install_error_handlers(app)
 app.include_router(health_router)
 app.include_router(events_router)
+app.include_router(labels_router)
 app.include_router(cameras_router)
 app.include_router(stream_router)
