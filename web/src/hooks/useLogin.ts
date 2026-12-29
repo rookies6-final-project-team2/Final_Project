@@ -1,8 +1,9 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { login, logout } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
 import { isUnsupportedApi } from '../lib/apiErrorMessage.ts'
 import type { AuthUser, LoginRequest } from '../types/auth.ts'
+import { ME_QUERY_KEY } from './useMe.ts'
 
 /** 로그인은 됐지만 관제 요원(OPERATOR)이 아닌 계정 */
 export class NotOperatorError extends Error {
@@ -44,6 +45,15 @@ async function loginAsOperator(body: LoginRequest): Promise<AuthUser> {
   return user
 }
 
+/** 성공하면 로그인한 사용자를 바로 채우고, 로그인 화면이 대시보드로 보낸다 */
 export function useLogin() {
-  return useMutation({ mutationFn: loginAsOperator })
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: loginAsOperator,
+    onSuccess: async (user) => {
+      // 로그인 전에 보낸 A-03의 늦은 401이 이 값을 덮어쓰지 않게 한다
+      await queryClient.cancelQueries({ queryKey: ME_QUERY_KEY })
+      queryClient.setQueryData<AuthUser | null>(ME_QUERY_KEY, user)
+    },
+  })
 }

@@ -21,12 +21,8 @@ function inputClass(invalid: boolean): string {
   }`
 }
 
-interface LoginFormProps {
-  onSuccess: () => void
-}
-
 /** W-00 #2~#4 로그인 입력 (Figma 디자인 v0.3 "W-00_로그인" 오른쪽) */
-function LoginForm({ onSuccess }: LoginFormProps) {
+function LoginForm() {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -47,7 +43,6 @@ function LoginForm({ onSuccess }: LoginFormProps) {
     loginMutation.mutate(
       { login_id: loginId, password },
       {
-        onSuccess,
         onError: (error) => {
           // 아이디·비밀번호가 다르면 비밀번호만 비우고 바로 다시 입력하게 한다
           if (loginFailure(error) !== 'credentials') return

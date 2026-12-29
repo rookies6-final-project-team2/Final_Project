@@ -13,7 +13,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 
 // API mock handler 목록. 형식은 API 설계서를 그대로 따른다
 export const handlers: RequestHandler[] = [
-  // 로그인 확인이 켜져 있으면 세션 없는 요청을 401로 끝내므로 반드시 맨 앞에 둔다
+  // 세션 없는 요청을 401로 끝내므로 반드시 맨 앞에 둔다
   ...authHandlers,
   ...cameraHandlers,
   ...roiHandlers,

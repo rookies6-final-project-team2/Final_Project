@@ -92,7 +92,7 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
     setNotice(null)
     setToolWarning(null)
   })
-  const blocker = useUnsavedChangesBlocker(editor.dirty)
+  const leavePrompt = useUnsavedChangesBlocker(editor.dirty)
   const [mode, setMode] = useState<CanvasMode>('select')
   // 카메라 목록을 받기 전이면 undefined, 목록에 없는 카메라면 null
   const camera = cameras.data == null ? undefined : (cameras.data.items.find((c) => c.camera_id === cameraId) ?? null)
@@ -237,9 +237,7 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
         </div>
       )}
 
-      {blocker.state === 'blocked' && (
-        <UnsavedChangesDialog onProceed={() => blocker.proceed()} onCancel={() => blocker.reset()} />
-      )}
+      {leavePrompt != null && <UnsavedChangesDialog {...leavePrompt} />}
     </div>
   )
 }

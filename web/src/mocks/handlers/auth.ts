@@ -1,5 +1,4 @@
 import { http, HttpResponse } from 'msw'
-import { AUTH_ENABLED } from '../../lib/authConfig.ts'
 import type { ApiErrorBody } from '../../types/api.ts'
 import type { AuthUser, LoginRequest } from '../../types/auth.ts'
 import { mockAccounts } from '../fixtures/auth.ts'
@@ -85,11 +84,9 @@ export const authHandlers = [
     return sessionUser() == null ? unauthorized() : new HttpResponse(null, { status: 204 })
   }),
 
-  // 로그인 확인이 켜져 있을 때만: 세션이 없으면 다른 API와 SSE도 401. 세션이 있으면 다음 handler로 넘어간다
+  // 세션이 없으면 다른 API와 SSE도 401. 세션이 있으면 다음 handler로 넘어간다
   // 역할별 403은 흉내 내지 않는다
-  ...(AUTH_ENABLED
-    ? [http.all(`${BASE}/*`, () => (sessionUser() == null ? unauthorized() : undefined))]
-    : []),
+  http.all(`${BASE}/*`, () => (sessionUser() == null ? unauthorized() : undefined)),
 ]
 
 /**
