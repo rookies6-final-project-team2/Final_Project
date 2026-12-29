@@ -189,6 +189,37 @@ def test_config_for_other_camera_is_ignored():
     assert "camera_id" in setup.error
 
 
+@pytest.mark.parametrize("filename,cam,legacy", [
+    ("roi_cam1.json", "cam1", True),
+    ("roi_cam1_demo.json", "cam1", True),
+    ("roi_cam1_trespass03.json", "cam1", False),
+    ("roi_cam2_fall_night.json", "cam2", False),
+])
+def test_file_config_preserves_original_and_supported_rules(filename, cam, legacy, caplog):
+    path = SAMPLES / filename
+    original = json.loads(path.read_text(encoding="utf-8"))
+    pipe, _, _, _ = make(roi_path=path, cam=cam)
+    assert (pipe.config_source, pipe.config_version) == ("file", original["config_version"])
+    assert pipe.roi_error is None
+    assert ("미지원 규칙 leaving" in caplog.text) == legacy
+    assert [rule.TYPE for rule in pipe.rule_engine._rules] == [
+        rule["type"] for roi in original["rois"] for rule in roi["rules"] if rule["type"] != "leaving"
+    ]
+    pipe.rule_engine._rois[0]["polygon"].clear()
+    pipe.rule_engine._common["min_conf"] = 1
+    assert pipe._file_config == original
+
+
+def test_invalid_file_does_not_become_fallback(tmp_path):
+    config = json.loads(DEMO_ROI.read_text(encoding="utf-8"))
+    config["common"]["min_conf"] = True
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    setup = load_roi_setup("cam1", path)
+    assert setup.config_source == "none" and setup.file_config is None
+    assert "min_conf" in setup.error
+
+
 # ---------- status ----------
 def test_status_values_over_last_window():
     pipe, _adapter, pub, clock = make(objects_at=lambda ts: [person()])

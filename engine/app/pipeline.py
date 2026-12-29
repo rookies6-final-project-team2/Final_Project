@@ -23,9 +23,11 @@ from dataclasses import dataclass
 
 try:
     from app.mqtt_messages import build_detections, build_event, build_status
+    from app.roi_config import validate_roi_config
     from app.rules import RuleEngine
 except ModuleNotFoundError:  # 컨테이너: app/ 내용이 /app 에 바로 복사됨
     from mqtt_messages import build_detections, build_event, build_status
+    from roi_config import validate_roi_config
     from rules import RuleEngine
 
 # status 발행 간격(초). 규격서 2.2 · 3.3 "5초마다 + 상태가 바뀔 때"
@@ -61,6 +63,7 @@ class RoiSetup:
     config_source: str
     config_version: int
     error: str = None
+    file_config: dict = None  # 시작 시 읽은 원본. 판정용 설정과 분리해 파일 복귀에 사용한다.
 
 
 def load_roi_setup(camera_id, path):
@@ -74,17 +77,11 @@ def load_roi_setup(camera_id, path):
     try:
         with open(path, encoding="utf-8") as f:
             config = json.load(f)
-        if not isinstance(config, dict):
-            raise ValueError("JSON 객체가 아님")
-        if config.get("camera_id") != camera_id:
-            raise ValueError(f"camera_id 가 다름({config.get('camera_id')!r})")
-        version = config.get("config_version")
-        if isinstance(version, bool) or not isinstance(version, int):
-            raise ValueError(f"config_version 이 정수가 아님({version!r})")
-        rule_engine = RuleEngine(camera_id, config)
+        validated = validate_roi_config(camera_id, config, source="file")
+        rule_engine = RuleEngine(camera_id, validated)
     except Exception as exc:  # 파일 없음 · JSON 오류 · 필수 키 없음 모두 같은 처리
         return RoiSetup(None, "none", None, f"roi config invalid: {path}: {type(exc).__name__}: {exc}")
-    return RoiSetup(rule_engine, "file", version)
+    return RoiSetup(rule_engine, "file", config["config_version"], file_config=config)
 
 
 class _Window:
@@ -118,6 +115,7 @@ class CameraPipeline:
         self.adapter = adapter
         self.publisher = publisher
         self.rule_engine = roi_setup.rule_engine
+        self._file_config = roi_setup.file_config
         self.config_source = roi_setup.config_source
         self.config_version = roi_setup.config_version
         self.roi_error = roi_setup.error  # 설정이 none 인 동안 계속 유지
