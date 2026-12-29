@@ -6,11 +6,13 @@
 // 카메라 공통(common)은 화면에 두지 않는다(2026-12-17 팀 결정). 불러온 값을 그대로 보내고, 저장 전(null)이면 기본값을 보낸다
 import type { Roi, RoiCommon, RoiConfig, RoiPoint, RoiRule, RoiSaveRequest } from '../types/roi.ts'
 import {
+  ADDABLE_RULE_GROUPS,
   DEFAULT_COMMON,
   FALL_ASPECT_RATIO_MIN,
   LEAVING_REQUIRES,
   ROI_FULL_ID,
   RULE_FIELDS,
+  hasSchedule,
   isKnownRuleType,
   type RuleFieldKey,
 } from './roiRules.ts'
@@ -86,6 +88,23 @@ export function hasZeroArea(polygon: readonly RoiPoint[]): boolean {
   return twiceArea === 0
 }
 
+/**
+ * 한 카드에 함께 보일 규칙끼리 묶는다(침입·이탈). 묶음은 먼저 나온 규칙 자리에 둔다
+ * 묶음 중 하나만 저장된 ROI는 그 규칙만 있는 카드가 된다
+ */
+export function groupRules(rules: readonly RuleDraft[]): RuleDraft[][] {
+  const groups: RuleDraft[][] = []
+  const placed = new Set<RuleDraft>()
+  for (const rule of rules) {
+    if (placed.has(rule)) continue
+    const types = ADDABLE_RULE_GROUPS.find((group) => group.some((type) => type === rule.type))
+    const group = types?.flatMap((type) => rules.filter((r) => r.type === type)) ?? [rule]
+    group.forEach((r) => placed.add(r))
+    groups.push(group)
+  }
+  return groups
+}
+
 export function isRoiFull(roi: Pick<RoiDraft, 'roi_id'>): boolean {
   return roi.roi_id === ROI_FULL_ID
 }
@@ -126,7 +145,8 @@ export function ruleToDraft(rule: RoiRule): RuleDraft {
         value == null && rule.type === 'fall' ? msToSecText(field.defaultMs) : msToSecText(value)
     }
   }
-  return { key: newRuleKey(), type: rule.type, values, schedule: scheduleToDraft(rule.schedule), original: rule }
+  const schedule = scheduleToDraft(hasSchedule(rule.type) ? rule.schedule : null)
+  return { key: newRuleKey(), type: rule.type, values, schedule, original: rule }
 }
 
 function roiToDraft(roi: Roi): RoiDraft {

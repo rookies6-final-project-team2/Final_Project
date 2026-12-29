@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { isRoiFull, roiErrorPath, type DraftErrors, type RoiDraft } from '../../lib/roiDraft.ts'
-import { ADDABLE_RULE_TYPES, isKnownRuleType, type KnownRuleType, type RuleFieldKey } from '../../lib/roiRules.ts'
+import { groupRules, isRoiFull, roiErrorPath, type DraftErrors, type RoiDraft } from '../../lib/roiDraft.ts'
+import { ADDABLE_RULE_GROUPS, type KnownRuleType, type RuleFieldKey } from '../../lib/roiRules.ts'
 import type { ScheduleDraft } from '../../lib/roiSchedule.ts'
 import { ruleSummary } from '../../lib/roiSummary.ts'
 import { typeLabel } from '../../lib/eventDisplay.ts'
@@ -13,8 +13,8 @@ export interface RoiCardActions {
   setEnabled: (roiKey: string, enabled: boolean) => void
   setRuleValue: (roiKey: string, ruleKey: string, field: RuleFieldKey, text: string) => void
   setSchedule: (roiKey: string, ruleKey: string, patch: Partial<ScheduleDraft>) => void
-  addRule: (roiKey: string, type: KnownRuleType) => void
-  removeRule: (roiKey: string, ruleKey: string) => void
+  addRules: (roiKey: string, types: readonly KnownRuleType[]) => void
+  removeRules: (roiKey: string, ruleKeys: readonly string[]) => void
 }
 
 interface RoiCardProps {
@@ -62,7 +62,7 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
           {roi.rules.length === 0 ? (
             <li className="text-faint">규칙이 없습니다.</li>
           ) : (
-            roi.rules.map((rule) => <li key={rule.key}>{ruleSummary(rule)}</li>)
+            groupRules(roi.rules).flat().map((rule) => <li key={rule.key}>{ruleSummary(rule)}</li>)
           )}
         </ul>
         {hasError && <p className="mt-2 text-xs text-type-alert">입력값을 확인하십시오.</p>}
@@ -98,16 +98,16 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
       <FieldError id={`roi-${roi.key}-polygon-error`} message={polygonError} />
 
       <div className="mt-4 space-y-3">
-        {roi.rules.map((rule) => (
+        {groupRules(roi.rules).map((rules) => (
           <RuleCard
-            key={rule.key}
+            key={rules[0].key}
             roiKey={roi.key}
-            rule={rule}
-            removable={!(full && rule.type === 'fall')}
+            rules={rules}
+            removable={!(full && rules[0].type === 'fall')}
             errors={errors}
-            onValueChange={(field, text) => actions.setRuleValue(roi.key, rule.key, field, text)}
-            onScheduleChange={(patch) => actions.setSchedule(roi.key, rule.key, patch)}
-            onRemove={() => actions.removeRule(roi.key, rule.key)}
+            onValueChange={(ruleKey, field, text) => actions.setRuleValue(roi.key, ruleKey, field, text)}
+            onScheduleChange={(ruleKey, patch) => actions.setSchedule(roi.key, ruleKey, patch)}
+            onRemove={() => actions.removeRules(roi.key, rules.map((rule) => rule.key))}
           />
         ))}
       </div>
@@ -115,8 +115,8 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
 
       {!full && (
         <AddRule
-          existing={roi.rules.map((rule) => rule.type).filter(isKnownRuleType)}
-          onAdd={(type) => actions.addRule(roi.key, type)}
+          existing={roi.rules.map((rule) => rule.type)}
+          onAdd={(types) => actions.addRules(roi.key, types)}
         />
       )}
     </section>
@@ -124,17 +124,21 @@ function RoiCard({ roi, expanded, errors, actions }: RoiCardProps) {
 }
 
 interface AddRuleProps {
-  existing: readonly KnownRuleType[]
-  onAdd: (type: KnownRuleType) => void
+  existing: readonly string[]
+  onAdd: (types: readonly KnownRuleType[]) => void
 }
 
+const groupLabel = (types: readonly KnownRuleType[]) => types.map(typeLabel).join(' · ')
+
 /**
- * [+ 규칙 추가]. 누르면 아직 없는 유형 버튼을 보인다(같은 ROI에 같은 유형은 하나, 2026-12-17 결정. 쓰러짐은 화면 전체에만 둔다)
+ * [+ 규칙 추가]. 누르면 아직 없는 유형 버튼을 보인다. 침입과 이탈은 버튼 하나로 함께 추가한다(같은 ROI에 같은 유형은 하나, 2026-12-17 결정. 쓰러짐은 화면 전체에만 둔다)
  * 새 규칙은 판정 정의서 기본값으로 채운다
  */
 function AddRule({ existing, onAdd }: AddRuleProps) {
   const [open, setOpen] = useState(false)
-  const available = ADDABLE_RULE_TYPES.filter((type) => !existing.includes(type))
+  const available = ADDABLE_RULE_GROUPS.map((types) => types.filter((type) => !existing.includes(type))).filter(
+    (types) => types.length > 0,
+  )
 
   if (!open) {
     return (
@@ -144,24 +148,24 @@ function AddRule({ existing, onAdd }: AddRuleProps) {
         onClick={() => setOpen(true)}
         className="mt-4 text-[13px] font-bold text-ivory hover:text-mute disabled:cursor-not-allowed disabled:text-faint"
       >
-        + 규칙 추가 ({ADDABLE_RULE_TYPES.map(typeLabel).join(' · ')})
+        + 규칙 추가 ({ADDABLE_RULE_GROUPS.map(groupLabel).join(' / ')})
       </button>
     )
   }
 
   return (
     <div role="group" aria-label="추가할 규칙" className="mt-4 flex flex-wrap items-center gap-2">
-      {available.map((type) => (
+      {available.map((types) => (
         <button
-          key={type}
+          key={types[0]}
           type="button"
           onClick={() => {
-            onAdd(type)
+            onAdd(types)
             setOpen(false)
           }}
           className="h-7 rounded-full border border-line2 px-3 text-[13px] font-bold text-ivory hover:bg-line"
         >
-          {typeLabel(type)}
+          {groupLabel(types)}
         </button>
       ))}
       <button type="button" onClick={() => setOpen(false)} className="h-7 px-2 text-[13px] text-mute hover:text-ivory">

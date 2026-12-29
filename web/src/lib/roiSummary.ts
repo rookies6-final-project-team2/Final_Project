@@ -1,8 +1,9 @@
 // W-04 접힌 ROI 카드의 규칙 한 줄 요약 (Figma 디자인 v0.3 "W-04_ROI설정")
-// 예: "배회 · 체류 30초 (10초~10분) · 종료 판정 3초 · 항상", "이탈 · 침입 후 10분 이내 · 항상"
+// 예: "배회 · 체류 30초 (10초~10분) · 종료 판정 3초 · 항상", "이탈 · 침입 후 10분 이내"
 // 편집 중인 값(초 입력 글자)으로 만들어, 고친 내용이 접은 카드에도 바로 보인다
 import { typeLabel } from './eventDisplay.ts'
 import { secTextToMs, type RuleDraft } from './roiDraft.ts'
+import { hasSchedule } from './roiRules.ts'
 import { draftToSchedule, scheduleSummary } from './roiSchedule.ts'
 
 /** 초 입력 → "30초", "10분", "1.5초". 비었거나 잘못된 값이면 null */
@@ -40,5 +41,6 @@ export function ruleSummary(rule: RuleDraft): string {
     default:
       parts = ['이 화면에서 고칠 수 없는 규칙']
   }
-  return [typeLabel(rule.type), ...parts, scheduleSummary(draftToSchedule(rule.schedule))].join(' · ')
+  if (hasSchedule(rule.type)) parts.push(scheduleSummary(draftToSchedule(rule.schedule)))
+  return [typeLabel(rule.type), ...parts].join(' · ')
 }

@@ -10,7 +10,7 @@ interface ScheduleEditorProps {
 }
 
 // 규칙 시간대 (화면설계서 W-04 #7 "요일·시간대", Figma 디자인 v0.3 침입 규칙 카드)
-// - "항상 판정"을 켜면 schedule=null (판정 정의서 3.2)
+// - "항상 적용"을 켜면 schedule=null (판정 정의서 3.2)
 // - 시간대 창 1개: 요일 7개 + 시작·끝. 끝이 시작보다 이르면 "다음 날"
 // - 저장된 창이 2개 이상이면 요약만 보여 주고 고치지 않는다(그대로 저장)
 //   TODO(임시 규칙, #185): 여러 시간대 편집은 문서·Figma에 없다
@@ -45,7 +45,7 @@ function ScheduleEditor({ id, schedule, onChange, error }: ScheduleEditorProps) 
             onChange={(e) => onChange({ always: e.target.checked })}
             className="size-3.5 accent-ivory"
           />
-          항상 판정
+          항상 적용
         </label>
       </div>
 
