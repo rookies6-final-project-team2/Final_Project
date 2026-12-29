@@ -1,4 +1,4 @@
-"""로컬 app DB · Mosquitto에서 R-02 → #226 발행 → 엔진 판정까지 확인한다.
+"""로컬 app DB · Mosquitto에서 R-02 → 엔진 판정 → status 저장 → R-01 재조회를 확인한다.
 
 저장소 루트에서 DATABASE_URL과 TEST_MQTT_HOST를 지정하고 backend 가상환경으로
 python -m pytest engine/tests/test_roi_mqtt.py -q -s 실행. 별도 DB나 백엔드 서버를 띄우지 않는다.
@@ -116,38 +116,81 @@ async def check_transition(camera, starts, source, version):
         assert (end["config_source"], end["config_version"]) == (start["config_source"], start["config_version"])
 
 
-async def exercise(api, client, ids, tmp_path, mqtt_client, retained, url):
+async def exercise(api, client, ids, tmp_path, mqtt_client, retained, url, ingestor):
     front, night = ids
     path = demo_file(tmp_path, "roi_cam1_trespass03.json", front)
     night_path = demo_file(tmp_path, "roi_cam2_fall_night.json", night)
     topic = f"cctv/{front}/config/roi"
     t0 = 1795445016123
 
-    async def save(camera_id, body):
+    async def save(camera_id, body, applied):
         assert camera_id in ids
         response = await api.put(url(camera_id), json=body)
         assert response.status_code == 200, response.text
         result = response.json()
         assert result["config_version"] == (body["config_version"] or 0) + 1
+        # 새 status를 받기 전에는 PUT과 GET 모두 직전 엔진 보고값을 유지한다.
+        assert result["applied"] == applied
         assert (await api.get(url(camera_id))).json() == result
         assert result["common"] == body["common"] and result["rois"] == body["rois"]
         return result["config_version"]
 
+    async def check_applied(pipe, saved_version, expected):
+        """격리 토픽에서 받은 새 status만 백엔드에 전달하고 별도 요청으로 확인한다."""
+        camera_id = pipe.camera_id
+        assert camera_id in ids
+        status_topic = f"test/{camera_id}/status"
+        async with mqtt_client() as reader:
+            await reader.subscribe(status_topic, qos=1)
+            sent = pipe.tick("online")
+            assert sent is not None
+            async with asyncio.timeout(5):
+                messages = aiter(reader.messages)
+                message = await anext(messages)
+                while message.retain:  # 구독 직후 전달되는 이전 status는 제외
+                    message = await anext(messages)
+            assert str(message.topic) == status_topic and message.qos == 1
+            assert json.loads(message.payload) == sent
+        # 기존 백엔드가 구독하는 cctv 토픽에는 발행하지 않는다.
+        assert await ingestor.handle(f"cctv/{camera_id}/status", message.payload) == "status_saved"
+        response = await api.get(url(camera_id))
+        assert response.status_code == 200
+        result = response.json()
+        assert result["config_version"] == saved_version
+        assert result["applied"] == expected
+
+    file_v4 = {"config_source": "file", "config_version": 4}
+    file_v1 = {"config_source": "file", "config_version": 1}
+    mqtt_v1 = {"config_source": "mqtt", "config_version": 1}
+    mqtt_v2 = {"config_source": "mqtt", "config_version": 2}
     for camera_id in ids:
         response = await api.get(url(camera_id))
         assert response.status_code == 200 and response.json()["config_version"] is None
+        assert response.json()["applied"] is None
+
+    # 첫 보고 전과 종료 후에는 null, 설정 없이 실행 중일 때만 명시적인 none이다.
+    async with running_camera(front, None) as (empty, _):
+        await check_applied(empty, None, {"config_source": "none", "config_version": None})
+    offline = await retained(f"test/{front}/status")
+    assert offline["state"] == "offline"
+    assert await ingestor.handle(f"cctv/{front}/status", json.dumps(offline).encode()) == "status_saved"
+    assert (await api.get(url(front))).json()["applied"] is None
 
     async with running_camera(night, night_path) as second:
         async with running_camera(front, path) as first:
             pipe, _ = first
             front_starts = await check_demo(first, "file", 4, t0)
             night_starts = await check_demo(second, "file", 1, t0, night=True)
+            await check_applied(pipe, None, file_v4)
+            await check_applied(second[0], None, file_v1)
             body = save_body(path)
-            await save(front, body)
+            await save(front, body, file_v4)
             await check_transition(first, front_starts, "mqtt", 1)
+            await check_applied(pipe, 1, mqtt_v1)
             assert second[0].config_source == "file" and len(second[1]) == 1
-            await save(night, save_body(night_path))
+            await save(night, save_body(night_path), file_v1)
             await check_transition(second, night_starts, "mqtt", 1)
+            await check_applied(second[0], 1, mqtt_v1)
             front_starts = await check_demo(first, "mqtt", 1, t0 + 40000)
             await check_demo(second, "mqtt", 1, t0 + 40000, night=True)
             v1 = await retained(topic)
@@ -160,9 +203,10 @@ async def exercise(api, client, ids, tmp_path, mqtt_client, retained, url):
             body["config_version"] = 1
             door = next(roi for roi in body["rois"] if roi["roi_id"] == "roi-door")
             door["polygon"] = [[0, 0], [0.1, 0], [0.1, 1], [0, 1]]
-            await save(front, body)
+            await save(front, body, mqtt_v1)
             await check_transition(first, front_starts, "mqtt", 2)
             assert pipe.publisher.connected
+            await check_applied(pipe, 2, mqtt_v2)
             await check_demo(first, "mqtt", 2, t0 + 80000, moved=True)
             v2 = await retained(topic)
             assert v2["config_version"] == 2 and v2["rois"] == body["rois"]
@@ -173,14 +217,17 @@ async def exercise(api, client, ids, tmp_path, mqtt_client, retained, url):
             await wait_for(lambda: pipe.roi_error is not None)
             assert "config_version" in pipe.roi_error and pipe.config_version == 2
             assert pipe.rule_engine.active_count() == 2
+            await check_applied(pipe, 2, mqtt_v2)
 
         # 새 엔진은 별도 재발행 없이 retained v2를 받아야 한다.
         async with running_camera(front, path) as restarted:
             pipe, _ = restarted
             await wait_for(lambda: pipe.config_source == "mqtt" and pipe.config_version == 2)
+            await check_applied(pipe, 2, mqtt_v2)
             front_starts = await check_demo(restarted, "mqtt", 2, t0, moved=True)
             await client.publish(topic, b"", qos=1, retain=True)
             await check_transition(restarted, front_starts, "file", 4)
+            await check_applied(pipe, 2, file_v4)
             await check_demo(restarted, "file", 4, t0 + 40000)
             assert await retained(topic) is None
             assert second[0].publisher.connected and second[0].config_version == 1 and len(second[1]) == 3
@@ -194,14 +241,18 @@ async def exercise(api, client, ids, tmp_path, mqtt_client, retained, url):
                                  ([intrusion, leaving], "미지원"), ([intrusion, loitering], None)]:
                 door["roi_id"] = f"roi-door-{body['config_version'] + 1}"
                 door["rules"] = rules
-                body["config_version"] = await save(front, body)
+                body["config_version"] = await save(front, body, file_v4)
                 if error:
                     await wait_for(lambda: door["roi_id"] in (pipe.roi_error or ""))
                     assert error in pipe.roi_error
                     assert pipe.config_source == "file" and pipe.rule_engine.active_count() == 3
+                    await check_applied(pipe, body["config_version"], file_v4)
                 else:
                     await wait_for(lambda: pipe.config_version == body["config_version"])
                     assert pipe.config_source == "mqtt" and pipe.roi_error is None
+                    await check_applied(pipe, body["config_version"], {
+                        "config_source": "mqtt", "config_version": body["config_version"],
+                    })
 
 
 def test_demo_roi_mqtt(monkeypatch, tmp_path):
@@ -209,9 +260,11 @@ def test_demo_roi_mqtt(monkeypatch, tmp_path):
     backend = ROOT / "backend"
     monkeypatch.setattr(app, "__path__", [*app.__path__, str(backend / "app")])
     monkeypatch.syspath_prepend(str(backend))
+    from sqlalchemy import null
     from sqlalchemy.engine import make_url
 
     from app.config import RoiSettings
+    from app.ingest.service import Ingestor
     from app.main import app as api_app
     from app.mqtt import publisher
     from app.roi_defaults import default_roi_config
@@ -226,7 +279,7 @@ def test_demo_roi_mqtt(monkeypatch, tmp_path):
 
     async def run():
         seed = default_roi_config()
-        async with temporary_cameras(monkeypatch, seed, seed) as (api, engine, ids):
+        async with temporary_cameras(monkeypatch, seed, seed, engine_status=null()) as (api, engine, ids):
             if not all(re.fullmatch(r"t-[0-9a-f]{12}", key) for key in ids):
                 pytest.fail("임시 카메라 ID만 허용합니다.")
             topics = {f"cctv/{key}/config/roi" for key in ids}
@@ -259,7 +312,7 @@ def test_demo_roi_mqtt(monkeypatch, tmp_path):
 
                     monkeypatch.setattr(client, "publish", guarded_publish)
                     task = tasks.create_task(sender.run(client))
-                    await exercise(api, client, ids, tmp_path, mqtt_client, retained, url)
+                    await exercise(api, client, ids, tmp_path, mqtt_client, retained, url, Ingestor(engine))
                     task.cancel()
             finally:
                 # 발행 작업과 엔진이 모두 종료된 뒤 독립 연결로 테스트 토픽만 정리한다.

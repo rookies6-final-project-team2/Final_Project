@@ -24,7 +24,7 @@ STATUS = {"state": "online", "last_frame_ts": 123456789}
 
 
 @asynccontextmanager
-async def temporary_cameras(monkeypatch, *configs):
+async def temporary_cameras(monkeypatch, *configs, engine_status=STATUS):
     engine = create_async_engine(os.environ["DATABASE_URL"])
     ids = [f"t-{uuid4().hex[:12]}" for _ in configs]
     monkeypatch.setattr(app.state, "engine", engine, raising=False)
@@ -34,7 +34,7 @@ async def temporary_cameras(monkeypatch, *configs):
             for camera_id, config in zip(ids, configs):
                 await conn.execute(insert(Camera).values(
                     camera_id=camera_id, name=camera_id, site="test", is_ir=False,
-                    stream_path=camera_id, roi_config=config, engine_status=STATUS,
+                    stream_path=camera_id, roi_config=config, engine_status=engine_status,
                 ))
         try:
             transport = httpx.ASGITransport(app=app)
