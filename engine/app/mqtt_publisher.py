@@ -1,11 +1,12 @@
 """
-MQTT 발행기 (WBS 3.6) — 카메라 1대당 MQTT 연결 1개
+MQTT 발행기 (WBS 3.6) · ROI 설정 구독 — 카메라 1대당 MQTT 연결 1개
 
 기준: MQTT 메시지 규격서 v0.9 보완 2.1(클라이언트 ID · 인증) · 2.2(QoS · retain) · 3.3(LWT) · 4.1(끊김) · 4.2(종료)
 - 클라이언트 ID engine-{camera_id}. 한 프로세스에서 cam1 · cam2를 처리해도 카메라마다 이 객체를 하나씩 만든다
   (LWT는 연결 하나에 하나라서, 카메라별 offline을 알리려면 연결도 카메라별이어야 함)
 - 접속 전에 LWT(status offline, QoS 1, retain)를 등록한다. 비정상 종료 시 브로커가 대신 발행한다
 - 재접속은 paho 네트워크 스레드가 3초 간격으로 한다. publish_* 는 막히지 않아 프레임 스레드에서 바로 불러도 된다
+- ROI 수신 콜백이 있으면 접속할 때마다 자기 카메라의 config/roi만 QoS 1로 구독한다(규격서 3.4)
 - 끊긴 동안: detections 버림 / events 메모리 큐(최대 1000건, 넘치면 오래된 것부터 버림) → 다시 붙으면 순서대로 /
   status 최신 1건만 보관 → 다시 붙으면 발행
 - MQTT_ENABLED=false 면 발행하지 않는다. EVENT_LOG_PATH 가 있으면 events 를 JSON Lines 로 기록한다(켜져 있어도 함께 기록)
@@ -100,6 +101,8 @@ class MqttPublisher:
         self._connected = False
         self._events = deque(maxlen=queue_max)
         self._last_status = None
+        self._roi_topic = topic(camera_id, "config/roi")
+        self._on_roi_config = None
         self._log_lock = threading.Lock()
         # 상태 확인 · status.last_error 용 카운터
         self.dropped_events = 0
@@ -115,8 +118,11 @@ class MqttPublisher:
         return len(self._events)
 
     # ---------- 시작 · 종료 ----------
-    def start(self):
-        """LWT 등록 후 백그라운드 접속 시작. 브로커가 없어도 바로 돌아오고, 붙을 때까지 3초마다 다시 시도한다."""
+    def start(self, on_roi_config=None):
+        """LWT 등록 후 백그라운드 접속 시작. 브로커가 없으면 3초마다 다시 시도한다.
+
+        on_roi_config(payload)는 네트워크 스레드에서 호출되므로 원본 bytes를 작업 스레드에 전달만 한다.
+        """
         if not self.settings.enabled:
             log(self.camera_id, "MQTT_ENABLED=false: 발행하지 않음")
             return
@@ -125,6 +131,10 @@ class MqttPublisher:
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_connect_fail = self._on_connect_fail  # TCP · TLS 단계 실패 (주소 · 터널 · CA 인증서 문제)
+        self._on_roi_config = on_roi_config
+        if on_roi_config is not None:
+            client.on_subscribe = self._on_subscribe
+            client.on_message = self._on_message
         if s.username:
             client.username_pw_set(s.username, s.password)
         if s.ca_path:
@@ -228,6 +238,31 @@ class MqttPublisher:
             if self._last_status is not None:
                 client.publish(topic(self.camera_id, "status"), to_payload(self._last_status), qos=1, retain=True)
         log(self.camera_id, f"접속됨, 쌓인 events {pending}건 발행")
+        if self._on_roi_config is not None:
+            # clean_session=True라 재접속 때도 구독해야 한다. 발행 잠금 밖에서 요청한다.
+            try:
+                rc, _ = client.subscribe(self._roi_topic, qos=1)
+            except Exception as exc:
+                log(self.camera_id, f"[warn] ROI 구독 요청 실패: {exc}")
+                return
+            if rc != MQTT_ERR_SUCCESS:
+                log(self.camera_id, f"[warn] ROI 구독 요청 실패 rc={rc}")
+
+    def _on_subscribe(self, _client, _userdata, _mid, granted_qos):
+        """MQTT 3.1.1 SUBACK. 구독은 ROI 한 건이며 요청 성공과 브로커 승인은 별개다."""
+        if not granted_qos or granted_qos[0] == 128:
+            log(self.camera_id, f"[warn] ROI 구독 거부: {self._roi_topic} (ACL 확인)")
+        elif granted_qos[0] != 1:
+            log(self.camera_id, f"[warn] ROI 구독 QoS 불일치: 요청 1, 승인 {granted_qos[0]}")
+
+    def _on_message(self, _client, _userdata, message):
+        if message.topic != self._roi_topic:
+            return
+        try:
+            # 실시간 설정 삭제는 retain=False로도 오므로 빈 payload까지 그대로 전달한다.
+            self._on_roi_config(message.payload)
+        except Exception as exc:  # 수신 처리 오류로 발행과 재접속까지 멈추지 않게 한다.
+            log(self.camera_id, f"[warn] ROI 수신 콜백 실패: {exc}")
 
     def _on_connect_fail(self, _client, _userdata):
         """paho 네트워크 스레드. 브로커까지 TCP · TLS 연결이 안 됨. 3초 뒤 다시 시도한다. 로그는 처음과 10회마다."""
