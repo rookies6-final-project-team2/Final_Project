@@ -4,6 +4,7 @@ RuleEngine 은 진짜를 쓰고 ROI 설정은 docs/interface/samples/roi_cam1_de
 실행: engine/ 폴더에서 `python -m pytest tests/test_pipeline.py -q`
 """
 import json
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -218,6 +219,203 @@ def test_invalid_file_does_not_become_fallback(tmp_path):
     setup = load_roi_setup("cam1", path)
     assert setup.config_source == "none" and setup.file_config is None
     assert "min_conf" in setup.error
+
+
+# ---------- MQTT ROI 설정 전환 ----------
+def roi_payload(version, cam="cam1", empty=False):
+    config = json.loads(DEMO_ROI.read_text(encoding="utf-8"))
+    config["camera_id"] = cam
+    config["config_version"] = version
+    # 기본 파일의 미지원 이탈 규칙이 있는 출입구는 제외한다.
+    config["rois"] = [] if empty else [roi for roi in config["rois"] if roi["roi_id"] != "roi-entrance"]
+    return json.dumps(config).encode()
+
+
+@pytest.mark.parametrize("cam,filename,version", [
+    ("cam1", "roi_cam1_trespass03.json", 4),
+    ("cam2", "roi_cam2_fall_night.json", 1),
+    ("cam1", None, None),
+])
+def test_first_mqtt_and_delete_without_frames(cam, filename, version, tmp_path):
+    path = None
+    if filename:
+        path = tmp_path / filename
+        path.write_bytes((SAMPLES / filename).read_bytes())
+    pipe, adapter, pub, _ = make(roi_path=path, cam=cam)
+    if path:
+        path.write_bytes(b"broken")  # 복귀할 때 파일을 다시 읽지 않는다.
+    pipe.submit_roi_config(roi_payload(1, cam))  # 연결 직후 작업 스레드 시작 전 수신
+    pipe.start()
+    try:
+        assert wait_for(lambda: (pipe.config_source, pipe.config_version) == ("mqtt", 1))
+        pipe.submit_roi_config(b"")
+        assert wait_for(lambda: pipe.config_source == ("file" if filename else "none"))
+    finally:
+        pipe.stop(timeout=2)
+    assert pipe.config_version == version
+    assert (pipe.rule_engine is None) == (filename is None)
+    assert adapter.calls == [] and pub.calls == []
+    if filename:
+        assert pipe.rule_engine._rois == json.loads((SAMPLES / filename).read_text(encoding="utf-8"))["rois"]
+
+
+def test_switch_and_restore_end_events_with_previous_source_and_version():
+    pipe, adapter, pub, _ = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000, ts_source="recv")
+    pipe._apply_roi_config(roi_payload(1))
+    play(pipe, T0 + 1100, T0 + 2100)
+    pipe._apply_roi_config(b"")
+    play(pipe, T0 + 2200, T0 + 2700)
+    pipe._apply_roi_config(b"")  # 이미 파일 판정 중이면 후보 시간 유지
+    play(pipe, T0 + 3200, T0 + 3200)
+    events = pub.of("event")
+    assert [(e["state"], e["config_source"], e["config_version"]) for e in events] == [
+        ("start", "file", 2), ("end", "file", 2),
+        ("start", "mqtt", 1), ("end", "mqtt", 1),
+        ("start", "file", 2),
+    ]
+    for start, end in (events[:2], events[2:4]):
+        assert end["event_id"] == start["event_id"]
+        assert end["end_reason"] == "config_changed"
+        assert end["ts"] == end["ended_at"] == start["ts"]
+        assert end["ts_source"] == start["ts_source"]
+    assert len({e["event_id"] for e in events}) == 3
+    assert pipe.adapter is adapter
+
+
+def test_change_after_out_of_order_frame_uses_last_judged_timestamp():
+    pipe, _, pub, _ = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000, ts_source="recv")
+    pipe.process(frame(3, T0 + 200, ts_source="ntp"))
+    pipe._apply_roi_config(roi_payload(1))
+    start, end = pub.of("event")
+    assert end["ts"] == end["ended_at"] == start["started_at"]
+    assert end["ts_source"] == "recv"
+
+
+def test_invalid_and_replayed_messages_keep_candidate_and_active_event():
+    pipe, _, pub, _ = make(objects_at=lambda ts: [person()])
+    pipe._apply_roi_config(roi_payload(3))
+    play(pipe, T0, T0 + 500)
+    pipe.start()
+    try:
+        for seq, ts in enumerate((T0 + 1000, T0 + 1500), 1):
+            for payload in (roi_payload(3, empty=True), roi_payload(2), b"{", b"\xff", b"null",
+                            roi_payload(4, "cam2"), DEMO_ROI.read_bytes()):
+                pipe.submit_roi_config(payload)
+            pipe.submit(frame(seq, ts))
+            assert wait_for(lambda: pipe.last_processed_ts == ts)
+            assert (pipe.config_source, pipe.config_version) == ("mqtt", 3)
+        # 프레임이 멈춰도 더 높은 버전을 반영하고 빈 목록은 mqtt로 유지한다.
+        pipe.submit_roi_config(roi_payload(5, empty=True))
+        assert wait_for(lambda: pipe.config_version == 5)
+    finally:
+        pipe.stop(timeout=2)
+    assert pipe.config_source == "mqtt"
+    out = pipe.process(frame(3, T0 + 2000))
+    assert out["objects"][0]["roi_ids"] == []
+    start, end = pub.of("event")
+    assert start["entered_at"] == T0 and start["started_at"] == T0 + 1000
+    assert end["event_id"] == start["event_id"] and end["config_version"] == 3
+    assert end["end_reason"] == "config_changed" and end["ts"] == T0 + 1500
+
+
+def test_delete_without_file_closes_mqtt_event_and_resumes_detections_only():
+    pipe, _, pub, _ = make(roi_path=None, objects_at=lambda ts: [person()])
+    pipe._apply_roi_config(b"")
+    pipe._apply_roi_config(roi_payload(4))
+    play(pipe, T0, T0 + 1000)
+    pipe._apply_roi_config(b"")
+    pipe._apply_roi_config(b"")
+    play(pipe, T0 + 1500, T0 + 2500)
+    assert (pipe.config_source, pipe.config_version, pipe.rule_engine) == ("none", None, None)
+    assert pub.of("detections")[-1]["objects"][0]["roi_ids"] == []
+    start, end = pub.of("event")
+    assert end["event_id"] == start["event_id"]
+    assert (end["end_reason"], end["config_source"], end["config_version"]) == ("config_changed", "mqtt", 4)
+    assert pipe.close_events() == []
+
+
+def test_busy_camera_preserves_config_order_and_does_not_block_other_camera():
+    entered, release = threading.Event(), threading.Event()
+
+    def objects_at(ts):
+        if ts == T0 + 1000:
+            entered.set()
+            release.wait(5)
+        return [person()]
+
+    pipe, adapter, pub, _ = make(objects_at=objects_at)
+    other, _, other_pub, _ = make(roi_path=None, cam="cam2", objects_at=lambda ts: [person()])
+    pipe._apply_roi_config(roi_payload(5))
+    play(pipe, T0, T0 + 500)
+    pipe.start()
+    other.start()
+    try:
+        pipe.submit(frame(2, T0 + 1000))
+        assert entered.wait(2)
+        # 삭제를 누락하면 v5가 v1을 거부하고, 마지막 오류로 앞 메시지를 덮어도 실패한다.
+        pipe.submit_roi_config(b"")
+        pipe.submit_roi_config(roi_payload(1, empty=True))
+        pipe.submit_roi_config(b"invalid")
+        pipe.submit(frame(3, T0 + 1500))
+        pipe.submit(frame(4, T0 + 2000))
+        other.submit_roi_config(roi_payload(2, "cam2"))
+        other.submit(frame(1, T0, cam="cam2"))
+        assert wait_for(lambda: other.last_processed_ts == T0)
+        assert other_pub.of("detections")[0]["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
+        assert pipe.config_version == 5 and not pub.of("event")
+        release.set()
+        assert wait_for(lambda: pipe.last_processed_ts == T0 + 2000)
+    finally:
+        release.set()
+        pipe.stop(timeout=2)
+        other.stop(timeout=2)
+    assert adapter.calls == [0, 1, 2, 4]
+    assert (pipe.config_source, pipe.config_version) == ("mqtt", 1)
+    assert (other.config_source, other.config_version) == ("mqtt", 2)
+    assert pub.of("detections")[-1]["objects"][0]["roi_ids"] == []
+    start, end = pub.of("event")
+    assert start["config_version"] == end["config_version"] == 5
+    assert end["end_reason"] == "config_changed" and end["ts"] == T0 + 1000
+
+
+@pytest.mark.parametrize("changing", [False, True])
+def test_stop_during_frame_or_change_closes_each_event_once(changing, monkeypatch):
+    pipe, _, pub, _ = make(objects_at=lambda ts: [person()])
+    play(pipe, T0, T0 + 1000)
+    entered, release = threading.Event(), threading.Event()
+    method = "publish_event" if changing else "publish_detections"
+    publish = getattr(pub, method)
+
+    def blocked(message):
+        entered.set()
+        release.wait(5)
+        publish(message)
+
+    monkeypatch.setattr(pub, method, blocked)
+    pipe.start()
+    try:
+        if changing:
+            pipe.submit_roi_config(roi_payload(1))
+        else:
+            pipe.submit(frame(3, T0 + 1500))
+        assert entered.wait(2)
+        pipe.submit_roi_config(roi_payload(2))
+        pipe.stop(timeout=0)  # 처리 중인 작업만 마치고 대기 중인 변경은 취소
+        pipe.submit_roi_config(roi_payload(3))
+    finally:
+        release.set()
+        pipe.stop(timeout=2)
+    assert not pipe._thread.is_alive()
+    pipe.close()
+    start, end = pub.of("event")
+    assert end["event_id"] == start["event_id"]
+    assert end["end_reason"] == ("config_changed" if changing else "engine_stop")
+    assert (end["config_source"], end["config_version"]) == ("file", 2)
+    assert pipe.config_source == ("mqtt" if changing else "file")
+    assert pipe.config_version == (1 if changing else 2)
+    assert pub.calls[-1] == ("close", None)
 
 
 # ---------- status ----------
