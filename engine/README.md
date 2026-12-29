@@ -235,7 +235,7 @@ body = {
 print(json.dumps(body, ensure_ascii=False, indent=2))
 ```
 
-4. **저장과 적용 확인** — R-02 `PUT /api/v1/cameras/{camera_id}/rois`에 전체 요청을 보낸다. 409면 다시 조회해 변경분을 대조한다. 200은 DB 저장 성공이고 현재 R-01·R-02의 `applied`는 `null`이다. 최신 online status에서 `config_source`가 `mqtt`인지, `config_version`이 저장 버전과 일치하는지, `last_error`가 없는지 확인한다. cam2는 버전만 보면 전환 여부를 구별할 수 없다.
+4. **저장과 적용 확인** — R-02 `PUT /api/v1/cameras/{camera_id}/rois`에 전체 요청을 보낸다. 409면 다시 조회해 변경분을 대조한다. 200은 DB 저장 성공이며 응답의 `applied`에는 이전 설정이 남아 있을 수 있다. 최신 online status에서 `last_error`가 없는지 확인한다. 백엔드가 해당 status를 저장한 뒤 R-01을 다시 조회해 `applied.config_source`가 `mqtt`이고 `applied.config_version`이 저장 버전과 일치하는지 확인한다. cam2는 버전만 보면 전환 여부를 구별할 수 없다.
 5. **판정과 재시작 확인** — 새 판정 주기에서 표의 규칙을 확인한다. 대문 앞에만 서 있으면 침입이 발생하지 않고 골목 행인은 두 구역 밖이어야 한다. 엔진 재시작 후에는 초기 파일을 읽고 구독한 뒤 최신 retained 버전을 다시 적용하는지 확인한다.
 6. **파일 복귀 확인** — 격리 테스트에서는 연결된 엔진에 해당 테스트 설정 토픽으로 QoS 1·retain의 빈 payload를 보낸다. 실시간 전달 시 retain 플래그가 꺼져 있어도 삭제로 처리한다. status의 출처·버전과 원래 판정이 돌아왔는지 확인한다. 엔진이 끊긴 동안 삭제하면 재구독 시 삭제 알림이 오지 않으므로 기존 MQTT 설정이 남을 수 있다.
 
