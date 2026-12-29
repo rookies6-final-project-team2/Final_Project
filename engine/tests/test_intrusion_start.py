@@ -389,8 +389,16 @@ def test_two_tracks_start_independently_in_track_order():
     assert [e["track_id"] for e in events] == [7, 8]
 
 
-def test_update_config_is_not_implemented():
-    # close_all은 엔진 연동에서 구현됨(tests/test_close_all.py). update_config는 2차(config/roi 수신)
+def test_update_config_restarts_intrusion_candidate_with_new_min_ms():
     engine = make_engine()
-    with pytest.raises(NotImplementedError):
-        engine.update_config(ROI_CONFIG, T0)
+    assert all_events(run(engine, T0, T0 + 800, lambda ts: [obj()])) == []
+    config = copy.deepcopy(ROI_CONFIG)
+    config["rois"] = config["rois"][:1]
+    config["rois"][0]["rules"][0]["min_ms"] = 500
+    assert engine.update_config(config, T0 + 800) == []
+
+    # 같은 시각의 중복 프레임은 교체 후에도 후보 시간을 시작하지 않는다.
+    (start,) = all_events(run(engine, T0 + 800, T0 + 1400, lambda ts: [obj()]))
+    assert start["state"] == "start"
+    assert start["entered_at"] == T0 + 900
+    assert start["started_at"] == T0 + 1400
