@@ -284,6 +284,32 @@ def test_switch_and_restore_end_events_with_previous_source_and_version():
     assert pipe.adapter is adapter
 
 
+@pytest.mark.parametrize("types,expected", [
+    (["intrusion"], ["intrusion"]),
+    (["intrusion", "loitering"], ["intrusion", "loitering"]),
+    (["leaving"], []),
+    (["loitering", "leaving"], ["loitering"]),
+    (["intrusion", "leaving"], ["intrusion"]),
+    (["intrusion", "loitering", "leaving"], ["intrusion", "loitering"]),
+])
+def test_rule_combinations_preserve_file_behavior_after_mqtt_fallback(tmp_path, types, expected):
+    config = json.loads(roi_payload(1))
+    config["rois"][0]["rules"] = [{"type": kind} for kind in types]
+    path = tmp_path / "initial.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    pipe, _, pub, _ = make(roi_path=path, objects_at=lambda ts: [person()])
+    initial = "file" if expected else "none"
+    assert pipe.config_source == initial
+    pipe._apply_roi_config(roi_payload(2, empty=True))
+    pipe._apply_roi_config(b"")
+    assert pipe.config_source == initial
+    # 복귀한 파일의 지원 규칙만 같은 ROI에서 실제로 시작한다. 이탈 단독은 파일 전체 거부.
+    play(pipe, T0, T0 + 30000, step=1000)
+    starts = [e for e in pub.of("event") if e["state"] == "start"]
+    assert [e["type"] for e in starts] == expected
+    assert all(e["config_source"] == "file" and e["roi_id"] == "roi-store" for e in starts)
+
+
 def test_change_after_out_of_order_frame_uses_last_judged_timestamp():
     pipe, _, pub, _ = make(objects_at=lambda ts: [person()])
     play(pipe, T0, T0 + 1000, ts_source="recv")
