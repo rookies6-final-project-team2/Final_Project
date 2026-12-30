@@ -24,6 +24,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `app/api/stream.py` | S-01 `GET /api/v1/stream`, S-02 `GET /api/v1/stream/detections` (sse-starlette) |
 | `app/api/errors.py`, `app/api/cursor.py` | 오류 본문 `{"error":{"code","message"}}` 핸들러, 목록 커서 |
 | `app/query/` | E-01·E-02·C-01·R-01·R-02·L-01·L-02 SQL |
+| `app/playback/` | E-02 녹화 구간(3.17). `ranges.py` 재생 범위·구간·공백, `timebase.py` 시각 변환, `client.py` MediaMTX `/list` 조회, `service.py` 반영 대기·상태 판정 |
 | `app/realtime/hub.py` | S-01 알림 허브 (SSE id, 링 버퍼, 구독자 큐) |
 | `app/realtime/live.py` | S-02 카메라별 최신 검출 |
 | `app/mqtt/schemas.py` | MQTT 메시지 검증 (Pydantic, 모르는 필드 무시·모르는 열거값 통과·major 불일치 버림) |
@@ -40,6 +41,7 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | `tests/test_rois_db.py` | R-02 전체 교체·동시 저장·롤백 및 R-01 재조회 (PostgreSQL 필요) |
 | `tests/test_roi_mqtt.py` | R-02 저장부터 MQTT 재접속·백엔드 재기동 복구까지 검증 (로컬 PostgreSQL과 Mosquitto 필요) |
 | `tests/test_sse_hub.py`, `tests/test_live_detections.py` | S-01 허브·S-02 (DB 불필요) |
+| `tests/test_playback_*.py` | 녹화 구간 계산·설정·조회·상태 판정 (DB 불필요). `test_playback_integration.py`만 DB와 실제 MediaMTX 필요 |
 | `tests/test_api_errors.py` | 400·404·405·500 오류 본문 (DB 불필요) |
 
 ## 의존성 설치
@@ -301,6 +303,32 @@ python -m pytest -q tests/test_roi_settings.py tests/test_roi_publisher.py tests
 `DATABASE_URL`이 없으면 DB 통합 테스트는 생략된다. 통합 테스트는 임시 카메라
 (`t-*`)를 등록하고 종료 시 해당 행만 삭제한다. 동시 저장 검증에는 독립된 연결 두 개가 필요하다.
 
+### Playback 실연동 테스트
+
+저장된 녹화가 있는 MediaMTX에서 `/list` 원본과 E-02 응답을 대조한다. 녹화는 읽기만 하며 서버를 멈추지 않는다.
+DB에는 임시 카메라(`t-*`)와 이벤트를 만들고 끝나면 지운다. `DATABASE_URL`은 위 DB 테스트와 같이 설정한다.
+
+```powershell
+# backend 폴더에서 실행. GPU 서버는 SSH 터널을 연 뒤 그 주소를 넣는다.
+$env:TEST_PLAYBACK_URL = "http://127.0.0.1:9996"
+$env:TEST_PLAYBACK_PATH = "cam1"
+try {
+    python -m pytest -q -rs -s tests/test_playback_integration.py
+} finally {
+    Remove-Item Env:TEST_PLAYBACK_URL, Env:TEST_PLAYBACK_PATH
+}
+```
+
+연속 녹화, 1시간 파일 경계, 송출 재시작 지점, 녹화가 없는 시간을 녹화 목록에서 찾아 확인한다.
+알맞은 지점이 없으면 해당 시험은 이유를 남기고 건너뛰므로, 건너뛴 항목은 확인한 것으로 기록하지 않는다.
+
+| 날짜 · 커밋 | 환경 · 경로 | 보정값 | 연속 | 파일 경계 | 재시작 | 녹화 없음 |
+|---|---|---|---|---|---|---|
+| 12/30 · `feature/277-event-clip` | 로컬 MediaMTX v1.21.4 · cam1 | 0ms | 통과 | 통과 | 통과(두 구간, 시작 1ms 전 요청은 404) | 통과 |
+| | GPU 서버 · cam1 (#296 적용 뒤 녹화) | 0ms | | | | |
+
+남은 확인: 배포 백엔드에서 `10.8.0.2:9996` 접속, #296 적용 뒤 첫 녹화 파일의 시각, cam3·cam4 보정값.
+
 ### ROI 발행·장애 복구 통합 테스트
 
 기존 Docker PostgreSQL(5432, `app` DB)과 Mosquitto(1883)를 실행한 상태에서
@@ -347,6 +375,10 @@ try {
 | `DETECTION_CLEANUP_BATCH_LIMIT` | 1회 삭제 행 수 상한. 기본 100000. 넘는 행은 다음 주기에 지움 |
 | `WEBRTC_BASE_URL` | C-01 `webrtc_url`의 기준 주소. `webrtc_url = {WEBRTC_BASE_URL}/{stream_path}/whep`. 로컬 MediaMTX는 `http://localhost:8889`, AWS는 `https://{host}/webrtc`. 비우면 `webrtc_url`은 null |
 | `LIVE_DETECTIONS_INTERVAL_MS` | S-02 전송 주기(ms). 기본 200(초당 5회). WBS 5.5·5.7 실측 후 조정 |
+| `PLAYBACK_BASE_URL` | 녹화를 조회할 MediaMTX Playback 주소. 기본 `http://127.0.0.1:9996`. 로컬 compose는 `http://mediamtx:9996`, 배포는 터널 안 `http://10.8.0.2:9996` |
+| `PLAYBACK_USERNAME`, `PLAYBACK_PASSWORD` | Playback 계정. 둘 다 넣거나 둘 다 비움 |
+| `PLAYBACK_TIMEOUT_SECONDS` | Playback 요청 제한 시간(초). 기본 3 |
+| `PLAYBACK_OFFSETS_MS` | 엔진 시각에 더할 카메라별 보정값(ms) JSON 객체. 기본 `{}`(0ms). cam1·cam2는 0(#296), cam3·cam4는 측정 전 |
 
 ## 실행 방법
 
@@ -499,7 +531,7 @@ alembic upgrade head && pytest -q
 |---|---|---|
 | H-01 | `GET /health` | `{"status":"ok"}` |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
-| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). 1차 범위: `clip`·`snapshot`은 null(2차 3.17), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND` |
+| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`, 녹화 조회에 실패하면 502 `UPSTREAM_ERROR` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정과 엔진 적용 상태(`applied`) 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
@@ -530,6 +562,31 @@ alembic upgrade head && pytest -q
 | `include_total` | true면 같은 필터의 전체 개수 `total_count` |
 
 정렬마다 DB 설계서 4장 인덱스로 키셋 조회합니다(OFFSET 없음). 같은 밀리초는 event_id로 순서를 정합니다. 1차에는 VLM·출동이 없어 `quick_status`·`clip_status`·`priority`는 저장값, `summary`·`dispatch_needed`·`dispatch_*`·`reviewed_at`은 null입니다. `operator_label`은 L-01로 저장한 값이고, 라벨이 없으면 null입니다.
+
+### E-02 녹화 구간
+
+재생 범위는 진입 10초 전부터 종료 10초 후까지입니다. 종료 전이면 발생 시각 10초 후까지입니다. 시각은 모두 엔진 기준 epoch ms이고 끝 시각은 포함하지 않습니다.
+
+```json
+"clip": {
+  "start_at": 1800000000000, "end_at": 1800000060000, "status": "ready",
+  "segments": [{"start_at": 1800000000000, "end_at": 1800000020000}, {"start_at": 1800000025000, "end_at": 1800000060000}],
+  "gaps": [{"start_at": 1800000020000, "end_at": 1800000025000}],
+  "url": null
+}
+```
+
+| `status` | 조건 |
+|---|---|
+| `recording` | 재생 범위의 끝이 아직 미래 |
+| `ready` | 재생할 녹화가 일부라도 있음 |
+| `unavailable` | 녹화가 없고 보관 기간(5일) 안 |
+| `expired` | 녹화가 없고 재생 범위 전체가 보관 기간 밖 |
+
+- `segments`는 한 번에 이어서 재생할 수 있는 구간입니다. 송출이 다시 시작되면 시각이 이어져도 나뉘며, 이때 `gaps`는 비어 있을 수 있습니다. 합쳐서 요청하면 MediaMTX가 첫 구간만 보냅니다.
+- `gaps`는 녹화가 없는 시간입니다. `segments`와 `gaps`는 `ready`일 때만 채웁니다.
+- 끝부분이 아직 녹화에 반영되지 않았으면 0.5초 간격으로 다시 확인하고, 재생 범위가 끝난 뒤 2초가 되면 멈춥니다. 그래서 종료 직후의 응답은 2초 남짓 늦을 수 있습니다.
+- `url`은 S3 보관(#281) 전까지 null입니다.
 
 ### L-02 쿼리
 
