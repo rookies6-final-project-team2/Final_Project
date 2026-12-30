@@ -4,3 +4,4 @@ ca-private/
 ca-check/
 mosquitto/runtime/
 web-dist/
+certbot-www/   # Let's Encrypt HTTP-01 확인 파일 (certbot 이 갱신 때 잠깐 씀, 서버에서 자동 생성)

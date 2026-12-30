@@ -23,13 +23,14 @@
 | `scripts/setup-mosquitto.sh` | MQTT 계정 파일 만들기, 파일 권한 정리 (서버에서) |
 | `compose.local-check.yaml` | PC에서 미리 확인할 때만 덧붙임 (RDS 대신 postgres 컨테이너) |
 
-Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-check/`, `mosquitto/runtime/`, `web-dist/`
+Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-check/`, `mosquitto/runtime/`, `web-dist/`, `certbot-www/`. HTTPS 인증서는 저장소 밖 호스트 `/etc/letsencrypt/`에 있습니다
 
 ## 포트
 
 | 호스트에 여는 포트 | 서비스 | 보안 그룹(app-sg) |
 |---|---|---|
-| 80, 443/tcp | nginx | 106.240.75.208/28 (실습실 대역. 팀원별 공인 IP가 달라 12/16 확장). 지금은 HTTP 80만 사용, 로그인 적용 후 전체 |
+| 443/tcp | nginx (HTTPS) | 106.240.75.208/28 (실습실 대역. 팀원별 공인 IP가 달라 12/16 확장). 로그인 적용 후 전체 |
+| 80/tcp | nginx (인증서 확인 파일 · https 이동만) | 0.0.0.0/0 (Let's Encrypt 확인 서버 주소를 알 수 없음, 12/29) |
 | 8189/udp | mediamtx WebRTC 미디어 | 0.0.0.0/0 |
 | 8883/tcp | mosquitto (TLS), **`10.8.0.1`에만 바인딩** | 열지 않음. 팀 GPU 서버는 터널 안에서 접속 |
 | 51820/udp | 호스트 WireGuard (compose 밖) | 0.0.0.0/0 |
@@ -135,7 +136,7 @@ nano .env
 | `APP_VERSION` | 배포할 이미지 태그 (`develop`, 시연·테스트는 `v0.1.0` 같은 정식 버전) |
 | `PUBLIC_IP` | Elastic IP (EC2 콘솔 → 인스턴스 → 퍼블릭 IPv4 주소와 같은지 확인) |
 | `DATABASE_URL` | `postgresql+asyncpg://사용자:비밀번호@<RDS 엔드포인트>:5432/DB이름?ssl=require` |
-| `WEBRTC_BASE_URL` | `http://<Elastic IP>/webrtc` (HTTPS 적용 후 `https://`) |
+| `WEBRTC_BASE_URL` | `https://<Elastic IP>/webrtc` |
 | `MQTT_BACKEND_PASSWORD` 등 3개 | `openssl rand -hex 16` 으로 만든 값. 엔진 비밀번호는 팀 GPU 서버 `.env`와 같게 |
 
 ### 4. WireGuard 확인, docker 기동 순서
@@ -204,6 +205,47 @@ docker run --rm --network host -v $PWD/ca.crt:/ca.crt:ro eclipse-mosquitto:2.1.2
 
 점검표 B2(서비스 인증) 확인: 틀린 비밀번호와 익명 접속은 `not authorised`로 끊깁니다. 다른 카메라 토픽 발행(`engine-cam1` → `cctv/cam2/...`)은 MQTT 3.1.1이 발행 거부를 알려 주지 않아 명령은 성공처럼 끝나지만, backend로 전달되지 않습니다(`mosquitto_sub -u backend -t 'cctv/+/events'`로 확인).
 
+## HTTPS 인증서 (Let's Encrypt IP 인증서)
+
+도메인 없이 Elastic IP로 받는 인증서라 `shortlived` 프로필(유효 6일)만 됩니다. certbot 5.3 이상(`--ip-address`)이 필요해 호스트에 설치하지 않고 `certbot/certbot` 이미지로 돌립니다.
+nginx는 80에서 확인 파일(`/.well-known/acme-challenge/`)만 주고 나머지는 https로 넘깁니다.
+
+처음 한 번 (nginx를 멈추고 standalone으로 발급):
+```bash
+docker compose stop nginx
+docker run --rm -p 80:80 -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt \
+  certbot/certbot:latest certonly --standalone --preferred-profile shortlived \
+  --ip-address <Elastic IP> --agree-tos --register-unsafely-without-email --non-interactive
+docker compose up -d nginx
+bash scripts/renew-cert.sh      # 이후 갱신을 webroot 방식으로 바꿔 저장 (남은 기간이 길면 받지 않고 끝남)
+```
+
+자동 갱신: `scripts/renew-cert.sh`를 부팅 5분 뒤와 12시간마다 실행합니다. certbot은 남은 기간이 절반(3일) 아래일 때만 새로 받으므로 발급 한도에 걸리지 않고,
+EC2가 며칠 꺼져 있어 인증서가 만료돼도 켜진 뒤 바로 다시 받습니다.
+```bash
+sudo tee /etc/systemd/system/team02-renew-cert.service > /dev/null <<'UNIT'
+[Unit]
+Description=team02 Let's Encrypt IP 인증서 갱신
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /root/final_project/infra/app-server/scripts/renew-cert.sh
+UNIT
+sudo tee /etc/systemd/system/team02-renew-cert.timer > /dev/null <<'UNIT'
+[Unit]
+Description=team02 인증서 갱신 (부팅 5분 뒤, 12시간마다)
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=12h
+[Install]
+WantedBy=timers.target
+UNIT
+sudo systemctl daemon-reload && sudo systemctl enable --now team02-renew-cert.timer
+systemctl list-timers team02-renew-cert.timer
+```
+확인: `docker run --rm -v /etc/letsencrypt:/etc/letsencrypt certbot/certbot:latest certificates` (Expiry Date), 브라우저에서 `https://<Elastic IP>` 자물쇠.
+
 ## 매일 아침 (EC2 18:00 자동 중지 후)
 
 모든 서비스가 `restart: unless-stopped`라 EC2가 켜지면 자동으로 올라옵니다. RDS 기동에 몇 분 걸리는 동안 backend는 DB 연결을 3초마다 재시도합니다.
@@ -221,6 +263,5 @@ docker compose restart nginx                                          # nginx/de
 
 ## 아직 남은 것
 
-- HTTPS(443): Let's Encrypt IP 인증서를 받은 뒤 `nginx/default.conf`에 443 server 블록 추가 (3.5, 기동할 때마다 certbot 갱신)
 - WHEP 로그인 연동(`authMethod: http`, 6장 #19, 12/28 전), 팀 GPU 서버 MediaMTX 읽기 계정이 생기면 `.env`의 `CAM1_SOURCE` · `CAM2_SOURCE`
 - 실제 카메라 cam3 · cam4: B-frame이 있으면 WebRTC로 재생되지 않음. 연결 때 `has_b_frames` 확인(팀 GPU 서버 README 3장, 기존 테스트 카메라 IPC-DM5A1-W는 B-frame 있음). cam1 · cam2(가상 카메라)는 B-frame 없음
