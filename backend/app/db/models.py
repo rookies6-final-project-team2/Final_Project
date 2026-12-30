@@ -79,6 +79,9 @@ class Operator(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(Text, nullable=False)
     push_token: Mapped[str | None] = mapped_column(Text)
+    session_id_hash: Mapped[str | None]=mapped_column(Text,nullable=True,unique=True)
+    session_created_at: Mapped[int | None]=mapped_column(BigInteger,nullable=True)
+    session_expires_at: Mapped[int | None]=mapped_column(BigInteger,nullable=True)
 
 
 class Dispatch(Base):
