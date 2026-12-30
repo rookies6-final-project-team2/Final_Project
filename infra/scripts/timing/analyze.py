@@ -74,14 +74,14 @@ def grid_match(clip, rx):
     if not starts:
         return [], None
     best = min(starts, key=lambda j: sum(cost(cd[k], rd[j + k]) for k in range(len(cd))) / len(cd))
+    # 다시 고르는 범위는 처음 맞춘 위치(best + k)의 앞뒤 2프레임으로 고정한다.
+    # 바로 앞 프레임 기준으로 고르면 화면이 멈춘 구간에서 짝이 한 칸씩 계속 밀려 수 초까지 어긋난다.
     pairs, costs = [], []
-    j = best
     for k in range(len(cd)):
-        cands = [x for x in range(max(0, j - 2), min(len(rd), j + 3))]
-        j = min(cands, key=lambda x: cost(cd[k], rd[x]))
+        cands = range(max(0, best + k - 2), min(len(rd), best + k + 3))
+        j = min(cands, key=lambda x: (cost(cd[k], rd[x]), abs(x - best - k)))
         costs.append(cost(cd[k], rd[j]))
         pairs.append((cl[k + 1], rr[j + 1]))
-        j += 1
     motion = st.median(sum(abs(x) for x in d) / len(d) for d in rd) if rd else 0
     return pairs, (st.median(costs), motion)
 
@@ -180,7 +180,7 @@ if a.clip:
         pairs, q = grid_match(clip, rows)
         print(f"\n== [5.1] 실물 카메라 모드: 표식 대신 grid 로 맞춤 (짝 {len(pairs)})")
         if q:
-            print(f"  맞춤 오차 중앙값 {q[0]:.2f}, 수신 프레임 간 변화량 중앙값 {q[1]:.2f} "
+            print(f"  맞춤 오차 중앙값 {q[0]:.3f}, 수신 프레임 간 변화량 중앙값 {q[1]:.3f} "
                   f"(오차가 변화량보다 충분히 작아야 믿을 수 있음. 비슷하면 화면에 움직임을 넣고 다시)")
         for c, r in pairs:
             if first_ts is None:
