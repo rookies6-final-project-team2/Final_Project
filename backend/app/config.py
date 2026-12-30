@@ -141,38 +141,51 @@ def live_detections_interval_ms() -> int:
         raise RuntimeError("LIVE_DETECTIONS_INTERVAL_MS는 1 이상이어야 합니다.")
     return value
 
+
 @dataclass(frozen=True)
 class SessionSettings:
     idle_timeout_ms: int
     absolute_timeout_ms: int
     cookie_name: str
-    cookie_secure:bool
+    cookie_secure: bool
     cookie_samesite: str
-    
+
     @classmethod
-    def from_env(cls)->"SessionSettings":
-        idle_timeout_ms=_int_env("SESSION_IDLE_TIMEOUT_MS",1_800_000)
-        absolute_timeout_ms=_int_env("SESSION_ABSOLUTE_TIMEOUT_MS",28_800_000)
-        cookie_name=os.environ.get("SESSION_COOKIE_NAME","session_id").strip()
-        cookie_secure_raw=os.environ.get("SESSION_COOKIE_SECURE",'false').strip().lower()
-        cookie_samesite=os.environ.get("SESSION_COOKIE_SAMESITE","").strip().lower() or 'lax'
-        
-        if(idle_timeout_ms<=0):
+    def from_env(cls) -> "SessionSettings":
+        idle_timeout_ms = _int_env("SESSION_IDLE_TIMEOUT_MS", 1_800_000)
+        absolute_timeout_ms = _int_env("SESSION_ABSOLUTE_TIMEOUT_MS", 28_800_000)
+        cookie_name = os.environ.get("SESSION_COOKIE_NAME", "session_id").strip()
+        cookie_secure_raw = (
+            os.environ.get("SESSION_COOKIE_SECURE", "false").strip().lower()
+        )
+        cookie_samesite = (
+            os.environ.get("SESSION_COOKIE_SAMESITE", "").strip().lower() or "lax"
+        )
+
+        if idle_timeout_ms <= 0:
             raise RuntimeError("SESSION_IDLE_TIMEOUT_MS는 0보다 커야합니다.")
-        if absolute_timeout_ms<idle_timeout_ms:
-            raise RuntimeError("SESSION_ABSOLUTE_TIMEOUT_MS는 유휴 만료 시간 이상이어야 합니다.")
-        if cookie_name=="":
+        if absolute_timeout_ms < idle_timeout_ms:
+            raise RuntimeError(
+                "SESSION_ABSOLUTE_TIMEOUT_MS는 유휴 만료 시간 이상이어야 합니다."
+            )
+        if cookie_name == "":
             raise RuntimeError("SESSION_COOKIE_NAME은 빈 문자열일 수 없습니다.")
-        if cookie_secure_raw not in ('true','false'):
+        if cookie_secure_raw not in ("true", "false"):
             raise RuntimeError("SESSION_COOKIE_SECURE은 TRUE OR FALSE여야 합니다.")
-        cookie_secure=cookie_secure_raw=='true'
-        if cookie_samesite not in('strict','lax','none'):
-            raise RuntimeError("SESSION_COOKIE_SAMESITE는 STRICT, LAX, NONE 세 개의 값 중 하나여야 합니다.")
-        if cookie_samesite=='none' and not cookie_secure:
-            raise RuntimeError("SESSION_COOKIE_SAMESITE의 값이 NONE일때 SESSION_COOKIE_SECURE값은 TRUE여야 합니다.")
-        
-        return cls(idle_timeout_ms=idle_timeout_ms, 
-                   absolute_timeout_ms=absolute_timeout_ms,
-                   cookie_name=cookie_name,
-                   cookie_secure=cookie_secure,
-                   cookie_samesite=cookie_samesite)
+        cookie_secure = cookie_secure_raw == "true"
+        if cookie_samesite not in ("strict", "lax", "none"):
+            raise RuntimeError(
+                "SESSION_COOKIE_SAMESITE는 STRICT, LAX, NONE 세 개의 값 중 하나여야 합니다."
+            )
+        if cookie_samesite == "none" and not cookie_secure:
+            raise RuntimeError(
+                "SESSION_COOKIE_SAMESITE의 값이 NONE일때 SESSION_COOKIE_SECURE값은 TRUE여야 합니다."
+            )
+
+        return cls(
+            idle_timeout_ms=idle_timeout_ms,
+            absolute_timeout_ms=absolute_timeout_ms,
+            cookie_name=cookie_name,
+            cookie_secure=cookie_secure,
+            cookie_samesite=cookie_samesite,
+        )
