@@ -41,7 +41,6 @@ export default function ActiveDispatchCard({ dispatch }: { dispatch: Dispatch })
           />
         ))}
       </View>
-      {/* TODO(처리 완료, #286): [처리 완료] 버튼과 확인 팝업 (화면설계서 M-01 6번) */}
     </Card>
   )
 }
