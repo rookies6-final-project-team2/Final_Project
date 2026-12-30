@@ -11,3 +11,11 @@ interface DispatchQuery {
 export function getDispatches({ status, cursor, size }: DispatchQuery): Promise<DispatchPage> {
   return request({ method: 'GET', path: '/dispatches', query: { status, cursor, size } })
 }
+
+/** D-04 처리 완료. 이미 완료한 출동에 다시 보내도 성공한다. 응답 본문은 쓰지 않는다 */
+export function completeDispatch(dispatchId: string): Promise<void> {
+  return request({
+    method: 'POST',
+    path: `/dispatches/${encodeURIComponent(dispatchId)}/complete`,
+  })
+}
