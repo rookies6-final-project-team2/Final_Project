@@ -2,7 +2,7 @@ import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { eventTypeDisplay } from '../../lib/dispatchDisplay'
-import { appearanceDisplay, situationDisplay } from '../../lib/eventDetailDisplay'
+import { appearanceDisplay, NO_SNAPSHOT, situationDisplay } from '../../lib/eventDetailDisplay'
 import { formatKst } from '../../lib/time'
 import type { Dispatch } from '../../types/dispatch'
 import type { EventDetail } from '../../types/event'
@@ -10,15 +10,18 @@ import AppText from '../AppText'
 import Card from '../Card'
 import Chip from '../Chip'
 import EventRow from '../dispatch/EventRow'
+import Snapshot, { SnapshotFrame } from './Snapshot'
 
 interface EventDetailContentProps {
   event: EventDetail
   /** 내 출동 화면을 거치지 않고 열면 없을 수 있다 */
   dispatch: Dispatch | undefined
+  /** 상세를 다시 조회한다. 준비 중인 사진의 새 주소를 받을 때 쓴다 */
+  onRefetch: () => Promise<unknown>
 }
 
 /** 이벤트 1건의 내용 (화면설계서 M-02 2~7번) */
-export default function EventDetailContent({ event, dispatch }: EventDetailContentProps) {
+export default function EventDetailContent({ event, dispatch, onRefetch }: EventDetailContentProps) {
   const situation = situationDisplay(event)
   const appearance = appearanceDisplay(event)
   const siblings = dispatch?.events.filter(({ event_id }) => event_id !== event.event_id) ?? []
@@ -39,7 +42,11 @@ export default function EventDetailContent({ event, dispatch }: EventDetailConte
           {formatKst(event.started_at)} 발생
         </AppText>
       </View>
-      {/* TODO(근거 스냅샷, #292): 사진과 대상 박스 (화면설계서 M-02 3·4번) */}
+      {event.snapshot ? (
+        <Snapshot snapshot={event.snapshot} onRefetch={onRefetch} />
+      ) : (
+        <SnapshotFrame message={NO_SNAPSHOT} />
+      )}
       <Section title="상황 설명">
         <AppText
           variant={situation.description === null ? 'body' : 'bodyBold'}

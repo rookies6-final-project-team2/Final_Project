@@ -34,6 +34,8 @@ export const colors = {
   // 사진 위에 덮는 night
   nightShade35: 'rgba(11, 17, 32, 0.35)',
   nightShade10: 'rgba(11, 17, 32, 0.1)',
+  /** 사진 위 글자 바탕. 밝은 사진에서도 ivory 글자와 대비 4.5:1 이상 */
+  nightShade80: 'rgba(11, 17, 32, 0.8)',
 
   /** 팝업 뒤를 덮는 색 */
   dim: 'rgba(0, 0, 0, 0.65)',

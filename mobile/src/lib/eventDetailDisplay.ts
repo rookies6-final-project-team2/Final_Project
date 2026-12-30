@@ -1,6 +1,8 @@
 import type { EventDetail } from '../types/event'
 import { NO_SUMMARY } from './dispatchDisplay'
 
+export const NO_SNAPSHOT = '근거 이미지가 없습니다.'
+
 interface Situation {
   summary: string
   /** 구간 판정의 설명. 배회·쓰러짐의 판정이 끝났을 때만 있다 */
