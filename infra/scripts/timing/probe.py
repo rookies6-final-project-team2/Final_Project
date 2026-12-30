@@ -13,6 +13,7 @@ CSV 열
   ts_source   : ntp | recv
   recv_ms     : appsink에서 꺼낸 직후 time.time()  (엔진 recv_ts와 같은 지점)
   marker_frame, marker_cycle : 화면 표식에서 읽은 원본 프레임 번호·회차 (못 읽으면 빈칸)
+  grid        : 4x4 칸 밝기 평균 (--grid 일 때만). 표식이 없는 실물 카메라 녹화본 맞추기용
 """
 import argparse
 import csv
@@ -35,6 +36,7 @@ ap.add_argument("--url", default="rtsp://mediamtx:8554/timetest")
 ap.add_argument("--seconds", type=float, default=200)
 ap.add_argument("--latency", type=int, default=200)
 ap.add_argument("--out", default="/out/rx.csv")
+ap.add_argument("--grid", action="store_true", help="실물 카메라(표식 없음): 프레임 지문(grid 열)을 남김")
 a = ap.parse_args()
 
 Gst.init(None)
@@ -50,7 +52,7 @@ PIPELINE = (
 os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 f = open(a.out, "w", newline="")
 w = csv.writer(f)
-w.writerow(["frame_seq", "pts_ms", "ts_ms", "ts_source", "recv_ms", "marker_frame", "marker_cycle"])
+w.writerow(["frame_seq", "pts_ms", "ts_ms", "ts_source", "recv_ms", "marker_frame", "marker_cycle", "grid"])
 state = {"seq": 0, "unread": 0}
 deadline = time.time() + a.seconds
 
@@ -72,6 +74,7 @@ def on_new_sample(sink):
         import numpy as np
         img = np.ndarray((ht, wd, 3), dtype=np.uint8, buffer=info.data)
         mk = marker.read(img)
+        gr = marker.grid(img) if a.grid else ""
     finally:
         buf.unmap(info)
     pts = buf.pts / Gst.MSECOND if buf.pts != Gst.CLOCK_TIME_NONE else ""
@@ -80,7 +83,7 @@ def on_new_sample(sink):
     w.writerow([
         state["seq"], f"{pts:.1f}" if pts != "" else "",
         round(ts * 1000) if ts is not None else "", "ntp" if ts is not None else "recv",
-        round(recv * 1000, 1), mk[0] if mk else "", mk[1] if mk else "",
+        round(recv * 1000, 1), mk[0] if mk else "", mk[1] if mk else "", gr,
     ])
     state["seq"] += 1
     if state["seq"] % 150 == 0:

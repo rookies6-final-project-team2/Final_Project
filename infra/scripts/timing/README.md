@@ -150,6 +150,30 @@ curl -s -u team2:$MTX_API_PASS -X PATCH -H 'Content-Type: application/json' \
 ```
 송출을 켜고 바로 `probe.py --seconds 90`으로 받은 뒤, `fetch_clip.py`를 `--duration-s 15`에 `--offset-s 5`(첫 파일)와 `60`(두 번째 파일)으로 두 번 실행합니다.
 
+## 실물 카메라(cam3 · cam4) 시험
+
+실물 카메라 영상에는 표식을 넣을 수 없어서, 수신 프레임과 녹화본 프레임을 **화면 지문(grid)**으로 맞춥니다.
+화면을 4x4 칸으로 나눈 밝기 평균 16개를 프레임마다 남기고(`probe.py --grid`, `fetch_clip.py`는 항상 남김),
+`analyze.py`가 녹화본에 표식이 없으면 프레임 간 변화량이 가장 잘 맞는 위치로 짝을 맞춘 뒤 같은 방식1 · 방식2로 판정합니다.
+수신과 녹화본이 같은 H.264 프레임을 디코딩하므로 지문이 거의 같고, 색 변환 차이로 생기는 고정 오차는 변화량으로 지웁니다.
+
+- **수신하는 동안 카메라 앞에서 사람이 계속 움직입니다.** 화면이 멈춘 구간은 다른 프레임과 짝이 맞아 "흔들림"이 수백~수천 ms로 튑니다(12/30 cam3 offset 130)
+- 한 구간만 튀고 나머지 구간이 같은 값이면 맞춤 실패로 보고, 움직임을 넣어 그 구간만 다시 잽니다
+
+```bash
+# 팀 GPU 서버 (~/team2-cctv, timing/ 에 probe.py · marker.py 최신본). 터미널 두 개에서 cam3 · cam4 동시에
+docker compose -f compose.yaml -f compose.wg.yaml run --rm --no-deps -v "$PWD/timing:/tools:ro" -v "$PWD/timing_out:/out" \
+  gst-engine python3 /tools/probe.py --url rtsp://mediamtx:8554/cam3 --seconds 200 --grid --out /out/rx_cam3.csv
+```
+PC에서 `rx_cam3.csv`를 받아 온 뒤(scp) SSH 터널(`ssh -N -L 19996:10.8.0.2:9996 team2@<서버>`)로 꺼내고 판정합니다.
+```powershell
+$env:PYTHONIOENCODING="utf-8"
+foreach ($c in "cam3","cam4") { foreach ($o in 5,70,130) {
+  python infra/scripts/timing/fetch_clip.py --api http://localhost:19996 --path $c --rx timing_out/rx_$c.csv --offset-s $o --duration-s 20 --out timing_out/clip_${c}_$o
+  python infra/scripts/timing/analyze.py --rx timing_out/rx_$c.csv --clip timing_out/clip_${c}_$o.csv } }
+```
+차이가 1프레임(67ms) 안이면 보정 없음(0ms), 넘으면 그 값을 백엔드 `PLAYBACK_OFFSETS_MS`(카메라별 ms)에 넣습니다.
+
 ## 결과 기록
 
 | 날짜 | 시험 | 조건 | 결과 |
@@ -165,7 +189,8 @@ curl -s -u team2:$MTX_API_PASS -X PATCH -H 'Content-Type: application/json' \
 | 12/30 | A 파일 경계 (GPU 서버) | `timetest` 파일 길이 60초, 90초 수신, offset 5(첫 파일) · 60(두 번째 파일). 기존 송출 옵션 | 차이 중앙값(방식1) 첫 파일 540.4ms · 두 번째 파일 −0.2ms, 흔들림 0.7ms. 누락 · 중복 0, recv−ts 중앙값 2.6ms |
 | 12/30 | A 파일 경계 (GPU 서버) | 같은 조건, 송출에 `-readrate_initial_burst 0.001` 추가 | 첫 파일 41.2ms · 두 번째 파일 0.1ms, 흔들림 0.6ms. 누락 · 중복 0, recv−ts 중앙값 2.8ms |
 | 12/30 | 실제 영상 (GPU 서버) | cam1 · cam2 영상을 `timetest`로 75초씩 송출, 첫 두 파일의 시작 시각 간격으로 계산 | 첫 파일 차이 cam1 · cam2 모두 옵션 전 500.8ms → 옵션 후 1.7ms |
-| | cam3 · cam4 | 실제 카메라 연결 후 | |
+| 12/30 | 실물 카메라 cam3 (GPU 서버) | grid 맞춤, 200초 수신, offset 5 · 70 · 130 (130은 화면이 멈춰 맞춤 실패 → 움직임 넣고 60초 수신, offset 20 다시) | 3005프레임, 누락 0, 15.01fps. 차이 중앙값(방식1) 0.2 / 0.2 / 0.2ms, 흔들림 0.0ms. recv−ts 중앙값 154ms(다시 잰 것 166ms) |
+| 12/30 | 실물 카메라 cam4 (GPU 서버) | grid 맞춤, 200초 수신, offset 5 · 70 · 130 | 3000프레임, 누락 0, 14.99fps. 차이 중앙값(방식1) 17.4 / 18.0 / 18.8ms, 흔들림 0.9~1.1ms. recv−ts 중앙값 14.2ms · P95 34.6ms |
 
 **5.1 판정(12/30 갱신, cam1 · cam2 · 배포 경로): 송출 옵션 `-readrate_initial_burst 0.001` 적용 + 보정 없음(0ms) = A안, 방식1 기준.**
 엔진 ts = 요청 시작 + 녹화본 pts. 첫 파일과 다음 파일 모두 1프레임(67ms) 안입니다.
@@ -176,6 +201,7 @@ curl -s -u team2:$MTX_API_PASS -X PATCH -H 'Content-Type: application/json' \
 - 옵션 값 `0`은 기본값 0.5로 동작하므로 쓰지 않습니다. 옵션 적용 전에 저장된 첫 파일(송출 시작 후 약 1시간)은 0.5초 늦은 채로 남습니다.
 
 요청 시작 앞 키프레임부터 붙는 프레임(첫 pts에 몰린 프레임)은 bbox 매칭에서 뺍니다.
-cam3 · cam4(실제 카메라)는 이 ffmpeg를 거치지 않으므로 따로 확인합니다(6.2 #9).
+cam3 · cam4(실제 카메라)는 이 ffmpeg를 거치지 않아 따로 쟀고(12/30, 위 "실물 카메라 시험"), 차이가 cam3 0.2ms · cam4 약 18ms로 1프레임 안이라 **cam1~cam4 모두 보정 없음(0ms)**입니다.
+cam3는 수신 지연(recv−ts)이 약 160ms로 다른 카메라보다 커서 알림이 0.15초쯤 늦게 뜹니다(녹화본 시각과는 관계없음).
 
 결과는 MQTT 메시지 규격서 1.2 "녹화본 검증" 행과 6.2 #1, 영상 스트림 명세서 5장 · 6.1에 옮기고, 보정값은 백엔드 설정값으로 넘깁니다.
