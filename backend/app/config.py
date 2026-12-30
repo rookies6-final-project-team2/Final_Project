@@ -1,9 +1,11 @@
 """환경변수 설정. 값은 루트 .env에 두고 .env.example에는 이름만 적는다."""
 
 import json
+import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 
 def database_url() -> str:
@@ -53,6 +55,49 @@ class MqttSettings:
             password=os.environ.get("MQTT_PASSWORD") or None,
             ca_path=os.environ.get("MQTT_CA_PATH") or None,
         )
+
+
+@dataclass(frozen=True)
+class PlaybackSettings:
+    """Playback 접속 정보와 카메라별 시각 보정값. 빈 값은 기본값으로 처리한다."""
+
+    base_url: str
+    timeout: float
+    offsets: dict[str, int]
+    auth: tuple[str, str] | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_env(cls) -> "PlaybackSettings":
+        base = os.getenv("PLAYBACK_BASE_URL", "").strip().rstrip("/") or "http://127.0.0.1:9996"
+        url = urlsplit(base)
+        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+            raise RuntimeError("PLAYBACK_BASE_URL에 계정 없는 HTTP(S) 주소를 지정하세요.")
+
+        user = os.getenv("PLAYBACK_USERNAME", "")
+        password = os.getenv("PLAYBACK_PASSWORD", "")
+        if bool(user) != bool(password):
+            raise RuntimeError("PLAYBACK_USERNAME과 PLAYBACK_PASSWORD는 함께 지정하세요.")
+
+        try:
+            timeout = float(os.getenv("PLAYBACK_TIMEOUT_SECONDS", "").strip() or "3")
+            if not 0 < timeout < math.inf:
+                raise ValueError
+        except ValueError:
+            raise RuntimeError("PLAYBACK_TIMEOUT_SECONDS는 양의 유한한 숫자여야 합니다.") from None
+
+        try:
+            offsets = json.loads(os.getenv("PLAYBACK_OFFSETS_MS", "").strip() or "{}")
+        except ValueError:
+            raise RuntimeError("PLAYBACK_OFFSETS_MS JSON 형식 오류") from None
+        if not isinstance(offsets, dict) or any(
+            not re.fullmatch(r"[a-z0-9-]+", key) or type(value) is not int for key, value in offsets.items()
+        ):
+            raise RuntimeError("PLAYBACK_OFFSETS_MS는 카메라별 정수 밀리초 JSON 객체여야 합니다.")
+        return cls(base, timeout, offsets, (user, password) if user else None)
+
+    def offset_ms(self, camera_id: str) -> int:
+        """엔진 시각에 더할 값. 녹화 시점별 지연 변화는 반영하지 않는다."""
+        return self.offsets.get(camera_id, 0)
 
 
 @dataclass(frozen=True)

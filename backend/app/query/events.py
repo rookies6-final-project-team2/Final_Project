@@ -273,6 +273,7 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
         "camera_id": row.camera_id,
         "camera_name": row.camera_name,
         "is_ir": row.is_ir,
+        "stream_path": row.stream_path,  # 녹화 조회용. 응답에는 넣지 않음
         "track_id": row.track_id,
         "roi_id": row.roi_id,
         "type": row.type,
@@ -290,7 +291,7 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
             "confidence": quick.get("confidence"),
         },
         "appearance": row.appearance,
-        "clip": None,  # Playback·S3 연동은 2차(3.17)
+        "clip": None,  # DB 연결을 반환한 뒤 API에서 Playback을 조회해 채움
         "snapshot": None,  # 엔진 1차가 snapshot을 저장하지 않음
         "clip_assessment": clip_assessment,
         "suspected_false_positive": suspected,
@@ -305,13 +306,14 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
 
 
 async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[str, Any] | None:
-    """E-02 응답 dict. 이벤트가 없으면 None."""
+    """E-02 응답 dict와 내부용 stream_path. 이벤트가 없으면 None."""
     stmt = (
         select(
             E.c.event_id,
             E.c.camera_id,
             C.c.name.label("camera_name"),
             C.c.is_ir,
+            C.c.stream_path,
             E.c.track_id,
             E.c.roi_id,
             E.c.type,
