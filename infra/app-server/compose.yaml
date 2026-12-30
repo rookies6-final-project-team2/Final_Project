@@ -61,6 +61,11 @@ services:
       DETECTION_CLEANUP_INTERVAL_SEC: ${DETECTION_CLEANUP_INTERVAL_SEC:-}
       DETECTION_CLEANUP_BATCH_LIMIT: ${DETECTION_CLEANUP_BATCH_LIMIT:-}
       LIVE_DETECTIONS_INTERVAL_MS: ${LIVE_DETECTIONS_INTERVAL_MS:-}
+      SESSION_IDLE_TIMEOUT_MS: ${SESSION_IDLE_TIMEOUT_MS:-}             # 세션 유휴 만료 시간(ms). 비면 1800000(30분)
+      SESSION_ABSOLUTE_TIMEOUT_MS: ${SESSION_ABSOLUTE_TIMEOUT_MS:-}     # 최초 로그인부터 최대 세션 수명(ms). 비면 28800000(8시간)
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-session_id}           # 세션 쿠키 이름. 비면 session_id
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}            # HTTPS에서만 쿠키를 전송하려면 true. 로컬 HTTP는 false
+      SESSION_COOKIE_SAMESITE: ${SESSION_COOKIE_SAMESITE:-}             # 쿠키 전송 정책(strict, lax, none). 비면 lax. none은 Secure=true 필요
     volumes:
       - ./certs/ca.crt:/certs/ca.crt:ro    # 팀 자체 CA 인증서(공개 정보). CA 개인 키(ca.key)는 certs/ 에 넣지 않음
     healthcheck:

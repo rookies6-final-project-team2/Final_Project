@@ -15,13 +15,14 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.api.auth import router as auth_router
 from app.api.cameras import router as cameras_router
 from app.api.errors import install_error_handlers
 from app.api.events import router as events_router
 from app.api.health import router as health_router
 from app.api.labels import router as labels_router
 from app.api.stream import router as stream_router
-from app.config import MqttSettings, RetentionSettings, RoiSettings, database_url, live_detections_interval_ms
+from app.config import MqttSettings, RetentionSettings, RoiSettings, database_url, live_detections_interval_ms, SessionSettings
 from app.ingest.cleanup import run_cleanup
 from app.ingest.service import Ingestor
 from app.mqtt.publisher import RoiPublisher
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mqtt_settings = MqttSettings.from_env()
     roi_settings = RoiSettings.from_env()
     retention = RetentionSettings.from_env()
+    session_settings = SessionSettings.from_env()
     engine = create_async_engine(database_url(), pool_pre_ping=True)
     roi_publisher = RoiPublisher(engine, roi_settings)
     ingestor = Ingestor(engine)
@@ -51,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.ingestor = ingestor
     app.state.hub = hub
     app.state.live = live
+    app.state.session_settings=session_settings
 
     tasks = [
         asyncio.create_task(
@@ -76,6 +79,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="AIVIS backend", lifespan=lifespan)
 install_error_handlers(app)
+app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(events_router)
 app.include_router(labels_router)
