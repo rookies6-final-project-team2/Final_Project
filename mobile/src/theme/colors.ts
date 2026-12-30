@@ -34,4 +34,7 @@ export const colors = {
   // 사진 위에 덮는 night
   nightShade35: 'rgba(11, 17, 32, 0.35)',
   nightShade10: 'rgba(11, 17, 32, 0.1)',
+
+  /** 팝업 뒤를 덮는 색 */
+  dim: 'rgba(0, 0, 0, 0.65)',
 } as const
