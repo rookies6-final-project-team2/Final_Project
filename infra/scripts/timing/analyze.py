@@ -7,6 +7,8 @@
   python infra/scripts/timing/analyze.py --rx timing_out/rx_A.csv --clip timing_out/clip_A.csv
   # 5.3 송출→수신 지연 T_rx−T_tx, 기준 시각 오차 T_ref−T_tx (시험 B)
   python infra/scripts/timing/analyze.py --rx timing_out/rx_B.csv --tx timing_out/tx_B.csv
+  # 5.1 실물 카메라(표식 없음): probe.py --grid 와 fetch_clip.py 결과의 grid 열로 프레임을 맞춤
+  python infra/scripts/timing/analyze.py --rx timing_out/rx_cam3.csv --clip timing_out/clip_cam3.csv
 
 판정 기준은 영상 스트림 명세서 5장·6.1 초안값 (15fps 1프레임 ≈ 67ms).
 """
@@ -45,12 +47,52 @@ def num(v, cast=float):
     return cast(v) if v not in ("", None) else None
 
 
+def parse_grid(v):
+    return [float(x) for x in v.split(";")] if v else None
+
+
+def grid_match(clip, rx):
+    """표식이 없을 때: 녹화본 프레임을 수신 프레임에 grid(4x4 밝기) 변화량으로 맞춘다.
+    1) 녹화본 전체를 한 덩어리로 밀어 보며 변화량 차이가 가장 작은 시작 위치를 찾고
+    2) 수신 쪽 누락에 대비해 프레임마다 앞뒤 2프레임 안에서 다시 고른다. 맞춘 (녹화본, 수신) 쌍 목록을 돌려줌"""
+    cl = [c for c in clip if c["grid"] is not None and c["pts"] is not None]
+    rr = [r for r in rx if r["grid"] is not None and r["ts"] is not None]
+    if len(cl) < 3 or len(rr) < len(cl):
+        return [], None
+
+    def diff(seq, k):
+        return [x - y for x, y in zip(seq[k + 1]["grid"], seq[k]["grid"])]
+
+    cd = [diff(cl, k) for k in range(len(cl) - 1)]
+    rd = [diff(rr, k) for k in range(len(rr) - 1)]
+
+    def cost(u, v):
+        return sum(abs(x - y) for x, y in zip(u, v)) / len(u)
+
+    guess0 = cl[0]["req"] + cl[0]["pts"]
+    starts = [j for j in range(len(rr) - len(cl) + 1) if abs(rr[j]["ts"] - guess0) <= 10000]
+    if not starts:
+        return [], None
+    best = min(starts, key=lambda j: sum(cost(cd[k], rd[j + k]) for k in range(len(cd))) / len(cd))
+    # 다시 고르는 범위는 처음 맞춘 위치(best + k)의 앞뒤 2프레임으로 고정한다.
+    # 바로 앞 프레임 기준으로 고르면 화면이 멈춘 구간에서 짝이 한 칸씩 계속 밀려 수 초까지 어긋난다.
+    pairs, costs = [], []
+    for k in range(len(cd)):
+        cands = range(max(0, best + k - 2), min(len(rd), best + k + 3))
+        j = min(cands, key=lambda x: (cost(cd[k], rd[x]), abs(x - best - k)))
+        costs.append(cost(cd[k], rd[j]))
+        pairs.append((cl[k + 1], rr[j + 1]))
+    motion = st.median(sum(abs(x) for x in d) / len(d) for d in rd) if rd else 0
+    return pairs, (st.median(costs), motion)
+
+
 rows = []
 with open(a.rx) as f:
     for r in csv.DictReader(f):
         rows.append({
             "seq": int(r["frame_seq"]), "pts": num(r["pts_ms"]), "ts": num(r["ts_ms"], int),
             "recv": float(r["recv_ms"]), "fn": num(r["marker_frame"], int), "cy": num(r["marker_cycle"], int),
+            "grid": parse_grid(r.get("grid")),
         })
 
 # 회차 붙이기: 표식에 회차가 있으면(시험 B) 그대로, 없으면(시험 A) frame_no가 되돌아가는 지점으로 셈
@@ -124,7 +166,7 @@ if a.clip:
     with open(a.clip) as f:
         for r in csv.DictReader(f):
             clip.append({"req": int(r["req_start_ms"]), "i": int(r["clip_idx"]), "pts": num(r["pts_ms"]),
-                         "fn": num(r["marker_frame"], int)})
+                         "fn": num(r["marker_frame"], int), "grid": parse_grid(r.get("grid"))})
     req = clip[0]["req"]
     pts0 = next(c["pts"] for c in clip if c["pts"] is not None)
     # 같은 frame_no가 회차마다 있으므로, 녹화 시각과 가장 가까운 수신 프레임을 짝으로 고름
@@ -133,7 +175,19 @@ if a.clip:
         if r["ts"] is not None:
             idx.setdefault(r["fn"], []).append(r)
     off_abs, off_rel, first_ts = [], [], None
-    for c in clip:
+    use_grid = not any(c["fn"] is not None for c in clip) and any(c["grid"] for c in clip)
+    if use_grid:
+        pairs, q = grid_match(clip, rows)
+        print(f"\n== [5.1] 실물 카메라 모드: 표식 대신 grid 로 맞춤 (짝 {len(pairs)})")
+        if q:
+            print(f"  맞춤 오차 중앙값 {q[0]:.3f}, 수신 프레임 간 변화량 중앙값 {q[1]:.3f} "
+                  f"(오차가 변화량보다 충분히 작아야 믿을 수 있음. 비슷하면 화면에 움직임을 넣고 다시)")
+        for c, r in pairs:
+            if first_ts is None:
+                first_ts = r["ts"]
+            off_abs.append(req + c["pts"] - r["ts"])
+            off_rel.append(req + (c["pts"] - pts0) - r["ts"])
+    for c in ([] if use_grid else clip):
         if c["fn"] is None or c["pts"] is None or c["fn"] not in idx:
             continue
         guess = req + c["pts"]

@@ -50,6 +50,20 @@ def read(img):
     return frame_no, cycle
 
 
+GRID = 4  # 실물 카메라용 화면 지문: 4x4 칸 밝기 평균
+
+
+def grid(img):
+    """표식이 없는 실물 카메라 영상(cam2~cam4)에서 프레임을 맞추는 지문.
+    화면을 4x4 칸으로 나눈 밝기 평균 16개. 수신(GStreamer)과 녹화본(ffmpeg)이 같은 H.264 프레임을
+    디코딩하므로 값이 거의 같고, 변환 차이로 생기는 고정 오차는 analyze.py 가 프레임 간 변화량으로 지움."""
+    small = img[::4, ::4].astype(np.float32).mean(axis=2)
+    h, w = small.shape
+    h, w = h - h % GRID, w - w % GRID
+    cells = small[:h, :w].reshape(GRID, h // GRID, GRID, w // GRID).mean(axis=(1, 3))
+    return ";".join(f"{v:.2f}" for v in cells.ravel())
+
+
 def background(w, h, k):
     """표식 뒤 배경. 움직이는 사각형을 넣어 실제 영상처럼 P-frame에 변화가 생기게 함."""
     img = np.full((h, w, 3), 60, np.uint8)

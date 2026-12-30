@@ -11,7 +11,7 @@
 
 결과
   {out}.mp4      : Playback API가 준 원본
-  {out}.csv      : 녹화본 프레임별 pts_ms, marker_frame, marker_cycle (+ req_start_ms)
+  {out}.csv      : 녹화본 프레임별 pts_ms, marker_frame, marker_cycle, grid (+ req_start_ms)
   {out}_list.json: /list 응답 (segment 시작 시각 기록용)
 """
 import argparse
@@ -74,9 +74,9 @@ frames = np.frombuffer(raw[: n * W * H * 3], np.uint8).reshape(n, H, W, 3)
 
 with open(f"{a.out}.csv", "w", newline="") as f:
     w = csv.writer(f)
-    w.writerow(["req_start_ms", "clip_idx", "pts_ms", "marker_frame", "marker_cycle"])
+    w.writerow(["req_start_ms", "clip_idx", "pts_ms", "marker_frame", "marker_cycle", "grid"])
     for i in range(min(n, len(pts_ms))):
         mk = marker.read(frames[i])
         w.writerow([a.start_ms, i, "" if pts_ms[i] is None else round(pts_ms[i], 1),
-                    mk[0] if mk else "", mk[1] if mk else ""])
+                    mk[0] if mk else "", mk[1] if mk else "", marker.grid(frames[i])])
 print(f"[clip] {n}프레임 → {a.out}.csv (요청 시작 {rfc3339(a.start_ms)})")
