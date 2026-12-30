@@ -5,7 +5,7 @@
 - 화면 규격: [모바일 앱 화면설계서](https://docs.google.com/document/d/1XG6wstUEu1pqGOZOtZkloKNlKb4bmtq5UpYOsHOpsMI/edit?usp=sharing)
 - 백엔드 API 규격: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM/edit?usp=sharing)
 - 기술: React Native 0.88 + Expo SDK 58 + TypeScript 6 (화면 이동은 Expo Router)
-- 현재 상태: 로그인 · 내 출동 · 출동 상세 화면의 틀과 이동까지 있습니다. 내 출동의 진행 중 탭은 mock 데이터로 동작합니다. 처리 완료 탭과 상세 내용, 서버 연결은 아직 없습니다. 로그인은 mock 계정으로 동작하고, 앱을 다시 켜면 로그인 화면부터 시작합니다
+- 현재 상태: 로그인 · 내 출동 · 출동 상세 화면의 틀과 이동까지 있습니다. 내 출동은 mock 데이터로 동작합니다. 출동 상세 내용과 서버 연결은 아직 없습니다. 로그인은 mock 계정으로 동작하고, 앱을 다시 켜면 로그인 화면부터 시작합니다
 
 ## 준비 (처음 한 번)
 

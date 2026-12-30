@@ -12,3 +12,8 @@ export function formatKst(ms: number): string {
 export function formatKstTime(ms: number): string {
   return formatKst(ms).slice(6)
 }
+
+/** epoch ms → "YYYY-MM-DD" (KST) */
+export function kstDate(ms: number): string {
+  return new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10)
+}

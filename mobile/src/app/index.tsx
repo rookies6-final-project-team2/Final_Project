@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import AppText from '../components/AppText'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ActiveDispatches from '../components/dispatch/ActiveDispatches'
+import CompletedDispatches from '../components/dispatch/CompletedDispatches'
 import Header from '../components/Header'
 import Logo from '../components/Logo'
 import Notice from '../components/Notice'
@@ -54,10 +55,7 @@ export default function DispatchListScreen() {
       {tab === 'active' ? (
         <ActiveDispatches query={active} />
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          {/* TODO(처리 완료 목록, #286): 날짜별 카드와 [더 보기] (화면설계서 M-01 8~10번) */}
-          <AppText color="mute">처리 완료한 출동이 표시될 자리</AppText>
-        </ScrollView>
+        <CompletedDispatches />
       )}
       <ConfirmDialog
         visible={isConfirming}
@@ -77,5 +75,4 @@ const styles = StyleSheet.create({
   title: { marginRight: 'auto' },
   name: { flexShrink: 1 },
   notice: { paddingHorizontal: 16, paddingTop: 16 },
-  content: { padding: 16 },
 })

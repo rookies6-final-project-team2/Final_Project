@@ -26,6 +26,8 @@ export const textVariants = {
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 23 },
   /** 발생 시각 */
   time: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 21 },
+  /** 처리 완료 카드의 이벤트 종류 */
+  subBold: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 21 },
   sub: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 21 },
   /** 카드 안 작은 제목, 작은 버튼 */
   labelBold: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 20 },
