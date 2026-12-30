@@ -5,7 +5,7 @@
 - 화면 규격: [모바일 앱 화면설계서](https://docs.google.com/document/d/1XG6wstUEu1pqGOZOtZkloKNlKb4bmtq5UpYOsHOpsMI/edit?usp=sharing)
 - 백엔드 API 규격: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM/edit?usp=sharing)
 - 기술: React Native 0.88 + Expo SDK 58 + TypeScript 6 (화면 이동은 Expo Router)
-- 현재 상태: 로그인 · 내 출동 · 출동 상세 화면의 틀과 이동까지 있습니다. 화면 내용, 실제 로그인, 서버 연결은 아직 없습니다. [로그인]은 누르면 바로 들어가고, 앱을 다시 켜면 로그인 화면부터 시작합니다
+- 현재 상태: 로그인과 내 출동 화면이 mock 데이터로 동작합니다. 출동 상세 내용, 처리 완료 보고, 서버 연결은 아직 없습니다. 앱을 다시 켜면 로그인 화면부터 시작합니다
 
 ## 준비 (처음 한 번)
 
@@ -57,6 +57,26 @@ npm run android
 
 Expo 버전에 맞는 것을 골라 주는 `npx expo install <이름>`을 씁니다. `package.json`과 `package-lock.json`을 함께 커밋합니다.
 
+## mock으로 화면 확인하기
+
+백엔드 없이 앱 안의 mock이 API에 답합니다. 로그인하는 계정에 따라 보이는 상황이 다릅니다. 비밀번호는 모두 같고 `src/mocks/accounts.ts`의 `MOCK_PASSWORD`에 있습니다.
+
+| 계정 | 확인할 수 있는 상황 |
+|---|---|
+| `responder01` | 진행 중 1건(이벤트 2개), 처리 완료 25건. 처리 완료 탭의 [더 보기], 진행 중 출동이 있을 때 로그아웃 확인 |
+| `responder02` | 출동이 없을 때의 안내 |
+| `responder03` | 출동 목록 조회 실패. 로그인하고 15초가 지난 뒤 [다시 시도]를 누르면 `responder01`과 같은 목록이 나옵니다 |
+| `responder04` | 긴 카메라명, 상황 설명 없음, 앱이 모르는 이벤트 종류(`climbing`) |
+| `operator01` | 출동 요원이 아닌 계정의 로그인 차단 |
+
+시각은 앱을 켠 때를 기준으로 만들어져 언제 열어도 오늘 출동이 보입니다. 응답은 `src/mocks/server.ts`, 출동 내용은 `src/mocks/dispatches.ts`에서 바꿉니다.
+
+가상 휴대폰은 기본 설정에서 PC 키보드로 입력하며 화면 키보드가 뜨지 않을 수 있습니다. 화면 키보드를 보려면 아래를 실행합니다.
+
+```powershell
+adb shell settings put secure show_ime_with_hard_keyboard 1
+```
+
 ## 폴더 구조
 
 ```
@@ -66,11 +86,16 @@ mobile/
 ├── plugins/                  안드로이드 빌드 설정 (Windows 경로 길이 문제 해결)
 ├── assets/
 │   ├── fonts/                Pretendard (OFL 라이선스)
-│   └── images/               앱 아이콘, 시작 화면 그림 (지금은 Expo 기본 그림)
+│   └── images/               앱 아이콘과 시작 화면 그림(지금은 Expo 기본 그림), 로그인 배경 사진
 └── src/
     ├── app/                  화면. 파일 경로가 화면 주소가 됨
-    ├── components/           여러 화면이 함께 쓰는 부품
-    ├── session/              로그인 여부
+    ├── components/           여러 화면이 함께 쓰는 부품. login/, dispatch/는 화면별 부품
+    ├── hooks/                로그인·로그아웃, 출동 목록 조회
+    ├── api/                  API 요청
+    ├── mocks/                백엔드 대신 답하는 mock과 계정·출동 데이터
+    ├── types/                API 타입
+    ├── lib/                  시각·상태·오류 문구 표시
+    ├── session/              로그인한 사용자
     └── theme/                색과 글자 크기
 ```
 
@@ -85,7 +110,7 @@ mobile/
 ## 화면을 만들 때
 
 - 색은 `src/theme/colors.ts`의 이름으로만 쓰고, 글자는 `AppText`의 `variant`로 크기를 정합니다. 색 값은 관제 웹(`web/src/index.css`)과 같게 유지합니다
-- 누를 수 있는 것은 높이를 48 이상으로 합니다
+- 누를 수 있는 영역은 높이를 48 이상으로 합니다. 더 작게 보여야 하면 `hitSlop`으로 누르는 영역만 넓힙니다
 - 안내 문구는 합니다체로 씁니다
 
 ## 문제 해결
