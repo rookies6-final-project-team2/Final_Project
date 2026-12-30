@@ -7,7 +7,9 @@ import BackButton from '../../components/BackButton'
 import Button from '../../components/Button'
 import CenterMessage, { CenterLoading } from '../../components/CenterMessage'
 import Chip from '../../components/Chip'
+import CompleteFooter from '../../components/detail/CompleteFooter'
 import EventDetailContent from '../../components/detail/EventDetailContent'
+import CompleteDispatchDialog from '../../components/dispatch/CompleteDispatchDialog'
 import Header from '../../components/Header'
 import Notice from '../../components/Notice'
 import RefreshScroll from '../../components/RefreshScroll'
@@ -22,6 +24,7 @@ export default function DispatchDetailScreen() {
   const { data: event, error, isFetching, refetch } = useEventDetail(eventId)
   const dispatch = useLoadedDispatch(eventId)
   const [pullCount, setPullCount] = useState(0)
+  const [isCompleting, setIsCompleting] = useState(false)
   // 4xx는 내 출동이 아니거나 없는 이벤트라 다시 시도해도 볼 수 없다
   const isUnavailable = error instanceof ApiError && error.status < 500
 
@@ -82,6 +85,23 @@ export default function DispatchDetailScreen() {
           />
         )}
       </RefreshScroll>
+      {event && !isUnavailable && (
+        <CompleteFooter dispatch={event.dispatch} onPress={() => setIsCompleting(true)} />
+      )}
+      <CompleteDispatchDialog
+        target={
+          event && isCompleting
+            ? {
+                dispatchId: event.dispatch.dispatch_id,
+                type: event.type,
+                cameraName: event.camera_name,
+                eventCount: event.dispatch.event_ids.length,
+              }
+            : null
+        }
+        onClose={() => setIsCompleting(false)}
+        onCompleted={goBack}
+      />
     </View>
   )
 }

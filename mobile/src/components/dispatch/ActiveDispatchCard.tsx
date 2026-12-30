@@ -4,12 +4,18 @@ import { dispatchStatusDisplay, NO_SUMMARY } from '../../lib/dispatchDisplay'
 import { formatKst } from '../../lib/time'
 import type { Dispatch } from '../../types/dispatch'
 import AppText from '../AppText'
+import Button from '../Button'
 import Card from '../Card'
 import Chip from '../Chip'
 import EventRow from './EventRow'
 
-/** 진행 중인 출동 1건 (화면설계서 M-01 4·5번) */
-export default function ActiveDispatchCard({ dispatch }: { dispatch: Dispatch }) {
+interface ActiveDispatchCardProps {
+  dispatch: Dispatch
+  onComplete: () => void
+}
+
+/** 진행 중인 출동 1건 (화면설계서 M-01 4~6번) */
+export default function ActiveDispatchCard({ dispatch, onComplete }: ActiveDispatchCardProps) {
   return (
     <Card style={styles.card}>
       <View style={styles.top}>
@@ -41,7 +47,7 @@ export default function ActiveDispatchCard({ dispatch }: { dispatch: Dispatch })
           />
         ))}
       </View>
-      {/* TODO(처리 완료, #286): [처리 완료] 버튼과 확인 팝업 (화면설계서 M-01 6번) */}
+      <Button label="처리 완료" onPress={onComplete} />
     </Card>
   )
 }
