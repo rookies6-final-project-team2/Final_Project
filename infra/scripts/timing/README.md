@@ -94,7 +94,7 @@ T_tx는 호스트 시계, T_rx는 컨테이너 시계입니다. Docker Desktop�
 
 ## 시험 C — 송출기 재시작 후 보정값 재확인 (6.1 "RTSP 재연결 후 구간")
 
-시험 A의 보정값은 송출기(ffmpeg)가 RTCP SR에 넣는 기준 시각에서 나옵니다. 송출기를 다시 켜면 이 값이 달라질 수 있어서,
+녹화본의 시각은 송출기를 켤 때 생기는 첫 녹화 파일의 시작 시각에 따라 달라질 수 있어서(12/30 원인 확인, 아래 5.1 판정),
 시험 A의 터미널 1(ffmpeg)을 Ctrl+C로 끄고 다시 켠 뒤 시험 A를 `rx_C.csv`, `clip_C`로 한 번 더 합니다.
 보정값(차이 중앙값)이 시험 A와 1프레임(67ms) 안에서 같으면 고정 보정값을 쓸 수 있고, 크게 다르면 B안 검토 대상입니다.
 
@@ -108,7 +108,7 @@ T_tx는 호스트 시계, T_rx는 컨테이너 시계입니다. Docker Desktop�
 # 서버 터미널 1: 송출 (marker_60s.mp4 는 PC에서 만들어 scp, probe.py · marker.py 는 ~/team2-cctv/timing/ 에 복사)
 docker cp timing_out/marker_60s.mp4 team2-mediamtx:/tmp/marker_60s.mp4
 docker exec -it team2-mediamtx ffmpeg -nostdin -hide_banner -loglevel warning \
-  -re -stream_loop -1 -i /tmp/marker_60s.mp4 -map 0:v:0 -c:v copy -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/timetest
+  -re -readrate_initial_burst 0.001 -stream_loop -1 -i /tmp/marker_60s.mp4 -map 0:v:0 -c:v copy -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/timetest
 
 # 서버 터미널 2: 수신
 docker compose -f compose.yaml -f compose.wg.yaml run --rm --no-deps -v "$PWD/timing:/tools:ro" -v "$PWD/timing_out:/out" \
@@ -138,6 +138,18 @@ docker rm -f timing-sender
 PC에서는 SSH 터널(`ssh -N -L 19996:10.8.0.2:9996 team2@<서버>`)을 열고 `fetch_clip.py --api http://localhost:19996`으로 꺼냅니다.
 PowerShell에서 `analyze.py` 출력을 `Select-String`으로 넘기면 cp949 인코딩 오류가 나므로 `$env:PYTHONIOENCODING="utf-8"`을 먼저 설정합니다.
 
+### 녹화 파일이 바뀐 뒤의 시각까지 확인 (12/30)
+
+녹화 파일은 1시간마다 바뀌고, 첫 파일과 다음 파일의 차이가 다를 수 있어 두 파일을 모두 잽니다. 1시간을 기다리지 않도록 시험 중에만 `timetest`의 파일 길이를 60초로 줄입니다(cam1~cam4는 영향 없음).
+
+```bash
+# 서버. 끝나면 60s 를 1h 로 바꿔 한 번 더 실행해 되돌림
+set -a; . ./.env; set +a
+curl -s -u team2:$MTX_API_PASS -X PATCH -H 'Content-Type: application/json' \
+  -d '{"recordSegmentDuration":"60s"}' http://127.0.0.1:9997/v3/config/paths/patch/timetest
+```
+송출을 켜고 바로 `probe.py --seconds 90`으로 받은 뒤, `fetch_clip.py`를 `--duration-s 15`에 `--offset-s 5`(첫 파일)와 `60`(두 번째 파일)으로 두 번 실행합니다.
+
 ## 결과 기록
 
 | 날짜 | 시험 | 조건 | 결과 |
@@ -150,11 +162,20 @@ PowerShell에서 `analyze.py` 출력을 `Select-String`으로 넘기면 cp949 �
 | 12/14 | A 요청 위치 (GPU 서버) | 같은 녹화, offset 70.2 · 70.5 · 70.8 (앞 키프레임과 1200 · 500 · 800ms) | 방식1 540.3ms로 모두 같음. 방식2 533.3 / 500.0 / 533.3ms. 요청 시작 앞 키프레임부터의 프레임은 첫 pts로 몰려 나옴 |
 | 12/14 | C (GPU 서버) | 송출기 재시작 후 새 녹화 파일, 100초, offset 70 | 누락·중복 0, recv−ts 3.7ms. 녹화본 흔들림 0.7ms, 차이 중앙값 방식1 541.1ms · 방식2 533.0ms (A와 1ms 안) |
 | 12/28 | B (GPU 서버) | 송출 컨테이너(MediaMTX 네트워크 공유, python:3.12-slim + ffmpeg)에서 `send_live.py` 60초 × 10회차, `probe.py` 594초 수신 | 8913프레임, 누락 · 중복 0, 재연결 0, 평균 15.01fps. 반복 경계 66.1~69.4ms. T_rx−T_tx 중앙값 6.4ms · P95 7.6ms, T_ref−T_tx 중앙값 −1.6ms · P95 0.6ms, recv−ts 중앙값 8.0ms · P95 10.3ms → 5.3 통과 |
-| | cam2 (6.2 #9) | 카메라 설치 후 | |
+| 12/30 | A 파일 경계 (GPU 서버) | `timetest` 파일 길이 60초, 90초 수신, offset 5(첫 파일) · 60(두 번째 파일). 기존 송출 옵션 | 차이 중앙값(방식1) 첫 파일 540.4ms · 두 번째 파일 −0.2ms, 흔들림 0.7ms. 누락 · 중복 0, recv−ts 중앙값 2.6ms |
+| 12/30 | A 파일 경계 (GPU 서버) | 같은 조건, 송출에 `-readrate_initial_burst 0.001` 추가 | 첫 파일 41.2ms · 두 번째 파일 0.1ms, 흔들림 0.6ms. 누락 · 중복 0, recv−ts 중앙값 2.8ms |
+| 12/30 | 실제 영상 (GPU 서버) | cam1 · cam2 영상을 `timetest`로 75초씩 송출, 첫 두 파일의 시작 시각 간격으로 계산 | 첫 파일 차이 cam1 · cam2 모두 옵션 전 500.8ms → 옵션 후 1.7ms |
+| | cam3 · cam4 | 실제 카메라 연결 후 | |
 
-**5.1 판정(12/14, cam1 · 배포 경로): A안 + 고정 보정값 −540ms, 방식1 기준.**
-엔진 ts = 요청 시작 + 녹화본 pts − 540ms. 흔들림 0.7ms, 요청 위치 · 녹화 파일 · 송출기 재시작과 상관없이 1ms 안에서 같음.
+**5.1 판정(12/30 갱신, cam1 · cam2 · 배포 경로): 송출 옵션 `-readrate_initial_burst 0.001` 적용 + 보정 없음(0ms) = A안, 방식1 기준.**
+엔진 ts = 요청 시작 + 녹화본 pts. 첫 파일과 다음 파일 모두 1프레임(67ms) 안입니다.
+
+- 12/14 판정(고정 보정값 −540ms)은 쓰지 않습니다. 첫 녹화 파일에서만 잰 값이고, 다음 파일부터는 차이가 0이라 빼면 오히려 540ms 어긋납니다.
+- 원인: `ffmpeg -re`가 시작할 때 처음 0.5초 분량을 한꺼번에 보냅니다(`-readrate_initial_burst` 기본값 0.5). MediaMTX는 첫 프레임 도착 시각을 파일 시작 시각으로 정하고 이후를 영상 간격대로 이어 붙여서, 첫 파일의 시각이 0.5초 늦습니다. 엔진 ts는 도착 시각과 맞아 정확합니다.
+- 표식 영상에서는 첫 프레임의 TCP 전송 대기 약 40ms가 더해져 540ms였습니다. 실제 cam1 · cam2 영상은 약 500ms입니다.
+- 옵션 값 `0`은 기본값 0.5로 동작하므로 쓰지 않습니다. 옵션 적용 전에 저장된 첫 파일(송출 시작 후 약 1시간)은 0.5초 늦은 채로 남습니다.
+
 요청 시작 앞 키프레임부터 붙는 프레임(첫 pts에 몰린 프레임)은 bbox 매칭에서 뺍니다.
-cam2는 카메라 자체 RTCP 시계를 쓰므로 카메라 복구 후 같은 절차로 따로 확인합니다(6.2 #9).
+cam3 · cam4(실제 카메라)는 이 ffmpeg를 거치지 않으므로 따로 확인합니다(6.2 #9).
 
 결과는 MQTT 메시지 규격서 1.2 "녹화본 검증" 행과 6.2 #1, 영상 스트림 명세서 5장 · 6.1에 옮기고, 보정값은 백엔드 설정값으로 넘깁니다.

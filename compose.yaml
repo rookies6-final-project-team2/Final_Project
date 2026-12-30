@@ -131,6 +131,11 @@ services:
       PLAYBACK_PASSWORD: ${PLAYBACK_PASSWORD:-}
       PLAYBACK_TIMEOUT_SECONDS: ${PLAYBACK_TIMEOUT_SECONDS:-}   # 비면 3
       PLAYBACK_OFFSETS_MS: ${PLAYBACK_OFFSETS_MS:-}       # 비면 모든 카메라 0ms
+      SESSION_IDLE_TIMEOUT_MS: ${SESSION_IDLE_TIMEOUT_MS:-}             # 세션 유휴 만료 시간(ms). 비면 1800000(30분)
+      SESSION_ABSOLUTE_TIMEOUT_MS: ${SESSION_ABSOLUTE_TIMEOUT_MS:-}     # 최초 로그인부터 최대 세션 수명(ms). 비면 28800000(8시간)
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-session_id}           # 세션 쿠키 이름. 비면 session_id
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}            # HTTPS에서만 쿠키를 전송하려면 true. 로컬 HTTP는 false
+      SESSION_COOKIE_SAMESITE: ${SESSION_COOKIE_SAMESITE:-}             # 쿠키 전송 정책(strict, lax, none). 비면 lax. none은 Secure=true 필요
     ports:
       - "127.0.0.1:8000:8000"   # 이 PC에서만 접속 (API · SSE, 웹 개발 서버 프록시)
     healthcheck:

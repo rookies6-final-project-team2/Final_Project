@@ -13,8 +13,13 @@ MQTT 구독·저장, DB, REST API, SSE 기반 실시간 알림, 출동 알림 �
 | 경로 | 내용 |
 |---|---|
 | `app/db/models.py` | 테이블 5개 (cameras, detection_frames, operators, dispatches, events) |
+| `app/db/create_operator.py` | 요원 이름과 역할을 입력받아 계정을 생성하는 CLI |
+| `app/security.py` | 비밀번호 생성·Argon2 해싱·검증, 세션 ID 생성·SHA-256 해싱 |
+| `app/api/auth.py` | A-01~A-04 로그인·로그아웃·사용자 조회·세션 갱신 |
+| `app/api/dependencies.py` | 로그인 사용자 확인과 역할별 접근 권한 검사 |
+| `app/query/auth.py` | 요원 조회 및 세션 생성·조회·갱신·초기화 |
 | `app/db/seed.py` | 카메라 시드 (cam1~cam4, 멱등) |
-| `alembic/versions/` | 마이그레이션. `0001`: 테이블 5개·인덱스 11개 생성 |
+| `alembic/versions/` | 마이그레이션. `0001`에서 테이블 5개·인덱스 11개 생성, `0002`에서 `operators`에 세션 칼럼 3개와 세션 해시 UNIQUE 제약조건 추가 |
 | `app/main.py`, `app/__main__.py` | FastAPI 진입점. lifespan에서 MQTT 구독·detections 저장·보관 기간 삭제·S-02 전송 주기 작업 시작, SSE 훅 연결 (`python -m app`) |
 | `app/api/health.py` | H-01 `GET /api/v1/health` (인증 없음, 200 `{"status":"ok"}`) |
 | `app/api/events.py` | E-01 `GET /api/v1/events` 쿼리 검증·응답, E-02 `GET /api/v1/events/{event_id}` 상세 |
@@ -357,7 +362,7 @@ try {
 
 ## 환경변수
 
-값은 루트 `.env`에 둡니다. `.env.example`에는 이름만 있습니다.
+로컬 설정은 루트 `.env`에 둡니다. 변수 이름과 설정 예시는 `.env.example`에서 확인합니다. PC에서 Python이나 pytest를 직접 실행할 때는 필요한 값을 해당 셸의 환경변수로 먼저 불러옵니다.
 
 | 이름 | 설명 |
 |---|---|
@@ -379,6 +384,11 @@ try {
 | `PLAYBACK_USERNAME`, `PLAYBACK_PASSWORD` | Playback 계정. 둘 다 넣거나 둘 다 비움 |
 | `PLAYBACK_TIMEOUT_SECONDS` | Playback 요청 제한 시간(초). 기본 3 |
 | `PLAYBACK_OFFSETS_MS` | 엔진 시각에 더할 카메라별 보정값(ms) JSON 객체. 기본 `{}`(0ms). cam1·cam2는 0(#296), cam3·cam4는 측정 전 |
+| `SESSION_IDLE_TIMEOUT_MS` | 유휴 만료 시간(ms). 기본 1800000(30분). 0보다 커야 함 |
+| `SESSION_ABSOLUTE_TIMEOUT_MS` | 최초 로그인부터 최대 세션 수명(ms). 기본 28800000(8시간). 유휴 만료 시간 이상이어야 함 |
+| `SESSION_COOKIE_NAME` | 세션 쿠키 이름. 기본 `session_id`. 빈 이름은 허용하지 않음 |
+| `SESSION_COOKIE_SECURE` | HTTPS에서만 쿠키를 전송할지 지정. 로컬 HTTP에서는 기본값 `false`, HTTPS 운영 환경에서는 `true`로 설정 |
+| `SESSION_COOKIE_SAMESITE` | `strict`, `lax`(기본), `none` 중 하나. `none`은 `SESSION_COOKIE_SECURE=true` 필요 |
 
 ## 실행 방법
 
@@ -394,7 +404,7 @@ docker compose --profile local up -d postgres   # 루트에서. .env에 POSTGRES
 cd backend
 set -a; source ../.env; set +a      # DATABASE_URL 불러오기
 alembic upgrade head                # 최신 스키마 적용
-alembic downgrade base              # 전부 되돌리기 (로컬 확인용)
+# alembic downgrade base            # 전체 스키마를 삭제하므로 폐기 가능한 로컬 DB에서 롤백을 검증할 때만 실행
 alembic check                       # 모델과 마이그레이션 차이가 없는지 확인
 python -m app.db.seed               # cam1~cam4 등록 (여러 번 돌려도 같음)
 ```
@@ -427,6 +437,26 @@ WHERE roi_config->>'config_version' IS NULL
 ```
 
 모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
+
+### 요원 계정 생성 (3.27)
+
+`backend/`에서 `DATABASE_URL`이 가리키는 DB에 `0002` 이상이 적용됐는지 확인한 뒤 계정을 생성합니다.
+
+```bash
+alembic current
+python -m app.db.create_operator
+```
+
+이름을 입력하고 역할을 선택합니다. 실행할 때마다 새 계정이 하나 생성됩니다.
+
+| 번호 | 역할 | 로그인 아이디 예시 |
+|---|---|---|
+| 1 | 관제 요원(`OPERATOR`) | `operator001` |
+| 2 | 출동 요원(`RESPONDER`) | `responder001` |
+
+역할별로 기존 아이디의 가장 큰 번호에 1을 더합니다. 영문 대소문자와 숫자 중에서 무작위로 뽑은 16자 비밀번호는 발급 시 터미널에 한 번 표시합니다. DB에는 Argon2 해시만 저장합니다.
+
+**요원마다 계정을 따로 만듭니다.** 한 계정에는 활성 세션이 하나만 유지되므로 발표 PC와 시연 PC를 동시에 사용할 때도 관제 계정을 각각 발급합니다.
 
 ### 백엔드 실행 (MQTT 구독·저장)
 
@@ -488,6 +518,26 @@ alembic upgrade head && pytest -q
 
 `DATABASE_URL`이 없으면 DB 테스트는 건너뜁니다. `test_schema.py`는 시드 전 빈 DB가 필요하니 개발 DB와 다른 테스트 DB를 쓰는 것을 권장합니다. `test_schema.py`는 트랜잭션을 롤백하고, `test_ingest.py`·`test_events_api.py`·`test_labels_api.py`는 임시 카메라(`t-xxxxxxxx`)를 만들어 쓰고 끝나면 그 카메라의 행을 지웁니다. SSE·S-02·오류 형식 테스트는 DB 없이 돕니다.
 
+#### 로그인·권한 테스트 (3.27)
+
+`backend/`에서 실행합니다. 백엔드 서버와 MQTT 브로커를 따로 실행할 필요는 없습니다.
+
+```bash
+pytest tests/test_security.py tests/test_session_settings.py tests/test_create_operator.py tests/test_auth_query.py tests/test_auth_dependencies.py tests/test_auth_api.py tests/test_auth_db.py -v -rs
+```
+
+| 파일 | 검증 내용 |
+|---|---|
+| `test_security.py` | 비밀번호 생성·검증과 세션 ID 생성·해싱 |
+| `test_session_settings.py` | 환경변수 기본값과 잘못된 설정 처리 |
+| `test_create_operator.py` | 계정 발급과 아이디 중복 재시도 |
+| `test_auth_query.py` | 메모리 SQLite에서 세션 조회·갱신·초기화와 만료 경계값 확인 |
+| `test_auth_dependencies.py` | 쿠키 인증과 역할별 401·403 응답 |
+| `test_auth_api.py` | A-01~A-04 요청·응답과 쿠키 발급·삭제 |
+| `test_auth_db.py` | PostgreSQL에서 계정 발급부터 로그아웃까지, 재로그인과 만료된 세션 재사용 차단 |
+
+`test_auth_db.py`는 `0002` 이상이 적용된 PostgreSQL 테스트 DB가 필요합니다. `DATABASE_URL`이 없으면 이 파일의 테스트를 건너뜁니다. 원본 데이터 없이 `operators`의 구조와 인덱스를 복사한 임시 테이블을 사용하고 테스트 종료 시 트랜잭션을 롤백합니다.
+
 ## 스키마 규칙
 
 - 시각은 UTC epoch 밀리초 BIGINT. DB 기본값 없이 앱이 넣습니다.
@@ -525,11 +575,15 @@ alembic upgrade head && pytest -q
 
 ## API·SSE (3.15 1차)
 
-기준: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM) v0.7 보완 2.3·2.4·4장·4.1·5장·7.1. 1차에는 인증이 없습니다(2차 A-01~04). Base URL은 `/api/v1`입니다.
+기준: [API 설계서](https://docs.google.com/document/d/1ZdEd1qQpPxYBZ21JE0b4eYpRaWI70soh7Z_xQDmAwcM) v0.7 보완 2.3·2.4·4장·4.1·5장·7.1·9장. A-01~A-04는 서버 세션을 사용합니다. Base URL은 `/api/v1`입니다.
 
 | ID | 경로 | 내용 |
 |---|---|---|
 | H-01 | `GET /health` | `{"status":"ok"}` |
+| A-01 | `POST /auth/login` | `login_id`와 `password`를 검증하고 HttpOnly 세션 쿠키와 사용자 정보를 반환(200) |
+| A-02 | `POST /auth/logout` | 해당 세션을 초기화하고 쿠키 삭제. 쿠키가 없어도 204 |
+| A-03 | `GET /auth/me` | 현재 로그인한 사용자의 `user_id`, `name`, `role` 반환(200) |
+| A-04 | `POST /auth/session/renew` | 유효한 세션의 만료 시각 갱신(204) |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
 | E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`, 녹화 조회에 실패하면 502 `UPSTREAM_ERROR` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
@@ -540,6 +594,41 @@ alembic upgrade head && pytest -q
 | L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. 근거 프레임 업로드 전까지 `snapshot`은 null |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
+
+### 로그인·권한 및 세션 정책 (3.27)
+
+**계정당 활성 세션은 1개입니다.** 다른 PC나 브라우저에서 같은 계정으로 다시 로그인하면 이전 세션은 즉시 무효화됩니다. 이전 세션을 사용한 다음 인증 요청은 401을 받습니다. 같은 브라우저 프로필에서 쿠키를 공유하는 탭은 같은 세션을 사용합니다.
+
+- A-01은 `user_id`, `name`, `role`을 응답 본문에 담고 세션 ID는 HttpOnly 쿠키로 발급합니다. 쿠키 경로는 `/`이며 별도의 만료 일시를 지정하지 않습니다.
+- A-03으로 새로고침 후 사용자와 역할을 확인합니다. 조회만으로는 만료 시간이 연장되지 않습니다.
+- A-04는 현재 시각에 유휴 만료 시간(기본 30분)을 더한 시각과 최초 로그인 후 최대 수명(기본 8시간)이 끝나는 시각 중 이른 쪽으로 만료 시각을 갱신합니다. 세션 ID와 최초 생성 시각은 유지합니다. 어느 한쪽의 만료 시각에 도달하면 갱신할 수 없습니다.
+- A-02는 요청 쿠키와 일치하는 세션의 아래 세 칼럼을 `NULL`로 초기화하고 쿠키를 삭제합니다. 이전 세션으로 로그아웃해도 새 세션은 유지됩니다.
+
+| `operators` 칼럼 | 저장 내용 |
+|---|---|
+| `session_id_hash` | 세션 ID의 SHA-256 해시(`TEXT`, UNIQUE) |
+| `session_created_at` | 최초 로그인 시각(`BIGINT`, UTC Unix epoch ms) |
+| `session_expires_at` | 현재 만료 시각(`BIGINT`, UTC Unix epoch ms) |
+
+#### 공통 권한 검사 및 클라이언트 연동
+
+업무 API는 필요한 검사를 `app/api/dependencies.py`에서 가져와 FastAPI의 `Depends`로 지정합니다. 인증 라우터 등록만으로 다른 경로에 권한 검사가 적용되지는 않습니다.
+
+| 함수 | 허용 대상 |
+|---|---|
+| `get_current_user()` | 유효한 세션을 가진 사용자 |
+| `require_operator()` | 관제 요원(`OPERATOR`) |
+| `require_responder()` | 출동 요원(`RESPONDER`) |
+
+본인에게 배치된 출동인지 확인할 때는 업무 API에서 로그인한 사용자의 `user_id`와 출동의 `assigned_responder_id`를 추가로 비교합니다.
+
+| 응답 | 조건과 처리 |
+|---|---|
+| 400 `INVALID_PARAMETER` | 필수 입력값 누락 또는 형식 오류 |
+| 401 `UNAUTHORIZED` | A-01에서는 로그인 정보 불일치 안내. 인증이 필요한 요청에서는 세션 누락·만료·무효화에 해당하므로 웹·앱 연동 시 사용자 상태를 지우고 로그인 화면으로 이동 |
+| 403 `FORBIDDEN` | 로그인한 사용자에게 필요한 권한이 없음 |
+
+두 브라우저 프로필에서 같은 계정으로 차례로 로그인한 뒤 각각 A-03을 호출합니다. 먼저 로그인한 쪽은 401, 나중에 로그인한 쪽은 200이어야 합니다. 웹·앱 연동 시 401을 받은 쪽이 로그인 화면으로 돌아가는지도 확인합니다.
 
 ### E-01 쿼리
 

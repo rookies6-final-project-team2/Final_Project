@@ -57,22 +57,41 @@ def write_yaml(a):
         for sp in ("train", "val"):
             if not (d / "images" / sp).is_dir():
                 raise SystemExit(f"폴더 없음: {d / 'images' / sp}")
-    night_files = images_in(NIGHT / "images/train")[::a.night_every]
-    night_list = YAML.with_name(f"night_train_every{a.night_every}.txt")
-    night_list.write_text("\n".join((NIGHT / "images/train" / f).as_posix() for f in night_files) + "\n", encoding="utf-8")
+    # 야간 2클래스(make_night_2class.py 결과, --night C:/night_ir_2class)는 lists/<split>.txt에 제외 이미지를 뺀 목록이 있다.
+    # 목록 안 경로(.../night_ir_2class/images/...)를 그대로 써야 라벨을 night_ir_2class/labels에서 읽는다.
+    night_split_lists = {sp: NIGHT / "lists" / f"{sp}.txt" for sp in ("train", "val")}
+    use_night_lists = all(v.is_file() for v in night_split_lists.values())
+    if use_night_lists:
+        night_all = [x for x in night_split_lists["train"].read_text(encoding="utf-8").splitlines() if x.strip()]
+        night_paths = sorted(night_all, key=lambda x: Path(x).name)[::a.night_every]
+    else:
+        night_paths = [(NIGHT / "images/train" / f).as_posix() for f in images_in(NIGHT / "images/train")][::a.night_every]
+    night_files = night_paths
+    night_list = YAML.with_name(f"{'night2c' if use_night_lists else 'night'}_train_every{a.night_every}.txt")
+    night_list.write_text("\n".join(night_paths) + "\n", encoding="utf-8")
     fall_files = images_in(FALL / "images/train")
     fall_list = YAML.with_name(f"fall_train_x{a.fall_repeat}.txt")
     paths = [(FALL / "images/train" / f).as_posix() for f in fall_files]
     fall_list.write_text("\n".join(paths * a.fall_repeat) + "\n", encoding="utf-8")
+    # val은 폴더 대신 이미지 경로 목록(txt)으로 준다. Ultralytics가 yaml 경로를 resolve()하면서
+    # junction을 실제 드라이브(D:)로 바꿔 버리기 때문이다. txt 안의 경로는 resolve하지 않는다.
+    val_lists = []
+    for key, d in (("fall", FALL), ("night", NIGHT), ("day", DAY)):
+        vl = YAML.with_name(f"{'night2c' if key == 'night' and use_night_lists else key}_val.txt")
+        if key == "night" and use_night_lists:
+            vl.write_text(night_split_lists["val"].read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            vl.write_text("\n".join((d / "images/val" / f).as_posix() for f in images_in(d / "images/val")) + "\n", encoding="utf-8")
+        val_lists.append(vl)
     lines = [
-        "# 쓰러짐 2클래스(fall_2class) + 야간 객체데이터 일부 + 주간 CCTV (야간·주간은 모두 class 0)",
+        "# 쓰러짐 2클래스(fall_2class) + 야간 객체데이터 일부 + 주간 CCTV (주간은 class 0, 야간은 2클래스 목록이면 person·fall)",
         "path: ''",
         "train:",
         f"  - '{fall_list.as_posix()}'",
         f"  - '{night_list.as_posix()}'",
         f"  - '{(DAY / 'images/train').as_posix()}'",
         "val:",
-        *[f"  - '{(d / 'images/val').as_posix()}'" for d in (FALL, NIGHT, DAY)],
+        *[f"  - '{v.as_posix()}'" for v in val_lists],
         "nc: 2",
         f"names: {NAMES}",
         "",
@@ -81,6 +100,7 @@ def write_yaml(a):
     n_day = len(images_in(DAY / "images/train"))
     n_fall = len(fall_files) * a.fall_repeat
     print(f"통합 yaml: {YAML}")
+    print(f"야간 데이터: {'2클래스 목록 ' + str(night_split_lists['train']) if use_night_lists else '원본 폴더(person만) ' + str(NIGHT)}")
     print(f"train: fall_2class {len(fall_files):,} x{a.fall_repeat} + 야간 {len(night_files):,} (1/{a.night_every}) "
           f"+ 주간 {n_day:,} = {n_fall + len(night_files) + n_day:,}")
     return YAML
@@ -94,9 +114,30 @@ def eval_yaml(root, name):
     return p
 
 
+def precheck_val(data):
+    """학습 전에 Ultralytics와 같은 방식으로 val 경로를 읽어 commonpath가 되는지 확인한다(몇 초)."""
+    from ultralytics.data.utils import check_det_dataset
+    vals = check_det_dataset(str(data))["val"]
+    vals = vals if isinstance(vals, list) else [vals]
+    parents = set()
+    for v in map(Path, vals):
+        if v.is_dir():
+            parents.add(str(v.absolute()))
+        else:
+            for line in v.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    parents.add(str(Path(line.strip()).absolute().parent))
+    try:
+        root = os.path.commonpath(sorted(parents))
+    except ValueError:
+        raise SystemExit(f"val 경로가 여러 드라이브에 걸쳐 있어 검증에서 멈춥니다: {sorted(parents)[:5]}")
+    print(f"val 경로 확인 통과: {root}")
+
+
 def train(a):
     from ultralytics import YOLO
     data = write_yaml(a)
+    precheck_val(data)
     model = YOLO(a.weights or str(V4))
     model.train(
         data=str(data), imgsz=960, batch=a.batch, epochs=a.epochs, patience=a.patience,

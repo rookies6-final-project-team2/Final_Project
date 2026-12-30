@@ -24,10 +24,12 @@ paths:
   webcam:
     source: publisher
     record: false
+  # -readrate_initial_burst 0.001: ffmpeg 는 기본으로 처음 0.5초 분량을 한꺼번에 보냄 → 첫 녹화 파일 시각이 엔진 ts 보다 0.5초 늦어짐
+  #   이 옵션으로 처음부터 1배속으로 보냄. 0 은 기본값(0.5)으로 동작하므로 쓰지 않음 (infra/scripts/timing/README.md 5.1 판정)
   cam1:
     runOnInit: >-
       ffmpeg -nostdin -hide_banner -loglevel warning
-      -re -stream_loop -1 -i /videos/cam1.mp4
+      -re -readrate_initial_burst 0.001 -stream_loop -1 -i /videos/cam1.mp4
       -map 0:v:0 -c:v copy
       -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam1
     runOnInitRestart: true

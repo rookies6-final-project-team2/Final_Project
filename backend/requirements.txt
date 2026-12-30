@@ -15,5 +15,8 @@ sse-starlette>=3.7,<4
 # MediaMTX Playback client (WBS 3.17), also the ASGI test client for the REST API
 httpx>=0.27,<1
 
+# Authentication (WBS 3.27)
+argon2-cffi>=23.1,<26
+
 # Tests
 pytest>=8,<9

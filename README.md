@@ -109,7 +109,8 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 ├── engine/         # AI 엔진 (GStreamer 수신, 탐지·추적, ROI 판정, MQTT 발행)
 ├── vlm/            # VLM 서버, 프롬프트
 ├── backend/        # MQTT 구독·저장, API, SSE, 출동 알림 발송
-├── web/            # 대시보드, 이벤트 페이지, 모바일 출동 알림 화면
+├── web/            # 관제 웹 (대시보드, 이벤트 페이지, ROI 설정, 라벨 검토)
+├── mobile/         # 출동 요원 안드로이드 앱 (React Native + Expo)
 ├── infra/          # MediaMTX 설정, AWS 배포 설정, 인프라 가이드(infra/README.md)
 ├── docs/           # 아키텍처·결정사항 / docs/interface/: MQTT·API·VLM 입출력 규격 (작성 시 생성)
 ├── .github/        # PR 템플릿, GitHub Actions 워크플로 (CI · 이미지 빌드·push)
@@ -138,7 +139,7 @@ CCTV 관제 인력 1인이 수백 대의 카메라를 맡고 있어(전국 평�
 | Messaging | MQTT(Mosquitto **2.1.2**), SSE | `compose.yaml`, `infra/mosquitto/mosquitto.conf` | `eclipse-mosquitto:2.1.2-alpine` |
 | Backend | Python **3.12**, FastAPI, aiomqtt(MQTT 구독), SSE (12/07 확정) | `backend/` (12/9 뼈대) | |
 | DB | PostgreSQL, SQLAlchemy · Alembic (12/07 확정, 버전은 12/9 DB 구현 때 기재) | `backend/` | |
-| Frontend / Mobile | 웹: React **19** + Vite **8** + TypeScript **6**, ESLint 10 (12/09) / 모바일 앱: 추후 확정 (전승호) | `web/package.json` | |
+| Frontend / Mobile | 웹: React **19** + Vite **8** + TypeScript **6**, ESLint 10 (12/09) / 모바일 앱: React Native **0.88** + Expo SDK **58** + TypeScript **6** (12/30, 전승호) | `web/package.json`, `mobile/package.json` | |
 | Infra | Docker, Docker Compose, Docker Hub, AWS | | |
 | Hardware | IR 지원 RTSP IP 카메라, GPU 서버 (Core Ultra 9 285K · RTX 5080 · 2TB) | | |
 
@@ -233,6 +234,7 @@ copy .env.example .env
 | VLM | `vlm/` | 모델 · 호스팅 방식 검토 | [vlm/README.md](vlm/README.md) |
 | 백엔드 | `backend/` | FastAPI + PostgreSQL 확정(12/07), 뼈대 12/9 → 개발 중에는 `docs/interface/samples/` mock으로 테스트 | [backend/README.md](backend/README.md) |
 | 웹 | `web/` | 프레임워크 확정 전 · WebRTC 영상은 지금 테스트 가능 | [web/README.md](web/README.md) |
+| 모바일 앱 | `mobile/` | React Native + Expo 기본 구조(12/30) | [mobile/README.md](mobile/README.md) |
 | 인프라 | `infra/` | ✅ 가상 카메라 + 엔진 이미지 구성 | [infra/README.md](infra/README.md) |
 
 > - 프로젝트(프레임워크 뼈대)는 파트 **담당자 1명**이 생성해 PR로 올립니다. (동시에 생성하면 충돌)
