@@ -12,7 +12,8 @@
 ├── engine/       AI 엔진 (GStreamer 수신, 탐지·추적, ROI 판정, MQTT 발행)
 ├── vlm/          VLM 서버, 프롬프트
 ├── backend/      MQTT 구독·저장, API, SSE, 출동 알림 발송
-├── web/          대시보드, 이벤트 페이지, 모바일 출동 알림 화면
+├── web/          관제 웹 (대시보드, 이벤트 페이지, ROI 설정, 라벨 검토)
+├── mobile/       출동 요원 안드로이드 앱 (React Native + Expo)
 ├── infra/        MediaMTX 설정, AWS 배포 설정, 빌드·태그 스크립트, 인프라 문서
 ├── docs/
 │   ├── interface/  MQTT 메시지 규격, API 정의서, VLM 입출력 (interface 범위)
@@ -69,7 +70,8 @@ See also: #이슈번호
 | engine | `engine/` | AI 엔진 (GStreamer 수신, 탐지·추적, ROI 판정, MQTT 발행) |
 | vlm | `vlm/` | VLM 서버, 프롬프트, 입출력 |
 | backend | `backend/` | MQTT 구독·저장, API, SSE, 출동 알림 발송 |
-| web | `web/` | 대시보드, 이벤트 페이지, 모바일 출동 알림 화면 |
+| web | `web/` | 관제 웹 (대시보드, 이벤트 페이지, ROI 설정, 라벨 검토) |
+| mobile | `mobile/` | 출동 요원 안드로이드 앱 (React Native + Expo) |
 | infra | `infra/` | MediaMTX, Docker, AWS 배포 |
 | interface | `docs/interface/` | 파트 간 인터페이스 (MQTT 메시지 규격, API 정의서, VLM 입출력) |
 | repo | 루트, `docs/`(interface 제외) | 저장소 공통 파일 (`.gitignore`, `.github/`, `README.md`, `CONVENTION.md`, `compose.yaml` 등), 아키텍처·회의 결정사항 문서 |
