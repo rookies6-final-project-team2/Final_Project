@@ -10,10 +10,11 @@ services:
   mediamtx:
     environment:
       # cam2 에 야간 쓰러짐 영상을 cam1 과 같은 방식(파일 반복 송출)으로 넣음. mediamtx.yml 의 cam2 는 대기(publisher)
+      # -readrate_initial_burst 0.001: 첫 녹화 파일 시각이 0.5초 늦어지는 것을 막음 (mediamtx.yml 의 cam1 과 같음)
       MTX_PATHS_CAM2_SOURCE: publisher
       MTX_PATHS_CAM2_RUNONINIT: >-
         ffmpeg -nostdin -hide_banner -loglevel warning
-        -re -stream_loop -1 -i /videos/cam2.mp4
+        -re -readrate_initial_burst 0.001 -stream_loop -1 -i /videos/cam2.mp4
         -map 0:v:0 -c:v copy
         -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/cam2
       MTX_PATHS_CAM2_RUNONINITRESTART: "yes"
