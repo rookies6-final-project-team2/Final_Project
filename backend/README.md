@@ -332,7 +332,7 @@ try {
 | 12/30 · `feature/277-event-clip` | 로컬 MediaMTX v1.21.4 · cam1 | 0ms | 통과 | 통과 | 통과(두 구간, 시작 1ms 전 요청은 404) | 통과 |
 | | GPU 서버 · cam1 (#296 적용 뒤 녹화) | 0ms | | | | |
 
-남은 확인: 배포 백엔드에서 `10.8.0.2:9996` 접속, #296 적용 뒤 첫 녹화 파일의 시각, cam3·cam4 보정값.
+남은 확인: 배포 백엔드에서 `10.8.0.2:9996` 접속.
 
 ### ROI 발행·장애 복구 통합 테스트
 
@@ -382,8 +382,8 @@ try {
 | `LIVE_DETECTIONS_INTERVAL_MS` | S-02 전송 주기(ms). 기본 200(초당 5회). WBS 5.5·5.7 실측 후 조정 |
 | `PLAYBACK_BASE_URL` | 녹화를 조회할 MediaMTX Playback 주소. 기본 `http://127.0.0.1:9996`. 로컬 compose는 `http://mediamtx:9996`, 배포는 터널 안 `http://10.8.0.2:9996` |
 | `PLAYBACK_USERNAME`, `PLAYBACK_PASSWORD` | Playback 계정. 둘 다 넣거나 둘 다 비움 |
-| `PLAYBACK_TIMEOUT_SECONDS` | Playback 요청 제한 시간(초). 기본 3 |
-| `PLAYBACK_OFFSETS_MS` | 엔진 시각에 더할 카메라별 보정값(ms) JSON 객체. 기본 `{}`(0ms). cam1·cam2는 0(#296), cam3·cam4는 측정 전 |
+| `PLAYBACK_TIMEOUT_SECONDS` | Playback 응답 제한 시간(초). 기본 3. 연결은 최대 1초 |
+| `PLAYBACK_OFFSETS_MS` | 엔진 시각에 더할 카메라별 보정값(ms) JSON 객체. 기본 `{}`(0ms). cam1~cam4 모두 0(12/30 측정, #296·#310) |
 | `SESSION_IDLE_TIMEOUT_MS` | 유휴 만료 시간(ms). 기본 1800000(30분). 0보다 커야 함 |
 | `SESSION_ABSOLUTE_TIMEOUT_MS` | 최초 로그인부터 최대 세션 수명(ms). 기본 28800000(8시간). 유휴 만료 시간 이상이어야 함 |
 | `SESSION_COOKIE_NAME` | 세션 쿠키 이름. 기본 `session_id`. 빈 이름은 허용하지 않음 |
@@ -585,7 +585,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | A-03 | `GET /auth/me` | 현재 로그인한 사용자의 `user_id`, `name`, `role` 반환(200) |
 | A-04 | `POST /auth/session/renew` | 유효한 세션의 만료 시각 갱신(204) |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
-| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`, 녹화 조회에 실패하면 502 `UPSTREAM_ERROR` |
+| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`. 녹화 조회에 실패해도 200이고 `clip.status`가 `error` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정과 엔진 적용 상태(`applied`) 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
@@ -671,10 +671,12 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | `ready` | 재생할 녹화가 일부라도 있음 |
 | `unavailable` | 녹화가 없고 보관 기간(5일) 안 |
 | `expired` | 녹화가 없고 재생 범위 전체가 보관 기간 밖 |
+| `error` | 녹화 조회 실패(영상 서버 꺼짐, 연결 끊김 등). 녹화가 있는지 알 수 없음 |
 
 - `segments`는 한 번에 이어서 재생할 수 있는 구간입니다. 송출이 다시 시작되면 시각이 이어져도 나뉘며, 이때 `gaps`는 비어 있을 수 있습니다. 합쳐서 요청하면 MediaMTX가 첫 구간만 보냅니다.
 - `gaps`는 녹화가 없는 시간입니다. `segments`와 `gaps`는 `ready`일 때만 채웁니다.
 - 끝부분이 아직 녹화에 반영되지 않았으면 0.5초 간격으로 다시 확인하고, 재생 범위가 끝난 뒤 2초가 되면 멈춥니다. 그래서 종료 직후의 응답은 2초 남짓 늦을 수 있습니다.
+- 영상 서버에 1초 안에 연결되지 않으면 `error`로 응답합니다. 재생 범위와 나머지 이벤트 정보는 그대로 나옵니다.
 - `url`은 S3 보관(#281) 전까지 null입니다.
 
 ### L-02 쿼리

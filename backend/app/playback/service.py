@@ -16,7 +16,7 @@ RETENTION_MS = 5 * 24 * 60 * 60 * 1000  # 수집 서버 mediamtx.yml의 recordDe
 class Clip:
     """segments와 gaps는 ready일 때만 채운다. 확정되지 않은 공백을 녹화 누락으로 보이지 않게 한다."""
 
-    status: str  # recording | ready | expired | unavailable
+    status: str  # recording | ready | expired | unavailable, 조회 실패는 호출한 쪽에서 error
     segments: list[Span] = field(default_factory=list)
     gaps: list[Span] = field(default_factory=list)
 

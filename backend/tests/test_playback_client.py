@@ -48,6 +48,8 @@ def test_request():
     assert seen[0].headers["authorization"].startswith("Basic ")
     assert seen[1].url.params["start"] == "1970-01-01T00:00:00.000Z"
     assert "authorization" not in seen[1].headers
+    timeout = seen[0].extensions["timeout"]
+    assert (timeout["connect"], timeout["read"]) == (1, 3)  # 꺼진 서버는 1초 안에 포기한다
 
 
 def test_entries_are_kept():

@@ -12,6 +12,7 @@ from app.playback.timebase import engine_span, playback_time
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 NO_RECORDINGS = "no recording segments found"
+CONNECT_TIMEOUT = 1.0  # 꺼진 서버는 응답이 없다. 상세 화면이 오래 기다리지 않게 연결만 짧게 제한한다.
 
 
 class PlaybackError(Exception):
@@ -21,8 +22,9 @@ class PlaybackError(Exception):
 class PlaybackClient:
     def __init__(self, settings: PlaybackSettings, transport: httpx.AsyncBaseTransport | None = None):
         self._settings = settings
+        timeout = httpx.Timeout(settings.timeout, connect=min(CONNECT_TIMEOUT, settings.timeout))
         self._http = httpx.AsyncClient(
-            base_url=settings.base_url, auth=settings.auth, timeout=settings.timeout, transport=transport
+            base_url=settings.base_url, auth=settings.auth, timeout=timeout, transport=transport
         )
 
     async def aclose(self) -> None:

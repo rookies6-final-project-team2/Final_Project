@@ -7,7 +7,7 @@
 - 1차에는 VLM·출동·라벨이 없어 quick_status·clip_status·priority는 저장값, 나머지는 null이다.
 
 E-02 GET /api/v1/events/{event_id} 이벤트 상세 (API 설계서 7.2). clip은 Playback 녹화 구간이고
-clip.url(S3)과 snapshot은 아직 null이다. 녹화 조회에 실패하면 502 UPSTREAM_ERROR.
+clip.url(S3)과 snapshot은 아직 null이다. 녹화 조회에 실패해도 나머지 정보는 응답하고 clip.status만 error로 둔다.
 """
 
 import logging
@@ -23,7 +23,7 @@ from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, invalid_parameter
 from app.playback.client import PlaybackError
 from app.playback.ranges import event_window
-from app.playback.service import load_clip
+from app.playback.service import Clip, load_clip
 from app.query.events import SORTS, EventFilters, get_event_detail, list_events
 
 log = logging.getLogger(__name__)
@@ -235,7 +235,8 @@ async def get_event(request: Request, event_id: str):
     try:
         clip = await load_clip(request.app.state.playback, detail["camera_id"], stream_path, window)
     except PlaybackError as e:
+        # 영상 서버가 꺼져 있어도(매일 18시 이후) 이벤트·판정·출동 정보는 볼 수 있어야 한다.
         log.warning("E-02 녹화 조회 실패 event_id=%s: %s", key, e)
-        raise ApiError(502, "UPSTREAM_ERROR", "영상 서버에서 녹화 정보를 가져올 수 없습니다.") from None
+        clip = Clip("error")
     detail["clip"] = {**asdict(window), **asdict(clip), "url": None}
     return detail

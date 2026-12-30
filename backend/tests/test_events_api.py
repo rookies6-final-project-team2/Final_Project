@@ -491,13 +491,19 @@ def test_detail_clip_expired():
 
 
 def test_detail_playback_failure():
+    """영상 서버가 꺼져 있어도 이벤트 정보는 그대로 나오고 clip만 조회 실패를 알린다."""
+    started = now_ms() - 3_600_000
+
     async def fn(c: Ctx):
-        event_id = await c.add_event(1, now_ms() - 3_600_000)
-        res = await c.get(f"/api/v1/events/{event_id}")
-        assert res.status_code == 502
-        assert res.json() == {
-            "error": {"code": "UPSTREAM_ERROR", "message": "영상 서버에서 녹화 정보를 가져올 수 없습니다."}
-        }
+        event_id = await c.add_event(1, started, quick_status="PERSON", quick_result={"summary": "사람 1명 진입"})
+        body = await _detail(c, event_id)
+        assert set(body) == DETAIL_FIELDS
+        assert body["clip"] == {
+            "start_at": started - 10_000, "end_at": started + 10_000,
+            "status": "error", "segments": [], "gaps": [], "url": None,
+        }  # fmt: skip
+        assert (body["event_id"], body["quick"]["summary"]) == (event_id, "사람 1명 진입")
+        assert body["review"]["status"] == "WAITING"
 
     run(fn, playback=FakePlayback(PlaybackError("Playback 연결 실패: ConnectError")))
 
