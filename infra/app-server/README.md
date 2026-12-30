@@ -142,6 +142,7 @@ nano .env
 | `PUBLIC_IP` | Elastic IP (EC2 콘솔 → 인스턴스 → 퍼블릭 IPv4 주소와 같은지 확인) |
 | `DATABASE_URL` | `postgresql+asyncpg://사용자:비밀번호@<RDS 엔드포인트>:5432/DB이름?ssl=require` |
 | `WEBRTC_BASE_URL` | `https://<Elastic IP>/webrtc` |
+| `SESSION_COOKIE_SECURE` | `true` (배포본은 HTTPS라 세션 쿠키를 HTTPS에서만 전송) |
 | `MQTT_BACKEND_PASSWORD` 등 3개 | `openssl rand -hex 16` 으로 만든 값. 엔진 비밀번호는 팀 GPU 서버 `.env`와 같게 |
 
 ### 4. WireGuard 확인, docker 기동 순서
@@ -254,7 +255,7 @@ systemctl list-timers team02-renew-cert.timer
 
 - certbot 이미지는 버전을 고정합니다(`scripts/renew-cert.sh`와 같은 `v5.12.1`). IP 인증서는 5.3 이상, webroot 갱신은 5.4 이상이 필요합니다.
 - Elastic IP가 바뀌면 `.env`의 `PUBLIC_IP` · `WEBRTC_BASE_URL`과 함께 `nginx/default.conf`의 인증서 경로(`/etc/letsencrypt/live/<IP>/`)도 고치고, 새 IP로 첫 발급을 다시 합니다.
-- 로그인(#293) 머지 뒤에는 HTTPS 배포본이므로 backend 세션 쿠키를 `SESSION_COOKIE_SECURE=true`로 켭니다(compose 환경변수 추가 필요).
+- HTTPS 배포본이므로 backend 세션 쿠키를 `SESSION_COOKIE_SECURE=true`로 켭니다(서버 `.env`, compose 전달은 #293에서 추가됨).
 
 ## 매일 아침 (EC2 18:00 자동 중지 후)
 
