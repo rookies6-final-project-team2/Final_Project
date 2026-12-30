@@ -36,6 +36,8 @@ services:
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ${WEB_DIST_DIR:-./web-dist}:/usr/share/nginx/html:ro   # web 빌드 결과(npm run build 의 dist/)
+      - /etc/letsencrypt:/etc/letsencrypt:ro   # Let's Encrypt IP 인증서 (호스트에서 certbot 이 발급 · 갱신, README "HTTPS 인증서")
+      - ./certbot-www:/var/www/certbot:ro      # HTTP-01 확인 파일 (certbot --webroot 가 씀)
     logging: *logging
 
   backend:
@@ -56,7 +58,7 @@ services:
       MQTT_CA_PATH: /certs/ca.crt          # 값이 있으면 TLS 로 접속하고 이 CA 로 브로커 인증서를 검증
       ROI_MIN_CONF: ${ROI_MIN_CONF:-0.10}
       ROI_MIN_CONF_OVERRIDES: ${ROI_MIN_CONF_OVERRIDES:-}   # 빈 값은 백엔드에서 빈 JSON 객체로 처리
-      WEBRTC_BASE_URL: ${WEBRTC_BASE_URL:-}   # C-01 webrtc_url 기준. 예) http://<Elastic IP>/webrtc
+      WEBRTC_BASE_URL: ${WEBRTC_BASE_URL:-}   # C-01 webrtc_url 기준. 예) https://<Elastic IP>/webrtc
       DETECTION_RETENTION_HOURS: ${DETECTION_RETENTION_HOURS:-}
       DETECTION_CLEANUP_INTERVAL_SEC: ${DETECTION_CLEANUP_INTERVAL_SEC:-}
       DETECTION_CLEANUP_BATCH_LIMIT: ${DETECTION_CLEANUP_BATCH_LIMIT:-}
