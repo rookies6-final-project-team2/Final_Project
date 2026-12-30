@@ -42,7 +42,7 @@ export default function DispatchListScreen() {
         <Button
           label="로그아웃"
           kind="outline"
-          size="small"
+          size="compact"
           disabled={isLoggingOut}
           onPress={() => (activeCount > 0 ? setIsConfirming(true) : logOut())}
         />

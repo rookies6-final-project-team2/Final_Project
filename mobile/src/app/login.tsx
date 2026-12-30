@@ -62,5 +62,6 @@ const styles = StyleSheet.create({
     backgroundImage: `linear-gradient(to bottom, ${colors.nightShade35}, ${colors.nightShade10} 45%, ${colors.night})`,
   },
   brand: { position: 'absolute', left: 24, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  body: { gap: 24, paddingHorizontal: 24, paddingTop: 4 },
+  // 입력 부분이 화면 가운데에 가깝도록 사진 아래쪽에 겹쳐 올린다
+  body: { gap: 24, marginTop: -40, paddingHorizontal: 24, paddingTop: 4 },
 })

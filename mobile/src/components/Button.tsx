@@ -7,11 +7,14 @@ interface ButtonProps {
   onPress: () => void
   /** primary: 화면의 주 동작(밝은 바탕), outline: 취소·보조 동작(테두리) */
   kind?: 'primary' | 'outline'
-  /** large: 폭을 채우는 큰 버튼(52), medium: 팝업 버튼(48), small: 글자가 작은 버튼(48) */
-  size?: 'large' | 'medium' | 'small'
+  /** large: 폭을 채우는 큰 버튼(52), medium: 팝업 버튼(48), small: 글자가 작은 버튼(48), compact: 머리글 버튼(보이는 높이 36) */
+  size?: 'large' | 'medium' | 'small' | 'compact'
   disabled?: boolean
   style?: StyleProp<ViewStyle>
 }
+
+// 36 높이에 위아래로 더해 누르는 영역을 48로 만든다
+const COMPACT_HIT_SLOP = 6
 
 /** 둥근 버튼. 누르는 영역은 모두 48 이상 */
 export default function Button({
@@ -27,6 +30,7 @@ export default function Button({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
+      hitSlop={size === 'compact' ? COMPACT_HIT_SLOP : undefined}
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
@@ -38,7 +42,7 @@ export default function Button({
       ]}
     >
       <AppText
-        variant={size === 'small' ? 'labelBold' : 'action'}
+        variant={size === 'small' || size === 'compact' ? 'labelBold' : 'action'}
         color={kind === 'primary' ? 'night' : 'ivory'}
       >
         {label}
@@ -53,6 +57,7 @@ const styles = StyleSheet.create({
   large: { minHeight: 52, paddingHorizontal: 24 },
   medium: { minHeight: 48, paddingHorizontal: 20 },
   small: { minHeight: 48, paddingHorizontal: 16 },
+  compact: { minHeight: 36, paddingHorizontal: 14 },
   primary: { backgroundColor: colors.ivory },
   outline: { borderWidth: 1, borderColor: colors.line2 },
   primaryPressed: { opacity: 0.85 },
