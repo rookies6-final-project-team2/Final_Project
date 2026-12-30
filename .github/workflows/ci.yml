@@ -1,4 +1,4 @@
-# PR 검사: compose 설정과 engine · backend 이미지가 빌드되는지 확인 (push 하지 않음)
+# PR 검사: compose 설정, engine · backend 이미지 빌드, mobile lint · 타입 검사 (push 하지 않음)
 # 브랜치 보호의 필수 상태 검사(Required status checks)로 등록하므로 경로 필터 없이 항상 실행
 name: CI
 
@@ -74,3 +74,36 @@ jobs:
           push: false
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
+
+  # 출동 요원 앱(mobile/) lint · 타입 검사. mobile/이 develop에 들어오기 전에는 건너뜀
+  mobile-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: mobile/ 폴더 확인
+        id: mobile
+        run: |
+          if [ -f mobile/package-lock.json ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.mobile.outputs.exists == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: 의존성 설치
+        if: steps.mobile.outputs.exists == 'true'
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund
+
+      - name: lint
+        if: steps.mobile.outputs.exists == 'true'
+        working-directory: mobile
+        run: npm run lint
+
+      - name: 타입 검사
+        if: steps.mobile.outputs.exists == 'true'
+        working-directory: mobile
+        run: npm run typecheck
