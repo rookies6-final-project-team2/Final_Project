@@ -30,7 +30,7 @@ Git에 올리지 않는 것(`.gitignore`): `.env`, `certs/`, `ca-private/`, `ca-
 | 호스트에 여는 포트 | 서비스 | 보안 그룹(app-sg) |
 |---|---|---|
 | 443/tcp | nginx (HTTPS) | 106.240.75.208/28 (실습실 대역. 팀원별 공인 IP가 달라 12/16 확장). 로그인 적용 후 전체 |
-| 80/tcp | nginx (인증서 확인 파일 · https 이동만) | 0.0.0.0/0 (Let's Encrypt 확인 서버 주소를 알 수 없음, 12/29) |
+| 80/tcp | nginx (인증서 확인 파일 · https 이동만) | 0.0.0.0/0 (Let's Encrypt 확인 서버 주소를 알 수 없음, 12/30) |
 | 8189/udp | mediamtx WebRTC 미디어 | 0.0.0.0/0 |
 | 8883/tcp | mosquitto (TLS), **`10.8.0.1`에만 바인딩** | 열지 않음. 팀 GPU 서버는 터널 안에서 접속 |
 | 51820/udp | 호스트 WireGuard (compose 밖) | 0.0.0.0/0 |
@@ -47,6 +47,10 @@ docker build -t ekrong01/rookies6-backend:develop ./backend
 
 cd infra/app-server
 CA_DIR=ca-check bash scripts/make-certs.sh     # 확인용 임시 CA (실제 CA 키 ca-private/ 와 섞이지 않게)
+# nginx 443 용 자체 서명 인증서 (서버의 Let's Encrypt 인증서 대신, compose.local-check.yaml 이 마운트)
+mkdir -p ca-check/letsencrypt/live/13.124.117.211
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=localhost" \
+  -keyout ca-check/letsencrypt/live/13.124.117.211/privkey.pem -out ca-check/letsencrypt/live/13.124.117.211/fullchain.pem
 cp .env.example .env
 # .env 에 아래 값만 넣기
 #   PUBLIC_IP=127.0.0.1
@@ -64,7 +68,8 @@ $C run --rm backend alembic upgrade head
 $C run --rm backend python -m app.db.seed
 $C up -d backend nginx mediamtx
 $C ps                                             # backend (healthy)
-curl -s http://localhost/api/v1/health             # {"status":"ok"}
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost/   # 301 (https 로 이동)
+curl -sk https://localhost/api/v1/health           # {"status":"ok"} (자체 서명이라 -k)
 $C logs backend | grep "MQTT 구독 시작"             # mosquitto:8883 client_id=backend-1
 ```
 
@@ -75,7 +80,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --network team2-app_default \
   -v "$(pwd -W)/certs/ca.crt:/ca.crt:ro" -v "$(cd ../../docs/interface/samples && pwd -W):/s:ro" \
   eclipse-mosquitto:2.1.2-alpine mosquitto_pub -h mosquitto -p 8883 --cafile /ca.crt \
   -u engine-cam1 -P test-cam1 -t cctv/cam1/events -q 1 -f /s/event_start.json
-curl -s http://localhost/api/v1/events             # items 에 cam1 intrusion 1건
+curl -sk https://localhost/api/v1/events           # items 에 cam1 intrusion 1건
 ```
 
 같은 명령에서 `-P wrong`(틀린 비밀번호)으로 바꾸면 `not authorised`로 거부됩니다. 끝나면 정리합니다.
@@ -214,7 +219,7 @@ nginx는 80에서 확인 파일(`/.well-known/acme-challenge/`)만 주고 나머
 ```bash
 docker compose stop nginx
 docker run --rm -p 80:80 -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt \
-  certbot/certbot:latest certonly --standalone --preferred-profile shortlived \
+  certbot/certbot:v5.12.1 certonly --standalone --preferred-profile shortlived \
   --ip-address <Elastic IP> --agree-tos --register-unsafely-without-email --non-interactive
 docker compose up -d nginx
 bash scripts/renew-cert.sh      # 이후 갱신을 webroot 방식으로 바꿔 저장 (남은 기간이 길면 받지 않고 끝남)
@@ -244,7 +249,12 @@ UNIT
 sudo systemctl daemon-reload && sudo systemctl enable --now team02-renew-cert.timer
 systemctl list-timers team02-renew-cert.timer
 ```
-확인: `docker run --rm -v /etc/letsencrypt:/etc/letsencrypt certbot/certbot:latest certificates` (Expiry Date), 브라우저에서 `https://<Elastic IP>` 자물쇠.
+확인: `docker run --rm -v /etc/letsencrypt:/etc/letsencrypt certbot/certbot:v5.12.1 certificates` (Expiry Date), 브라우저에서 `https://<Elastic IP>` 자물쇠.
+첫 실제 갱신(발급 3일 뒤) 다음에 한 번 더 `certificates`로 만료일을 보고, 12시간마다 새로 받지 않는지 확인합니다(짧은 인증서를 매번 갱신하면 발급 한도에 걸림).
+
+- certbot 이미지는 버전을 고정합니다(`scripts/renew-cert.sh`와 같은 `v5.12.1`). IP 인증서는 5.3 이상, webroot 갱신은 5.4 이상이 필요합니다.
+- Elastic IP가 바뀌면 `.env`의 `PUBLIC_IP` · `WEBRTC_BASE_URL`과 함께 `nginx/default.conf`의 인증서 경로(`/etc/letsencrypt/live/<IP>/`)도 고치고, 새 IP로 첫 발급을 다시 합니다.
+- 로그인(#293) 머지 뒤에는 HTTPS 배포본이므로 backend 세션 쿠키를 `SESSION_COOKIE_SECURE=true`로 켭니다(compose 환경변수 추가 필요).
 
 ## 매일 아침 (EC2 18:00 자동 중지 후)
 

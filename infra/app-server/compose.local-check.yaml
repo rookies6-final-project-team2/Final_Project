@@ -3,6 +3,12 @@
 #   DATABASE_URL=postgresql+asyncpg://app:app-local-check@db:5432/app
 # 사용법: README.md "PC에서 미리 확인"
 services:
+  # nginx 가 /etc/letsencrypt/live/13.124.117.211/ 인증서를 읽으므로 PC 에서는 자체 서명 인증서로 바꿔 끼움
+  #   (README "PC에서 미리 확인"에서 ca-check/letsencrypt/ 에 만듦. 같은 컨테이너 경로라 compose.yaml 마운트를 덮어씀)
+  nginx:
+    volumes:
+      - ./ca-check/letsencrypt:/etc/letsencrypt:ro
+
   db:
     image: postgres:17
     container_name: app-check-db

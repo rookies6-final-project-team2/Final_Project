@@ -10,7 +10,7 @@ docker run --rm \
   -v /etc/letsencrypt:/etc/letsencrypt \
   -v /var/lib/letsencrypt:/var/lib/letsencrypt \
   -v "$PWD/certbot-www:/var/www/certbot" \
-  certbot/certbot:latest renew --webroot -w /var/www/certbot --preferred-profile shortlived --non-interactive
+  certbot/certbot:v5.12.1 renew --webroot -w /var/www/certbot --preferred-profile shortlived --non-interactive
 
 # nginx 가 떠 있을 때만 다시 읽힘 (인증서가 그대로여도 무해)
 if docker compose ps --status running --services | grep -qx nginx; then
