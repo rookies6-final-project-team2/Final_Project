@@ -1,0 +1,3 @@
+﻿모델,클래스,P,R,mAP50,mAP50-95,결과 폴더
+v6,person,0.956,0.913,0.938,0.693,eval6_v6_fall_2class
+v6,fall,0.947,0.908,0.951,0.649,eval6_v6_fall_2class
