@@ -23,6 +23,7 @@ export default function DispatchListScreen() {
   const [tab, setTab] = useState<TabKey>('active')
   const [isConfirming, setIsConfirming] = useState(false)
 
+  // 목록을 불러오지 못해 건수를 모르면 0으로 보고 확인 없이 로그아웃한다. 출동은 서버에 그대로 남는다
   const activeCount = active.data?.length ?? 0
   const tabs = [
     { key: 'active', label: '진행 중', count: activeCount },
