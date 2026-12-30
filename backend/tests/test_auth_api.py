@@ -152,17 +152,31 @@ def test_login_invalid_request(api, body):
     assert "set-cookie" not in response.headers
 
 
-@pytest.mark.parametrize("reason", ["unknown-user", "wrong-password", "missing-hash"])
-def test_login_rejected(api, reason):
+@pytest.mark.parametrize(
+    "reason, verification_result",
+    [
+        ("wrong-password", False),
+        ("unknown-user", False),
+        ("missing-hash", False),
+        ("empty-hash", False),
+        pytest.param("unknown-user", True, id="unknown-user-dummy-matches"),
+        pytest.param("missing-hash", True, id="missing-hash-dummy-matches"),
+        pytest.param("empty-hash", True, id="empty-hash-dummy-matches"),
+    ],
+)
+def test_login_rejected(api, reason, verification_result):
     if reason == "unknown-user":
         api.login.return_value = None
-    else:
-        if reason == "missing-hash":
-            api.login.return_value["password_hash"] = None
-        api.verify.return_value = False
+    elif reason == "missing-hash":
+        api.login.return_value["password_hash"] = None
+    elif reason == "empty-hash":
+        api.login.return_value["password_hash"] = ""
+    api.verify.return_value = verification_result
+    expected_hash = "test-hash" if reason == "wrong-password" else auth.DUMMY_PASSWORD_HASH
 
     response = request("POST", "/login", json=CREDENTIALS)
 
+    api.verify.assert_called_once_with(CREDENTIALS["password"], expected_hash)
     assert_error(response, 401, "UNAUTHORIZED")
     assert response.json()["error"]["message"] == "아이디 또는 비밀번호가 일치하지 않습니다."
     api.generate.assert_not_called()
