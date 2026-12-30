@@ -19,7 +19,13 @@ scripts/train_daynight_event.py     사건사고 혼합 학습(v4·v5)과 평가
 scripts/blur_heads.py               사람 박스 머리 부분 블러 사본 만들기 (학습 증강·블러 의존 평가)
 scripts/inspect_event_labels.py     사건사고 라벨을 트랙·속성별 색으로 그려 확인
 scripts/convert_fall_2class.py      사건사고 + CAUCAFall → 쓰러짐 2클래스(person / fall) 데이터셋 (4.9)
-scripts/train_fall_2class.py        쓰러짐 2클래스 학습(v6 후보)과 v4 비교 평가 (4.9)
+scripts/train_fall_2class.py        쓰러짐 2클래스 학습(v6·v7)과 v4 비교 평가 (4.9)
+scripts/eval_fall_by_group.py       쓰러짐 2클래스 val·test를 출처·지점·출연자별로 평가 (4.9)
+scripts/check_fall_fp.py            야간·주간 사람 데이터에서 fall 예측 박스를 모아 그림으로 확인 (4.9)
+scripts/night_lying_stats.py        야간 사람 박스 가로/세로 비율 분포·표본 그림 (4.9)
+scripts/night_lying_review.py       야간 누운 모양 박스 검수 그림 만들기 (4.9)
+scripts/make_night_2class.py        야간 사람 데이터 → 2클래스(누운 사람 fall) 라벨 사본 (4.9, v7)
+scripts/eval_night_2class.py        야간 2클래스 라벨로 평가 (4.9)
 scripts/extract_fp_candidates.py    교육장 카메라 녹화본에서 오탐 후보·사람 프레임을 뽑아 라벨링용 데이터로 저장
 tests/test_extract_fp_candidates.py 위 스크립트 시험 (모델 없이 실행)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
@@ -29,8 +35,10 @@ experiments/night_ir_v2_960/         v2 학습 설정(args.yaml)과 epoch별 기
 experiments/daynight_v3_960/         v3 학습 설정(args.yaml), epoch별 기록(results.csv), test 평가 요약(eval.csv)
 splits/night_event/                  사건사고 지점 → split 배정, 선택 이미지 목록과 통계 (4.9)
 splits/fall_2class/                  CAUCAFall 출연자 → split 배정 (4.9)
+splits/night_2class/                 야간 누운 사람 클립 검수 판정 (make_night_2class.py --review 입력, 4.9)
 experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과와 요약(summary.md) (4.9, 후보 미달)
 experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
+experiments/fall_2class_v6_960/      v6 설정·기록, 평가 결과와 요약(summary.md) (4.9, 시연 미적용)
 experiments/day_cctv_960/            비교용 주간 전용 모델 설정·기록, 제로샷·사전학습 야간 평가와 요약(summary.md)
 requirements.txt                     의존성 (torch는 CUDA 버전에 맞춰 따로 설치)
 ```
@@ -112,6 +120,16 @@ python scripts/convert_fall_2class.py --src "<Night 폴더>" --split-file splits
 
 CAUCAFall 출처 표기: Eraso Guerrero et al., "Dataset for human fall recognition in an uncontrolled environment", Data in Brief 45 (2022), doi:10.17632/7w7fccy7ky. CAUCAFall 9·10번 출연자는 학습에 쓰지 않아 VLM 평가셋(3.8) 클립으로도 쓸 수 있다.
 
+### 야간 2클래스 (WBS 4.9, v7)
+
+야간 객체데이터는 누운 사람도 `person`으로 라벨돼 있어 fall과 부딪친다. 원본은 두고, 누운 사람을 `fall`로 바꾼 사본을 만든다. 정답 박스의 가로/세로(픽셀) 1.6 이상은 fall, 1.3~1.6은 클립 검수 판정, 가장자리에 닿거나 가로 40px 미만은 person 유지. 규칙과 결과는 `experiments/fall_2class_v6_960/summary.md` 5장.
+
+```
+python scripts/make_night_2class.py --root C:/night_ir_person --review splits/night_2class --out C:/night_ir_2class
+```
+
+`--out` 아래에 2클래스 라벨, 원본 images 폴더로 가는 연결 폴더(junction, 복사 안 함), 제외 이미지를 뺀 `lists/<split>.txt`, `data.yaml`이 생긴다.
+
 ## 학습
 
 ```
@@ -121,6 +139,10 @@ yolo detect train data=<야간>/data.yaml model=yolo26s.pt epochs=20 patience=5 
 
 # v3 (960) — 주·야간 통합, v2 best.pt에서 이어 학습 (SGD lr0 0.002, cos_lr, 10 epoch, patience 5)
 python scripts/train_daynight.py --night <야간> --day <주간> --v2 <v2 best.pt> train
+
+# v6 (960) — 쓰러짐 2클래스 + 야간 일부 + 주간, v4 best.pt에서 이어 학습. v7은 --night C:/night_ir_2class 추가
+python scripts/train_fall_2class.py yaml
+python scripts/train_fall_2class.py train --batch 8
 ```
 
 v3는 epoch당 약 1.5시간(RTX 4060 Ti). 설정 전체는 각 실험의 `args.yaml`을 본다. GPU 연산 특성상 같은 설정이어도 가중치가 비트 단위로 같지는 않으므로 아래 성능과 비슷한 범위인지로 재현을 확인한다.
@@ -240,6 +262,22 @@ v3에 AI Hub 사건사고데이터이미지를 더해 이어 학습한 v4·v5는
 - 카메라별로 모델을 나누지 않으려고 하나로 통일했다(엔진은 가중치 하나만 읽음). 운영 conf는 시험 조건과 같은 0.10을 유지한다
 - 약점: 야간 test Recall 0.829 → 0.780, 카메라 G07040 −7.0%p · A16027 −5.5%p. 야간 실시간 침입·배회에서 추적이 끊길 수 있다
 - 4.9 쓰러짐 클래스 학습과 3.13 미세조정은 v4를 기준으로 이어 간다
+
+### 쓰러짐 2클래스 v6 (WBS 4.9, 12/29)
+
+v4에서 이어 학습해 `person`·`fall` 2클래스로 만들었다. 쓰러짐 2클래스 test에서 fall P 0.947, R 0.908, mAP50 0.951이다. 사람 탐지(클래스 무관, conf 0.10)는 v4보다 나빠지지 않았다(야간 test R 0.797 → 0.809, 주간 test R 0.913 → 0.916). 자세한 수치는 `experiments/fall_2class_v6_960/summary.md`.
+
+| 데이터 | 기준 | v4 | v6 |
+|---|---|---|---|
+| 야간 test | 사람 P / R (conf 0.10) | 0.898 / 0.797 | 0.928 / 0.809 |
+| 주간 test | 사람 P / R (conf 0.10) | 0.545 / 0.913 | 0.486 / 0.916 |
+| 쓰러짐 2클래스 test | 사람 P / R (클래스 무관, conf 0.10) | 0.642 / 0.762 | 0.920 / 0.945 |
+| 쓰러짐 2클래스 test | fall P / R / mAP50 | - | 0.947 / 0.908 / 0.951 |
+| 야간 2클래스 val / test | fall R | - | 0.086 / 0.063 |
+
+- fall이 가장 약한 곳은 사건사고 R00006(val, 시연 야간 쓰러짐 영상의 지점)으로 R 0.722다
+- **야간 객체데이터의 누운 사람은 거의 fall로 잡지 못한다.** 그 데이터에서 누운 사람이 `person`으로 라벨돼 있어 그대로 배웠기 때문이다. 누운 사람을 fall로 다시 라벨한 야간 2클래스 데이터로 **v7을 학습 중**이다(12/29 시작)
+- 시연 모델은 v4를 유지한다. 엔진의 쓰러짐 판정은 아직 bbox 가로/세로 비율 규칙이라, fall 클래스를 쓰려면 엔진 쪽 변경도 필요하다
 
 ## 가중치 위치·버전
 
