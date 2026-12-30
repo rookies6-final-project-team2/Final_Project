@@ -1,52 +1,55 @@
+import { router } from 'expo-router'
+import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import AppText from '../components/AppText'
 import Button from '../components/Button'
-import Card from '../components/Card'
-import Chip from '../components/Chip'
+import Header from '../components/Header'
 import Logo from '../components/Logo'
+import TabBar from '../components/TabBar'
+import { useSession } from '../session/SessionContext'
 
-const noop = () => {}
+const TABS = [
+  { key: 'active', label: '진행 중' },
+  { key: 'completed', label: '처리 완료' },
+] as const
 
-// 공통 부품을 모아 보는 임시 화면
-// TODO(화면 이동, #278): 로그인(M-00)·내 출동(M-01) 경로를 만들면 지운다
-export default function IndexScreen() {
+type TabKey = (typeof TABS)[number]['key']
+
+/** M-01 내 출동. 상세에 다녀와도 보던 탭이 그대로 남는다 */
+export default function DispatchListScreen() {
+  const { logOut } = useSession()
+  const [tab, setTab] = useState<TabKey>('active')
+
   return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.row}>
-          <Logo />
-          <AppText variant="title">내 출동</AppText>
-        </View>
-        <Card>
-          <View style={styles.row}>
-            <Chip label="출동 중" tone="red" />
-            <Chip label="처리 완료" tone="green" />
-            <Chip label="배회" tone="neutral" />
-          </View>
-          <AppText variant="place">금은방 정문</AppText>
-          <AppText variant="sub" color="mute">
-            금은방 · 12-29 23:43:37 발생
-          </AppText>
-          <AppText>출입문 앞 노란 선 옆에 한 사람이 앉아 있음</AppText>
-        </Card>
-        <Button label="처리 완료" onPress={noop} />
-        <Button label="처리 완료" onPress={noop} disabled />
-        <View style={styles.row}>
-          <Button label="취소" kind="outline" size="medium" onPress={noop} style={styles.grow} />
-          <Button label="처리 완료" size="medium" onPress={noop} style={styles.grow} />
-        </View>
-        <Button label="로그아웃" kind="outline" size="small" onPress={noop} style={styles.start} />
-        <Logo size={44} tone="muted" />
+    <View style={styles.screen}>
+      <Header below={<TabBar tabs={TABS} selected={tab} onSelect={setTab} />}>
+        <Logo />
+        <AppText variant="title" accessibilityRole="header" style={styles.title}>
+          내 출동
+        </AppText>
+        {/* TODO(출동 목록, #278): 요원 이름, 진행 중인 출동이 있을 때 로그아웃 확인 */}
+        <Button label="로그아웃" kind="outline" size="small" onPress={logOut} />
+      </Header>
+      <ScrollView key={tab} contentContainerStyle={styles.content}>
+        {/* TODO(출동 목록, #278): D-03 출동 카드로 바꾼다. 아래는 화면 이동을 확인하는 임시 내용 */}
+        <AppText color="mute">
+          {tab === 'active' ? '진행 중인 출동이 표시될 자리' : '처리 완료한 출동이 표시될 자리'}
+        </AppText>
+        <Button
+          label="출동 상세 열기"
+          kind="outline"
+          size="medium"
+          onPress={() =>
+            router.push({ pathname: '/events/[eventId]', params: { eventId: 'sample' } })
+          }
+        />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  title: { flex: 1 },
   content: { gap: 12, padding: 16 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  grow: { flex: 1 },
-  start: { alignSelf: 'flex-start' },
 })
