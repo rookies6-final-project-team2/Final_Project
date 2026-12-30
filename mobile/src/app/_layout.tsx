@@ -1,14 +1,18 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { queryClient } from '../api/queryClient'
 import { SessionProvider, useSession } from '../session/SessionContext'
 import { colors } from '../theme/colors'
 
 export default function RootLayout() {
   return (
-    <SessionProvider>
-      <StatusBar style="light" />
-      <RootStack />
-    </SessionProvider>
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <StatusBar style="light" />
+        <RootStack />
+      </SessionProvider>
+    </QueryClientProvider>
   )
 }
 
