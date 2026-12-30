@@ -6,11 +6,14 @@
 - from·to는 started_at 범위이고 양 끝을 포함한다.
 - 1차에는 VLM·출동·라벨이 없어 quick_status·clip_status·priority는 저장값, 나머지는 null이다.
 
-E-02 GET /api/v1/events/{event_id} 이벤트 상세 (API 설계서 7.2) 1차 범위: clip·snapshot은 null이고 2차(3.17)에서 채운다.
+E-02 GET /api/v1/events/{event_id} 이벤트 상세 (API 설계서 7.2). clip은 Playback 녹화 구간이고
+clip.url(S3)과 snapshot은 아직 null이다. 녹화 조회에 실패하면 502 UPSTREAM_ERROR.
 """
 
+import logging
 import re
 import uuid
+from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
@@ -18,7 +21,12 @@ from pydantic import BaseModel
 
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, invalid_parameter
+from app.playback.client import PlaybackError
+from app.playback.ranges import event_window
+from app.playback.service import load_clip
 from app.query.events import SORTS, EventFilters, get_event_detail, list_events
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["events"])
 
@@ -220,4 +228,14 @@ async def get_event(request: Request, event_id: str):
         detail = await get_event_detail(conn, key)
     if detail is None:
         raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+
+    # 녹화 반영을 최대 2초 기다릴 수 있어 DB 연결을 반환한 뒤 조회한다.
+    window = event_window(detail["entered_at"], detail["started_at"], detail["ended_at"])
+    stream_path = detail.pop("stream_path")
+    try:
+        clip = await load_clip(request.app.state.playback, detail["camera_id"], stream_path, window)
+    except PlaybackError as e:
+        log.warning("E-02 녹화 조회 실패 event_id=%s: %s", key, e)
+        raise ApiError(502, "UPSTREAM_ERROR", "영상 서버에서 녹화 정보를 가져올 수 없습니다.") from None
+    detail["clip"] = {**asdict(window), **asdict(clip), "url": None}
     return detail

@@ -21,11 +21,19 @@ from app.api.events import router as events_router
 from app.api.health import router as health_router
 from app.api.labels import router as labels_router
 from app.api.stream import router as stream_router
-from app.config import MqttSettings, RetentionSettings, RoiSettings, database_url, live_detections_interval_ms
+from app.config import (
+    MqttSettings,
+    PlaybackSettings,
+    RetentionSettings,
+    RoiSettings,
+    database_url,
+    live_detections_interval_ms,
+)
 from app.ingest.cleanup import run_cleanup
 from app.ingest.service import Ingestor
 from app.mqtt.publisher import RoiPublisher
 from app.mqtt.subscriber import run_subscriber
+from app.playback.client import PlaybackClient
 from app.realtime.hub import SseHub
 from app.realtime.live import LiveDetections
 
@@ -37,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mqtt_settings = MqttSettings.from_env()
     roi_settings = RoiSettings.from_env()
     retention = RetentionSettings.from_env()
+    playback = PlaybackClient(PlaybackSettings.from_env())
     engine = create_async_engine(database_url(), pool_pre_ping=True)
     roi_publisher = RoiPublisher(engine, roi_settings)
     ingestor = Ingestor(engine)
@@ -51,6 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.ingestor = ingestor
     app.state.hub = hub
     app.state.live = live
+    app.state.playback = playback
 
     tasks = [
         asyncio.create_task(
@@ -71,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 종료 전에 버퍼에 남은 detections 저장
         saved = await ingestor.flush()
         log.info("종료: 남은 detections %d건 저장", saved)
+        await playback.aclose()
         await engine.dispose()
 
 

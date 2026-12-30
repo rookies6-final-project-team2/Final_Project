@@ -15,9 +15,13 @@ import pytest
 from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.clock import now_ms
 from app.db.models import Camera, Dispatch, Event, Operator
 from app.main import app
 from app.mock_events import DETAILS
+from app.playback.client import PlaybackError
+from app.playback.ranges import Span
+from app.playback.service import RETENTION_MS
 from app.roi_defaults import default_roi_config
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
@@ -110,7 +114,23 @@ class Ctx:
         raise AssertionError("커서가 끝나지 않음")
 
 
-def run(fn, engine_status=None):
+class FakePlayback:
+    """재생 시작을 0으로 본 구간을 반환한다. 구간을 주지 않으면 호출 자체가 실패다."""
+
+    def __init__(self, result=None):
+        self.result = result
+        self.calls: list[tuple[str, str, Span]] = []
+
+    async def recordings(self, camera_id, stream_path, window):
+        assert self.result is not None, "Playback을 호출하면 안 된다"
+        assert app.state.engine.pool.checkedout() == 0, "DB 연결을 잡은 채 Playback을 호출했다"
+        self.calls.append((camera_id, stream_path, window))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return [Span(window.start_at + a, window.start_at + b) for a, b in self.result]
+
+
+def run(fn, engine_status=None, playback=None, stream_path=None):
     async def main():
         engine = create_async_engine(os.environ["DATABASE_URL"])
         cam = f"t-{uuid.uuid4().hex[:8]}"
@@ -120,10 +140,11 @@ def run(fn, engine_status=None):
                 await conn.execute(
                     Camera.__table__.insert().values(
                         camera_id=cam, name="테스트 카메라", site="테스트", is_ir=False,
-                        stream_path=cam, engine_status=engine_status,
+                        stream_path=stream_path or cam, engine_status=engine_status,
                     )  # fmt: skip
                 )
             app.state.engine = engine
+            app.state.playback = playback or FakePlayback()
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 ctx.client = client
@@ -367,8 +388,13 @@ def test_detail_intrusion_fields():
         assert (body["entered_at"], body["started_at"], body["updated_at"]) == (T0 + 1, T0 + 1, T0 + 1)
         assert (body["ended_at"], body["end_reason"], body["priority"]) == (None, None, "NORMAL")
         assert body["quick"] == {"status": "PERSON", "summary": "사람 1명 진입", "confidence": 0.9}
-        for key in ("appearance", "clip", "snapshot", "clip_assessment", "dispatch", "operator_label"):
+        for key in ("appearance", "snapshot", "clip_assessment", "dispatch", "operator_label"):
             assert body[key] is None, key
+        # T0은 미래라 녹화를 조회하지 않고 recording이다
+        assert body["clip"] == {
+            "start_at": T0 + 1 - 10_000, "end_at": T0 + 1 + 10_000,
+            "status": "recording", "segments": [], "gaps": [], "url": None,
+        }  # fmt: skip
         assert body["suspected_false_positive"] is False
         assert body["review"] == {"status": "WAITING", "reviewed_by": None, "reviewed_at": None}
 
@@ -422,6 +448,58 @@ def test_detail_review_rejected_and_dispatch():
         }  # fmt: skip
 
     run(fn)
+
+
+@pytest.mark.parametrize("recordings,status,segments,gaps", [
+    pytest.param([(0, 60_000)], "ready", [(0, 60_000)], [], id="full"),
+    pytest.param([(0, 20_000), (20_000, 60_000)], "ready", [(0, 20_000), (20_000, 60_000)], [], id="split-no-gap"),
+    pytest.param([(0, 20_000), (25_000, 60_000)], "ready", [(0, 20_000), (25_000, 60_000)], [(20_000, 25_000)],
+                 id="middle-gap"),
+    pytest.param([], "unavailable", [], [], id="no-recording"),
+])  # fmt: skip
+def test_detail_clip(recordings, status, segments, gaps):
+    """진입 30초 뒤 발생한 배회. 재생 범위는 진입 10초 전부터 종료 10초 후까지 60초다."""
+    playback = FakePlayback(recordings)
+    entered = now_ms() - 3_600_000
+    start = entered - 10_000
+
+    async def fn(c: Ctx):
+        event_id = await c.add_event(
+            1, entered + 30_000, type="loitering", entered_at=entered, ended_at=entered + 40_000, state="end"
+        )
+        body = await _detail(c, event_id)
+        assert set(body) == DETAIL_FIELDS  # stream_path 등 내부 값이 없다
+        assert body["clip"] == {
+            "start_at": start, "end_at": start + 60_000, "status": status, "url": None,
+            "segments": [{"start_at": start + a, "end_at": start + b} for a, b in segments],
+            "gaps": [{"start_at": start + a, "end_at": start + b} for a, b in gaps],
+        }  # fmt: skip
+        assert body["clip_assessment"]["status"] == "PENDING"  # 구간 판정 상태와 영상 상태는 별개
+        assert playback.calls == [(c.cam, "site/entrance", Span(start, start + 60_000))]
+        await c.events()  # 목록은 녹화를 조회하지 않는다
+        assert len(playback.calls) == 1
+
+    run(fn, playback=playback, stream_path="site/entrance")
+
+
+def test_detail_clip_expired():
+    async def fn(c: Ctx):
+        event_id = await c.add_event(1, now_ms() - RETENTION_MS - 60_000)
+        assert (await _detail(c, event_id))["clip"]["status"] == "expired"
+
+    run(fn, playback=FakePlayback([]))
+
+
+def test_detail_playback_failure():
+    async def fn(c: Ctx):
+        event_id = await c.add_event(1, now_ms() - 3_600_000)
+        res = await c.get(f"/api/v1/events/{event_id}")
+        assert res.status_code == 502
+        assert res.json() == {
+            "error": {"code": "UPSTREAM_ERROR", "message": "영상 서버에서 녹화 정보를 가져올 수 없습니다."}
+        }
+
+    run(fn, playback=FakePlayback(PlaybackError("Playback 연결 실패: ConnectError")))
 
 
 def test_detail_not_found_and_invalid_id():
