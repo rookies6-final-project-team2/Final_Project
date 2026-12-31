@@ -26,6 +26,8 @@ scripts/night_lying_stats.py        야간 사람 박스 가로/세로 비율 �
 scripts/night_lying_review.py       야간 누운 모양 박스 검수 그림 만들기 (4.9)
 scripts/make_night_2class.py        야간 사람 데이터 → 2클래스(누운 사람 fall) 라벨 사본 (4.9, v7)
 scripts/eval_night_2class.py        야간 2클래스 라벨로 평가 (4.9)
+scripts/dup_box_check.py            conf 0.10 오탐을 중복 / 그 밖으로 나누고 엔진 중복 필터 전후 비교 (4.9)
+scripts/logo_class_check.py         사건사고 영상 가장자리 로고를 어떤 클래스로 잡는지 확인 (4.9)
 scripts/extract_fp_candidates.py    교육장 카메라 녹화본에서 오탐 후보·사람 프레임을 뽑아 라벨링용 데이터로 저장
 tests/test_extract_fp_candidates.py 위 스크립트 시험 (모델 없이 실행)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
@@ -39,6 +41,7 @@ splits/night_2class/                 야간 누운 사람 클립 검수 판정 (
 experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과와 요약(summary.md) (4.9, 후보 미달)
 experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
 experiments/fall_2class_v6_960/      v6 설정·기록, 평가 결과와 요약(summary.md) (4.9, 시연 미적용)
+experiments/fall_2class_v7_960/      v7 설정·기록, 평가 결과와 요약(summary.md) (4.9, 시연 미적용)
 experiments/day_cctv_960/            비교용 주간 전용 모델 설정·기록, 제로샷·사전학습 야간 평가와 요약(summary.md)
 requirements.txt                     의존성 (torch는 CUDA 버전에 맞춰 따로 설치)
 ```
@@ -276,8 +279,26 @@ v4에서 이어 학습해 `person`·`fall` 2클래스로 만들었다. 쓰러짐
 | 야간 2클래스 val / test | fall R | - | 0.086 / 0.063 |
 
 - fall이 가장 약한 곳은 사건사고 R00006(val, 시연 야간 쓰러짐 영상의 지점)으로 R 0.722다
-- **야간 객체데이터의 누운 사람은 거의 fall로 잡지 못한다.** 그 데이터에서 누운 사람이 `person`으로 라벨돼 있어 그대로 배웠기 때문이다. 누운 사람을 fall로 다시 라벨한 야간 2클래스 데이터로 **v7을 학습 중**이다(12/29 시작)
+- **야간 객체데이터의 누운 사람은 거의 fall로 잡지 못한다.** 그 데이터에서 누운 사람이 `person`으로 라벨돼 있어 그대로 배웠기 때문이다. 누운 사람을 fall로 다시 라벨한 야간 2클래스 데이터로 v7을 학습했다(아래)
 - 시연 모델은 v4를 유지한다. 엔진의 쓰러짐 판정은 아직 bbox 가로/세로 비율 규칙이라, fall 클래스를 쓰려면 엔진 쪽 변경도 필요하다
+
+### 쓰러짐 2클래스 v7 (WBS 4.9, 12/31)
+
+v6와 같은 조건에서 야간 데이터만 2클래스 라벨(누운 사람 fall)로 바꿔 v4에서 이어 학습했다. 야간 누운 사람을 fall로 잡게 됐고 쓰러짐 2클래스 test는 v6 수준을 지켰다. 자세한 수치는 `experiments/fall_2class_v7_960/summary.md`.
+
+| 데이터 | 기준 | v6 | v7 |
+|---|---|---|---|
+| 야간 2클래스 val / test | fall R | 0.086 / 0.063 | 0.842 / 0.969 |
+| 쓰러짐 2클래스 test | fall P / R / mAP50 | 0.947 / 0.908 / 0.951 | 0.974 / 0.904 / 0.954 |
+| 사건사고 R00006 (val) | fall R / mAP50 | 0.722 / 0.822 | 0.666 / 0.772 |
+| 야간 test | 사람 P / R (conf 0.10) | 0.928 / 0.809 | 0.859 / 0.805 |
+| 야간 test, R00003 제외 | 사람 P / R (conf 0.10) | 0.920 / 0.741 | 0.919 / 0.736 |
+| 주간 test | 사람 P / R (conf 0.10) | 0.486 / 0.916 | 0.450 / 0.916 |
+
+- conf 0.10의 P가 내린 것은 사건사고 영상 화면 가장자리에 박힌 흰 로고를 사람으로 잡은 오탐 때문이다(R00003 · R00007). R00003을 빼면 야간 P는 v6와 같다. 로고는 모두 person으로 잡히고 fall은 0건이다
+- 교육장 실물 카메라에는 로고가 없다. 시연 가상 카메라가 R00007 영상을 쓰면 반복 영상을 만들 때 로고 자리를 가린다
+- 사건사고 R00006 · R00007 fall R이 0.04~0.06 내렸다. fall 클래스를 엔진에 붙이기 전에 놓친 박스를 확인한다
+- 시연 모델은 v4를 유지하고, v7은 fall 클래스를 엔진에 붙일 때의 후보로 둔다. 1/9 멘토링에서 bbox 비율 규칙과 비교한다
 
 ## 가중치 위치·버전
 

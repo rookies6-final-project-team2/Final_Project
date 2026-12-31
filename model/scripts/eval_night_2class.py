@@ -18,6 +18,7 @@ def main():
     ap.add_argument("--v6", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--splits", default="val,test")
+    ap.add_argument("--label", default="v6", help="--v6 자리에 준 모델의 이름 (예: v7)")
     a = ap.parse_args()
 
     from ultralytics import YOLO
@@ -27,14 +28,14 @@ def main():
     rows = []
     for split in a.splits.split(","):
         m6 = YOLO(a.v6)
-        r = m6.val(data=a.data, split=split, imgsz=960, batch=16, project=str(out), name=f"v6_{split}_2class",
+        r = m6.val(data=a.data, split=split, imgsz=960, batch=16, project=str(out), name=f"{a.label}_{split}_2class",
                    exist_ok=True, plots=True, verbose=False)
         for ci, cname in m6.names.items():
             if ci in r.box.ap_class_index:
                 p, rc, ap50, ap95 = r.box.class_result(list(r.box.ap_class_index).index(ci))
-                rows.append(["v6", split, cname, f"{p:.3f}", f"{rc:.3f}", f"{ap50:.3f}", f"{ap95:.3f}"])
+                rows.append([a.label, split, cname, f"{p:.3f}", f"{rc:.3f}", f"{ap50:.3f}", f"{ap95:.3f}"])
                 print(rows[-1], flush=True)
-        for name, w in (("v4", a.v4), ("v6", a.v6)):
+        for name, w in (("v4", a.v4), (a.label, a.v6)):
             r = YOLO(w).val(data=a.data, split=split, imgsz=960, batch=16, single_cls=True, project=str(out),
                             name=f"{name}_{split}_agnostic", exist_ok=True, plots=False, verbose=False)
             rows.append([name, split, "클래스 무관", f"{r.box.mp:.3f}", f"{r.box.mr:.3f}", f"{r.box.map50:.3f}",
