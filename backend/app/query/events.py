@@ -251,7 +251,7 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
             "dispatch_id": row.dispatch_id,
             "status": row.dispatch_status,
             "event_ids": event_ids,
-            "assignee": None,  # 요원 배치 계산은 2차
+            "assignee": row.assigned_responder_id,  # 배치 전에는 null
             "assigned_at": row.assigned_at,
             "sent_at": row.sent_at,
             "completed_at": row.completed_at,
@@ -334,6 +334,7 @@ async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[s
             E.c.reviewed_at,
             E.c.dispatch_id,
             D.c.dispatch_status,
+            D.c.assigned_responder_id,
             D.c.assigned_at,
             D.c.sent_at,
             D.c.completed_at,

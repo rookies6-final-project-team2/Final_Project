@@ -1,6 +1,7 @@
 """오류 응답 (API 설계서 v0.7 보완 2.3).
 
 모든 오류 본문을 {"error": {"code": "...", "message": "..."}} 형식으로 맞춘다.
+충돌 대상처럼 추가 정보가 있으면 error.details 에 담는다(예: D-01 409 ALREADY_DISPATCHED).
 - ApiError: 명세의 오류 코드(INVALID_PARAMETER, CAMERA_NOT_FOUND 등)를 직접 낼 때
 - 요청 검증 실패(FastAPI 기본 422): 400 INVALID_PARAMETER
 - 그 밖의 HTTPException(없는 경로 404, 허용하지 않는 메서드 405 등): 상태 코드별 코드
@@ -35,11 +36,12 @@ _DEFAULT_MESSAGES = {
 
 
 class ApiError(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(self, status_code: int, code: str, message: str, details: dict | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.details = details
 
 
 def invalid_parameter(message: str) -> ApiError:
@@ -50,10 +52,11 @@ def camera_not_found() -> ApiError:
     return ApiError(404, "CAMERA_NOT_FOUND", "등록되지 않은 카메라입니다.")
 
 
-def error_response(status_code: int, code: str, message: str, headers=None) -> JSONResponse:
-    return JSONResponse(
-        {"error": {"code": code, "message": message}}, status_code=status_code, headers=headers
-    )
+def error_response(status_code: int, code: str, message: str, headers=None, details=None) -> JSONResponse:
+    error = {"code": code, "message": message}
+    if details is not None:
+        error["details"] = details
+    return JSONResponse({"error": error}, status_code=status_code, headers=headers)
 
 
 def _validation_message(exc: RequestValidationError) -> str:
@@ -73,7 +76,7 @@ def _validation_message(exc: RequestValidationError) -> str:
 
 
 async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
-    return error_response(exc.status_code, exc.code, exc.message)
+    return error_response(exc.status_code, exc.code, exc.message, details=exc.details)
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

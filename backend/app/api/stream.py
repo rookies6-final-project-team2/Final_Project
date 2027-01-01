@@ -87,7 +87,7 @@ async def stream(
     camera_id: Annotated[list[str] | None, Query()] = None,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ):
-    """S-01: event.created · event.updated · camera.status · ping."""
+    """S-01: event.created · event.updated · event.reviewed · dispatch.sent · dispatch.completed · camera.status · ping."""
     camera_ids = check_camera_ids(camera_id)
     return _response(hub_events(request.app.state.hub, last_event_id, camera_ids))
 

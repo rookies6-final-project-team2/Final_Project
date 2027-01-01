@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api.auth import router as auth_router
 from app.api.cameras import router as cameras_router
+from app.api.dispatches import assign_and_notify
+from app.api.dispatches import router as dispatches_router
 from app.api.errors import install_error_handlers
 from app.api.events import router as events_router
 from app.api.health import router as health_router
@@ -66,6 +68,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.playback = playback
     app.state.session_settings=session_settings
 
+    try:  # 재시작 전에 요원이 비었는데 배치하지 못한 출동
+        await assign_and_notify(engine, hub)
+    except Exception:
+        log.exception("기동 시 출동 배치 실패(다음 확정·완료 때 다시 배치)")
+
     tasks = [
         asyncio.create_task(
             run_subscriber(mqtt_settings, ingestor, publisher=roi_publisher), name="mqtt-subscriber"
@@ -95,5 +102,6 @@ app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(events_router)
 app.include_router(labels_router)
+app.include_router(dispatches_router)
 app.include_router(cameras_router)
 app.include_router(stream_router)
