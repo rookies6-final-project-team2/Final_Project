@@ -24,6 +24,7 @@ from app.api.errors import ApiError, invalid_parameter
 from app.playback.client import PlaybackError
 from app.playback.ranges import event_window
 from app.playback.service import Clip, load_clip
+from app.query.detections import get_event_detections
 from app.query.events import SORTS, EventFilters, get_event_detail, list_events
 
 log = logging.getLogger(__name__)
@@ -240,3 +241,43 @@ async def get_event(request: Request, event_id: str):
         clip = Clip("error")
     detail["clip"] = {**asdict(window), **asdict(clip), "url": None}
     return detail
+
+
+# ---------- E-03 이벤트 대상 검출 ----------
+
+
+class DetectionFrameItem(BaseModel):
+    ts: int
+    bbox: list[float] | None
+    conf: float | None
+
+
+class DetectionGap(BaseModel):
+    start_ts: int
+    end_ts: int
+
+
+class EventDetections(BaseModel):
+    event_id: str
+    width: int | None  # 검출 원본이 하나도 없으면 null
+    height: int | None
+    frames: list[DetectionFrameItem]
+    gaps: list[DetectionGap]
+
+
+@router.get("/events/{event_id}/detections", response_model=EventDetections)
+async def get_detections(
+    request: Request,
+    event_id: str,
+    step: Annotated[int, Query(ge=1)] = 1,
+):
+    """E-03 (API 설계서 7.3). 이벤트 대상 한 명의 재생 범위 bbox와 검출 공백. app/query/detections.py 참고."""
+    try:
+        key = uuid.UUID(event_id)
+    except ValueError:
+        raise invalid_parameter("event_id는 UUID 형식이어야 합니다.") from None
+    async with request.app.state.engine.connect() as conn:
+        body = await get_event_detections(conn, key, step)
+    if body is None:
+        raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+    return body

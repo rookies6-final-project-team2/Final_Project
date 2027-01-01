@@ -586,6 +586,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | A-04 | `POST /auth/session/renew` | 유효한 세션의 만료 시각 갱신(204) |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
 | E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`. 녹화 조회에 실패해도 200이고 `clip.status`가 `error` |
+| E-03 | `GET /events/{event_id}/detections` | 이벤트 대상 한 명의 재생 범위 bbox(`frames[]`: ts·bbox·conf, 안 보이면 null)와 검출 공백(`gaps[]`). 아래 "E-03 대상 검출". `step` 양의 정수(기본 1), 아니면 400, 없는 이벤트 404. 검출이 없어도 이벤트가 있으면 200 |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정과 엔진 적용 상태(`applied`) 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
@@ -629,6 +630,15 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | 403 `FORBIDDEN` | 로그인한 사용자에게 필요한 권한이 없음 |
 
 두 브라우저 프로필에서 같은 계정으로 차례로 로그인한 뒤 각각 A-03을 호출합니다. 먼저 로그인한 쪽은 401, 나중에 로그인한 쪽은 200이어야 합니다. 웹·앱 연동 시 401을 받은 쪽이 로그인 화면으로 돌아가는지도 확인합니다.
+
+### E-03 대상 검출
+
+- 재생 범위는 E-02와 같습니다(진입 10초 전 ~ 종료(진행 중이면 발생) 10초 후). Playback 시각 보정은 적용하지 않습니다(엔진 ts 기준).
+- 대상의 엔진 실행(`engine_run_id`)을 이벤트 start 프레임(같은 카메라, `ts = started_at`, objects에 이벤트 `track_id`)으로 찾고, 없으면 진입~발생 사이에서 대상이 있는 가장 가까운 프레임으로 찾습니다. 그 실행의 프레임만 쓰므로 엔진 재시작 뒤 같은 번호를 받은 다른 사람·다른 카메라의 박스는 나오지 않습니다. 대상 실행을 찾지 못하면 `frames` 빈 목록, `width`·`height` null, 범위 전체가 gap입니다.
+- `frame_seq` 순으로 읽고 ts가 이전보다 크지 않은 프레임(역순·중복)은 버립니다.
+- gap: 범위 시작~첫 프레임, 프레임 사이 간격 1초 초과 또는 `frame_seq` 건너뜀(저장 안 된 프레임), 마지막 프레임~범위 끝. 값은 `[이전 프레임 ts + 1, 다음 프레임 ts)`입니다.
+- `step`은 공백을 계산한 뒤 적용하고, 보임·안 보임이 바뀌는 프레임과 공백 앞뒤 프레임은 항상 남깁니다.
+- 원본(5일) 만료 뒤 `events.target_track`으로 복구하는 것은 S3 클립(#281)에서 붙입니다.
 
 ### E-01 쿼리
 
