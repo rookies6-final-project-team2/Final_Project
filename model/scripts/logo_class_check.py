@@ -1,4 +1,4 @@
-"""v7이 사건사고 영상의 화면 가장자리 로고를 어떤 클래스로 잡는지 확인 (WBS 4.9).
+"""v7이 사건사고 영상의 화면 가장자리 밝은 물체(처음에는 로고로 판단, IR 반사 나뭇잎 · 반사체)를 어떤 클래스로 잡는지 확인 (WBS 4.9).
 logo_frames.txt의 이미지를 conf 0.10으로 예측해, 화면 오른쪽 15% 안에 있는 박스의 클래스·conf를 센다.
   py -3.11 logo_class_check.py --weights <v7 best.pt> --list <logo_frames.txt>
 """
