@@ -284,7 +284,8 @@ function EventClipPlayer({
       : null
   const overlaySize =
     videoSize ??
-    (detections.data != null && detections.data.width > 0 && detections.data.height > 0
+    (detections.data?.width != null && detections.data.height != null &&
+    detections.data.width > 0 && detections.data.height > 0
       ? { width: detections.data.width, height: detections.data.height }
       : DEFAULT_VIDEO_SIZE)
   const elapsed = (currentTs ?? range.start_at) - range.start_at
