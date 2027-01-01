@@ -21,9 +21,9 @@ export interface DetectionGap {
 
 export interface EventDetections {
   event_id: string
-  /** 전달 영상 해상도 */
-  width: number
-  height: number
+  /** 전달 영상 해상도. 대상의 검출 원본이 하나도 없으면(만료·미저장) null (API 설계서 7.3) */
+  width: number | null
+  height: number | null
   frames: DetectionFrame[]
   gaps: DetectionGap[]
 }
