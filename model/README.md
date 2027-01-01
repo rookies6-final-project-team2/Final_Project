@@ -29,6 +29,9 @@ scripts/eval_night_2class.py        야간 2클래스 라벨로 평가 (4.9)
 scripts/dup_box_check.py            conf 0.10 오탐을 중복 / 그 밖으로 나누고 엔진 중복 필터 전후 비교 (4.9)
 scripts/logo_class_check.py         사건사고 영상 가장자리 로고를 어떤 클래스로 잡는지 확인 (4.9)
 scripts/missed_fall_check.py        한 지점에서 v6만 잡고 v7은 놓친 fall을 원인별로 나눔 (4.9)
+scripts/eval_relabel_candidates.py  평가셋 fall 중 경계 자세 후보와 확대 그림 (4.9)
+scripts/make_eval_v2.py             평가 라벨 v2 · v2b 사본 만들기 (4.9)
+scripts/eval_v2.py                  원본 · v2 · v2b 라벨로 모델 비교 평가 (4.9)
 scripts/extract_fp_candidates.py    교육장 카메라 녹화본에서 오탐 후보·사람 프레임을 뽑아 라벨링용 데이터로 저장
 tests/test_extract_fp_candidates.py 위 스크립트 시험 (모델 없이 실행)
 splits/night/split_cameras.csv       야간 지점 → split 배정 (v1·v2·v3 공통)
@@ -298,7 +301,7 @@ v6와 같은 조건에서 야간 데이터만 2클래스 라벨(누운 사람 fa
 
 - conf 0.10의 P가 내린 것은 사건사고 영상 화면 가장자리에 박힌 흰 로고를 사람으로 잡은 오탐 때문이다(R00003 · R00007). R00003을 빼면 야간 P는 v6와 같다. 로고는 모두 person으로 잡히고 fall은 0건이다
 - 교육장 실물 카메라에는 로고가 없다. 시연 가상 카메라가 R00007 영상을 쓰면 반복 영상을 만들 때 로고 자리를 가린다
-- 사건사고 R00006 · R00007 fall R이 0.04~0.06 내렸다. R00006에서 v6만 잡은 fall 68개 중 31개는 쪼그려 앉은 자세를 v7이 person으로 낸 것이고, 21개는 fall 박스 위치만 어긋났다. 누운 쓰러짐은 둘 다 잡는다(`scripts/missed_fall_check.py`, summary.md 6절)
+- 사건사고 R00006 · R00007 fall R이 0.04~0.06 내렸다. R00006에서 v6만 잡은 fall 68개 중 31개는 쪼그려 앉은 자세를 v7이 person으로 낸 것이고, 21개는 fall 박스 위치만 어긋났다(summary.md 6절). 평가셋의 경계 자세 fall 272개를 person으로 고친 평가 라벨 v2로 다시 비교해도 순위는 같았다(val은 v6, test는 v7 우세, R00006 R 0.809 → 0.748, summary.md 7절, `eval_labels_v2/`)
 - 시연 모델은 v4를 유지하고, v7은 fall 클래스를 엔진에 붙일 때의 후보로 둔다. 1/9 멘토링에서 bbox 비율 규칙과 비교한다
 
 ## 가중치 위치·버전
