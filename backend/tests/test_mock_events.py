@@ -96,7 +96,7 @@ def test_leaving_is_closed_but_waiting_for_review():
 
 def test_intrusion_time_and_recording_gap():
     event = sample(1)
-    assert event["review"] == {"status": "WAITING", "reviewed_at": None, "reviewed_by": None}
+    assert event["review"] == {"status": "WAITING", "reviewed_at": None, "reviewed_by": None, "reviewed_by_name": None}
     assert event["dispatch"] is event["clip_assessment"] is None
     event = sample(3)
     origin = event["entered_at"] - 16_500

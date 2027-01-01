@@ -21,12 +21,15 @@ from typing import Any
 from sqlalchemy import BigInteger, Text, Uuid, and_, false, func, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.db.models import Camera, Dispatch, Event
+from app.db.models import Camera, Dispatch, Event, Operator
 from app.ingest.events import review_status_of
 
 E = Event.__table__
 C = Camera.__table__
 D = Dispatch.__table__
+# E-02 표시용 이름 (reviewed_by·assignee 는 user_id)
+REVIEWER = Operator.__table__.alias("reviewer")
+ASSIGNEE = Operator.__table__.alias("assignee")
 
 
 @dataclass
@@ -251,7 +254,8 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
             "dispatch_id": row.dispatch_id,
             "status": row.dispatch_status,
             "event_ids": event_ids,
-            "assignee": None,  # 요원 배치 계산은 2차
+            "assignee": row.assigned_responder_id,  # 배치 전에는 null
+            "assignee_name": row.assignee_name,
             "assigned_at": row.assigned_at,
             "sent_at": row.sent_at,
             "completed_at": row.completed_at,
@@ -298,6 +302,7 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
         "review": {
             "status": review_status_of(row.reviewed_at, row.dispatch_id),
             "reviewed_by": row.reviewed_by,
+            "reviewed_by_name": row.reviewed_by_name,
             "reviewed_at": row.reviewed_at,
         },
         "dispatch": dispatch,
@@ -331,9 +336,12 @@ async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[s
             E.c.clip_status,
             E.c.clip_result,
             E.c.reviewed_by,
+            REVIEWER.c.name.label("reviewed_by_name"),
             E.c.reviewed_at,
             E.c.dispatch_id,
             D.c.dispatch_status,
+            D.c.assigned_responder_id,
+            ASSIGNEE.c.name.label("assignee_name"),
             D.c.assigned_at,
             D.c.sent_at,
             D.c.completed_at,
@@ -345,9 +353,10 @@ async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[s
             E.c.labeled_at,
         )
         .select_from(
-            E.outerjoin(C, C.c.camera_id == E.c.camera_id).outerjoin(
-                D, D.c.dispatch_id == E.c.dispatch_id
-            )
+            E.outerjoin(C, C.c.camera_id == E.c.camera_id)
+            .outerjoin(D, D.c.dispatch_id == E.c.dispatch_id)
+            .outerjoin(REVIEWER, REVIEWER.c.user_id == E.c.reviewed_by)
+            .outerjoin(ASSIGNEE, ASSIGNEE.c.user_id == D.c.assigned_responder_id)
         )
         .where(E.c.event_id == event_id)
     )

@@ -592,7 +592,11 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | L-01 | `PUT /events/{event_id}/label` | 관제 라벨 저장. 다시 보내면 덮어씀. `PERSON`에 온 `false_positive_type`은 버리고 null로 저장. 오탐인데 종류가 없거나 값이 잘못되면 400 `INVALID_PARAMETER`, 없는 이벤트는 404 `EVENT_NOT_FOUND` |
 | L-01 | `DELETE /events/{event_id}/label` | 관제 라벨 삭제. 204(라벨이 없어도 204) |
 | L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. 근거 프레임 업로드 전까지 `snapshot`은 null |
-| S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
+| D-01 | `POST /dispatches` | 관제(`require_operator`). `{"event_ids":[...]}` 출동 확정 후 빈 출동 요원 자동 배치. 새 확정 201, 같은 목록 재시도 200. 다른 출동에 속한 이벤트가 섞이면 409 `ALREADY_DISPATCHED`(`details.items`), 출동 안 함인 이벤트가 섞이면 409 `ALREADY_REVIEWED`(`details.event_ids`), 없는 이벤트 404 `EVENT_NOT_FOUND`(`details.event_ids`) |
+| D-02 | `POST /events/reject` | 관제. 출동 안 함. 전부 저장하거나 전부 저장하지 않음. 출동 확정된 이벤트가 섞이면 409 `ALREADY_REVIEWED`(`details.event_ids`), 이미 출동 안 함인 이벤트는 기존 값 유지(200) |
+| D-03 | `GET /dispatches` | 출동 요원(`require_responder`). 본인에게 배치된 SENT·COMPLETED 출동, 발송 최신순. `status`·`cursor`·`size` |
+| D-04 | `POST /dispatches/{dispatch_id}/complete` | 배치된 출동 요원 본인. SENT → COMPLETED. 다시 호출하면 기존 값 200, 발송 전 409 `DISPATCH_NOT_SENT`, 다른 요원 403, 없으면 404 `DISPATCH_NOT_FOUND`. 완료 뒤 대기 출동을 배치 |
+| S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`event.reviewed`·`dispatch.sent`·`dispatch.completed`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
 
 ### 로그인·권한 및 세션 정책 (3.27)
@@ -692,7 +696,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 
 ### S-01 알림 규칙
 
-- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료, 관제 라벨 저장·삭제) = event_id, updated_at, priority. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
+- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료, 관제 라벨 저장·삭제, 출동 배치·완료) = event_id, updated_at, priority. `event.reviewed`(출동 확정·출동 안 함) = event_id, review_status, dispatch_id, updated_at. `dispatch.sent` = dispatch_id, event_ids, status, assignee, assignee_name, sent_at. `dispatch.completed` = dispatch_id, event_ids, status, assignee, assignee_name, completed_at. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
 - 저장 트랜잭션이 커밋된 뒤 알립니다. 알림을 받고 E-01을 조회하면 그 값이 보입니다.
 - SSE id는 백엔드 시작 시각(epoch ms)부터 1씩 늘어납니다. 최근 1000건을 메모리 버퍼에 두고, `Last-Event-ID`로 재연결하면 그 다음 것부터 다시 보냅니다. 버퍼 밖(오래 끊김·백엔드 재시작)이면 다시 보내지 않고 새 메시지부터 보냅니다.
 - `camera.status`는 status를 받을 때마다 보내지만, 버퍼(재전송 대상)에는 카메라 state가 바뀐 것만 id를 붙여 넣습니다. state가 같은 status와 ping은 id 없이 보냅니다.
@@ -700,6 +704,16 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 - 모르는 열거값이 있는 MQTT 메시지는 저장만 하고 알리지 않습니다(E-01에는 나옴).
 - 구독자 큐는 100건입니다. 넘치면 그 연결만 끊고, 브라우저 EventSource가 `Last-Event-ID`로 다시 붙어 버퍼에서 이어 받습니다. 10초 안에 보내지 못하는 연결도 끊습니다.
 - 서버를 끄면 열린 SSE 연결을 먼저 닫고 종료합니다(남은 detections 저장이 빠지지 않음).
+
+### 출동 배치 규칙 (D-01·D-04)
+
+- 출동 1건에 출동 요원 1명. 미완료(PROCESSING·SENT) 출동이 없는 RESPONDER 중 배치 이력이 없는 요원 → 가장 오래 전에 배치된 요원 순으로 고릅니다. 출동은 확정이 빠른 순으로 배치합니다.
+- 빈 요원이 없으면 `PENDING`·`assignee` null로 두고, 요원이 완료하거나 다음 확정이 있을 때 다시 배치합니다. 백엔드를 켤 때도 한 번 배치합니다.
+- 배치는 트랜잭션 advisory lock으로 한 번에 하나씩만 돌아 같은 요원이 두 출동에 배치되지 않습니다. 확정·출동 안 함은 고른 이벤트 행을 잠그고 한 트랜잭션에서 처리합니다.
+- 푸시(P-01)가 아직 없어 배치와 동시에 `SENT`·`sent_at`을 기록하고 SSE `dispatch.sent`만 보냅니다(`PROCESSING`은 푸시를 붙일 때 사용). 인상착의 호출(VLM)도 아직 없어 `appearance_status`는 null입니다.
+- 판단은 한 번만 합니다(화면설계서 W-03 "판단 완료 후에는 변경할 수 없습니다"). 출동 안 함 → 출동(D-01), 출동 → 출동 안 함(D-02) 모두 409 `ALREADY_REVIEWED`이고 아무것도 저장하지 않습니다.
+- `reviewed_by`·`assignee`는 user_id이고, 화면 표시용 이름은 `reviewed_by_name`·`assignee_name`입니다(D-01·D-02 응답, E-02 `review`·`dispatch`, `dispatch.sent`·`dispatch.completed`). 계정이 없거나 배치 전이면 null
+- S-01 인증·역할 필터(#272) 전이라 `dispatch.*`는 모든 구독자에게 갑니다.
 
 ### 웹 재연결 절차 (S-01)
 
@@ -717,7 +731,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 
 ### 오류 본문
 
-모든 오류는 `{"error":{"code":"...","message":"..."}}`입니다. 잘못된 쿼리 400 `INVALID_PARAMETER`, 없는 경로 404 `NOT_FOUND`, 허용하지 않는 메서드 405 `METHOD_NOT_ALLOWED`, 처리되지 않은 오류 500 `INTERNAL_ERROR`(내용은 로그에만)입니다.
+모든 오류는 `{"error":{"code":"...","message":"..."}}`입니다. 충돌 대상처럼 추가 정보가 있으면 `error.details`에 담습니다(D-01·D-02 409, 404). 잘못된 쿼리 400 `INVALID_PARAMETER`, 없는 경로 404 `NOT_FOUND`, 허용하지 않는 메서드 405 `METHOD_NOT_ALLOWED`, 처리되지 않은 오류 500 `INTERNAL_ERROR`(내용은 로그에만)입니다.
 
 ### 확인 (Git Bash)
 
