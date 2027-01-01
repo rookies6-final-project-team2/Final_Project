@@ -169,6 +169,10 @@ async def post_dispatch(
         raise ApiError(
             409, "ALREADY_DISPATCHED", "이미 다른 출동에 속한 이벤트가 있습니다.", {"items": exc.items}
         ) from None
+    except AlreadyReviewed as exc:
+        raise ApiError(
+            409, "ALREADY_REVIEWED", "이미 출동 안 함으로 처리된 이벤트가 있습니다.", {"event_ids": exc.event_ids}
+        ) from None
 
     if not result.created:
         response.status_code = 200

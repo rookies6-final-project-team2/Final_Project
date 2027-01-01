@@ -253,13 +253,18 @@ def test_reject_all_or_nothing():
     run_dispatch(fn)
 
 
-def test_rejected_event_can_be_dispatched_later():
+def test_rejected_event_cannot_be_dispatched():
     async def fn(c: Ctx, users: Users, sub):
         a = await c.add_event(1, T0 + 1)
+        b = await c.add_event(2, T0 + 2)
         await reject(c, a)
-        res = await dispatch(c, a)
-        assert res.status_code == 201
-        assert (await c.get(f"/api/v1/events/{a}")).json()["review"]["status"] == "DISPATCHED"
+        drain(sub)
+        e = error(await dispatch(c, b, a), 409, "ALREADY_REVIEWED")
+        assert e["details"] == {"event_ids": [a]}
+        # 아무것도 저장하지 않음
+        assert (await c.get(f"/api/v1/events/{a}")).json()["review"]["status"] == "REJECTED"
+        assert (await c.get(f"/api/v1/events/{b}")).json()["review"]["status"] == "WAITING"
+        assert drain(sub) == []
 
     run_dispatch(fn)
 

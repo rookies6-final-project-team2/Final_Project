@@ -592,7 +592,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | L-01 | `PUT /events/{event_id}/label` | 관제 라벨 저장. 다시 보내면 덮어씀. `PERSON`에 온 `false_positive_type`은 버리고 null로 저장. 오탐인데 종류가 없거나 값이 잘못되면 400 `INVALID_PARAMETER`, 없는 이벤트는 404 `EVENT_NOT_FOUND` |
 | L-01 | `DELETE /events/{event_id}/label` | 관제 라벨 삭제. 204(라벨이 없어도 204) |
 | L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. 근거 프레임 업로드 전까지 `snapshot`은 null |
-| D-01 | `POST /dispatches` | 관제(`require_operator`). `{"event_ids":[...]}` 출동 확정 후 빈 출동 요원 자동 배치. 새 확정 201, 같은 목록 재시도 200. 다른 출동에 속한 이벤트가 섞이면 409 `ALREADY_DISPATCHED`(`details.items`), 없는 이벤트 404 `EVENT_NOT_FOUND`(`details.event_ids`) |
+| D-01 | `POST /dispatches` | 관제(`require_operator`). `{"event_ids":[...]}` 출동 확정 후 빈 출동 요원 자동 배치. 새 확정 201, 같은 목록 재시도 200. 다른 출동에 속한 이벤트가 섞이면 409 `ALREADY_DISPATCHED`(`details.items`), 출동 안 함인 이벤트가 섞이면 409 `ALREADY_REVIEWED`(`details.event_ids`), 없는 이벤트 404 `EVENT_NOT_FOUND`(`details.event_ids`) |
 | D-02 | `POST /events/reject` | 관제. 출동 안 함. 전부 저장하거나 전부 저장하지 않음. 출동 확정된 이벤트가 섞이면 409 `ALREADY_REVIEWED`(`details.event_ids`), 이미 출동 안 함인 이벤트는 기존 값 유지(200) |
 | D-03 | `GET /dispatches` | 출동 요원(`require_responder`). 본인에게 배치된 SENT·COMPLETED 출동, 발송 최신순. `status`·`cursor`·`size` |
 | D-04 | `POST /dispatches/{dispatch_id}/complete` | 배치된 출동 요원 본인. SENT → COMPLETED. 다시 호출하면 기존 값 200, 발송 전 409 `DISPATCH_NOT_SENT`, 다른 요원 403, 없으면 404 `DISPATCH_NOT_FOUND`. 완료 뒤 대기 출동을 배치 |
@@ -711,7 +711,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 - 빈 요원이 없으면 `PENDING`·`assignee` null로 두고, 요원이 완료하거나 다음 확정이 있을 때 다시 배치합니다. 백엔드를 켤 때도 한 번 배치합니다.
 - 배치는 트랜잭션 advisory lock으로 한 번에 하나씩만 돌아 같은 요원이 두 출동에 배치되지 않습니다. 확정·출동 안 함은 고른 이벤트 행을 잠그고 한 트랜잭션에서 처리합니다.
 - 푸시(P-01)가 아직 없어 배치와 동시에 `SENT`·`sent_at`을 기록하고 SSE `dispatch.sent`만 보냅니다(`PROCESSING`은 푸시를 붙일 때 사용). 인상착의 호출(VLM)도 아직 없어 `appearance_status`는 null입니다.
-- 출동 안 함이었던 이벤트를 다시 출동 확정하면 출동 확정으로 바뀝니다(`reviewed_by`·`reviewed_at` 새 값).
+- 판단은 한 번만 합니다(화면설계서 W-03 "판단 완료 후에는 변경할 수 없습니다"). 출동 안 함 → 출동(D-01), 출동 → 출동 안 함(D-02) 모두 409 `ALREADY_REVIEWED`이고 아무것도 저장하지 않습니다.
 - `reviewed_by`·`assignee`는 user_id이고, 화면 표시용 이름은 `reviewed_by_name`·`assignee_name`입니다(D-01·D-02 응답, E-02 `review`·`dispatch`, `dispatch.sent`·`dispatch.completed`). 계정이 없거나 배치 전이면 null
 - S-01 인증·역할 필터(#272) 전이라 `dispatch.*`는 모든 구독자에게 갑니다.
 

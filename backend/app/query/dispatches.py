@@ -47,7 +47,7 @@ class AlreadyDispatched(Exception):
 
 
 class AlreadyReviewed(Exception):
-    """D-02: 출동 확정된 이벤트가 섞임."""
+    """D-01: 출동 안 함인 이벤트가 섞임 / D-02: 출동 확정된 이벤트가 섞임. 판단은 한 번만(화면설계서 W-03)."""
 
     def __init__(self, event_ids: list[str]) -> None:
         super().__init__(event_ids)
@@ -182,6 +182,9 @@ async def confirm_dispatch(
                 assert dispatch is not None
                 return ConfirmResult(False, dispatch)
         raise AlreadyDispatched([{"event_id": str(r.event_id), "dispatch_id": r.dispatch_id} for r in dispatched])
+    rejected = [str(r.event_id) for r in rows if r.reviewed_at is not None]
+    if rejected:  # 출동 안 함은 되돌리지 않는다(웹도 판단 완료 후 변경 불가)
+        raise AlreadyReviewed(rejected)
 
     dispatch_id = str(uuid.uuid4())
     await conn.execute(
@@ -189,7 +192,6 @@ async def confirm_dispatch(
             dispatch_id=dispatch_id, reviewed_by=user_id, reviewed_at=now, dispatch_status="PENDING", updated_at=now
         )
     )
-    # 출동 안 함이었던 이벤트도 관제 요원이 다시 고르면 출동 확정으로 바꾼다(reviewed_* 를 새 값으로)
     await conn.execute(
         update(E)
         .where(E.c.event_id.in_(keys))
