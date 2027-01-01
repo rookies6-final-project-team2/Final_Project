@@ -27,6 +27,7 @@ engine/
 │  ├─ rules/            # 판정 규칙 모듈 (docs/interface/rule_module.md)
 │  ├─ mqtt_messages.py  # MQTT 메시지 만들기 (detections · events · status · offline)
 │  ├─ mqtt_publisher.py # 카메라별 연결 1개로 MQTT 발행, LWT 등록, ROI 설정 구독
+│  ├─ snapshot_store.py # 근거 프레임 JPEG 저장 (SNAPSHOT_DIR)
 │  └─ publish_demo.py   # samples 로 발행기를 돌려 보는 데모 (통합 확인용)
 ├─ tests/               # pytest (engine/ 에서 python -m pytest tests -q)
 ├─ tools/
@@ -72,6 +73,7 @@ docker compose run --rm gst-engine python3 /app/rtsp_receiver.py
 | `ROI_CONFIG_PATH` | compose: `/config/roi/roi_cam1.json` | cam1 ROI 설정 파일(규격서 3.4). compose가 `docs/interface/samples`를 `/config/roi`에 읽기 전용으로 마운트. 낮 시험은 `/config/roi/roi_cam1_demo.json`, 시연 영상(`compose.demo.yaml`)은 `/config/roi/roi_cam1_trespass03.json` |
 | `RTSP_URL_CAM2` ~ `RTSP_URL_CAM8` | (비움) | cam2~cam8 주소(선택). 값이 있는 카메라만 번호 순으로 수신하고, 중간 번호가 비어도 건너뛴다(예: CAM2 없이 CAM3만 → cam1 · cam3). 교육장 카메라는 cam3(출입구) · cam4(실내) |
 | `ROI_CONFIG_PATH_CAM2` ~ `_CAM8` | (비움) | 카메라별 초기 파일. 비우면 유효한 MQTT 설정을 받기 전까지 판정 없이 detections · status만 발행 |
+| `SNAPSHOT_DIR` | compose: `/snapshots` | 근거 프레임 저장 폴더. 이벤트 start 프레임을 `{camera_id}/{event_id}.jpg`(JPEG 품질 90)로 저장. 비우면 저장하지 않고 snapshot null. 로컬 compose는 `snapshots` 볼륨을 backend와 같이 씀(`.env`의 `ENGINE_SNAPSHOT_DIR`) |
 
 MQTT 발행과 구독은 아래 환경변수 표의 연결 설정을 공유한다.
 
@@ -152,7 +154,7 @@ MQTT 메시지 규격서 2.1 · 2.2 · 3.1~3.4 · 4.1 · 4.2절과 [메시지 �
   - 근거: 팀 GPU 서버 RTX 4060 Ti, 시연 구성(cam1 · cam2 동시)에서 둘 다 `fps_infer` 15.0(송출 15fps 전 프레임), `infer_ms_avg` 11.1 · 14.6ms, 엔진 VRAM 508MiB(infra/gpu-server/README.md 9-4, PR #162). VRAM · 처리량 모두 여유가 있어 공유 · 직렬화로 얻을 것이 없다
   - 모델 객체 하나를 두 스레드가 같이 쓰지 않는다(ultralytics 추론 객체는 스레드 안전하지 않음). 공유가 필요해지면 추론 구간에 잠금을 걸어 직렬화한다
   - 다시 볼 조건: 카메라를 4대로 늘리거나, `fps_infer`가 15 아래로 떨어질 때(장시간 값은 WBS 5.3 반복 확인 12/17~18에서 확인)
-- events: start에만 `frame_objects`(그 프레임 objects 전체). `snapshot`은 1차에서 저장하지 않아 항상 null
+- events: start에만 `frame_objects`(그 프레임 objects 전체)와 `snapshot`. `snapshot`은 start 프레임을 `SNAPSHOT_DIR/{camera_id}/{event_id}.jpg`로 저장한 뒤 `{ts, path}`(규격서 3.2). `SNAPSHOT_DIR`이 없거나 저장에 실패하면 null이고 이벤트는 그대로 발행
 - status는 5초마다 발행한다. `state`, `config_source`, `config_version`, `last_error` 중 하나라도 직전 발행값과 다르면 다음 1초 tick에 발행한다. `online`은 이번 RTSP 연결에서 첫 프레임을 받은 상태이며 그 전과 재연결 대기 중에는 `reconnecting`이다.
 - 최근 5초의 `fps_in`(수신) · `fps_infer`(처리) · `delay_ms_avg`(ntp 프레임의 recv_ts − ts) · `infer_ms_avg`를 집계한다. 활성 이벤트 수(`active_events`)와 설정 출처·버전·오류는 같은 시점에 읽는다.
 - 정상 종료: 작업 스레드 정지 → `RuleEngine.close_all(마지막 처리 프레임 ts, "engine_stop")` 결과 발행 → `pub.close()`(offline이 마지막). 카메라끼리는 동시에 닫음

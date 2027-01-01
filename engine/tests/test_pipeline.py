@@ -94,12 +94,13 @@ def person(bbox=IN_STORE, track_id=7, conf=0.9):
     return {"track_id": track_id, "class": "person", "conf": conf, "bbox": list(bbox)}
 
 
-def make(roi_path=DEMO_ROI, objects_at=None, cam="cam1"):
+def make(roi_path=DEMO_ROI, objects_at=None, cam="cam1", snapshot_store=None):
     clock = Clock()
     adapter = FakeAdapter(objects_at)
     pub = FakePublisher()
     pipe = CameraPipeline(cam, RUN_ID, adapter, pub, load_roi_setup(cam, roi_path),
-                          model=FakeAdapter.MODEL_ID, engine_version="test", clock=clock, wall_ms=lambda: 42)
+                          model=FakeAdapter.MODEL_ID, engine_version="test", clock=clock, wall_ms=lambda: 42,
+                          snapshot_store=snapshot_store)
     return pipe, adapter, pub, clock
 
 
@@ -147,12 +148,50 @@ def test_intrusion_events_in_order_and_frame_objects_only_on_start():
         {"track_id": 7, "class": "person", "conf": 0.9, "bbox": IN_STORE, "roi_ids": ["roi-store", "roi-full"]}
     ]
     assert update["frame_objects"] is None and end["frame_objects"] is None
-    assert all(e["snapshot"] is None for e in events)  # 1차는 snapshot 저장 안 함
+    assert all(e["snapshot"] is None for e in events)  # SNAPSHOT_DIR 없음(저장소 없음) → null
     assert {(e["config_source"], e["config_version"]) for e in events} == {("file", 2)}
     assert end["end_reason"] == "condition_cleared"
     # 이벤트는 그 프레임의 detections 뒤에 발행
     kinds = [k for k, _m in pub.calls]
     assert kinds.index("event") > kinds.index("detections")
+
+
+# ---------- 근거 프레임 (규격서 3.2) ----------
+class FakeStore:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.saved = []
+
+    def save(self, camera_id, event_id, ts, bgr):
+        if self.fail:
+            raise OSError("disk full")
+        self.saved.append((camera_id, event_id, ts, bgr.shape))
+        return {"ts": ts, "path": f"{camera_id}/{event_id}.jpg"}
+
+
+def _intrusion(store):
+    def objects_at(ts):
+        return [person(IN_STORE if ts <= T0 + 7000 else OUTSIDE)]
+
+    pipe, _adapter, pub, _clock = make(objects_at=objects_at, snapshot_store=store)
+    play(pipe, T0, T0 + 10000)
+    return pub.of("event")
+
+
+def test_snapshot_saved_only_on_start_with_start_frame():
+    store = FakeStore()
+    start, update, end = _intrusion(store)
+    assert len(store.saved) == 1
+    cam, event_id, ts, shape = store.saved[0]
+    assert (cam, event_id, ts, shape) == ("cam1", start["event_id"], start["ts"], (720, 1280, 3))
+    assert start["snapshot"] == {"ts": start["ts"], "path": f"cam1/{start['event_id']}.jpg"}
+    assert update["snapshot"] is None and end["snapshot"] is None
+
+
+def test_snapshot_failure_still_publishes_start_with_null():
+    start, update, end = _intrusion(FakeStore(fail=True))
+    assert start["state"] == "start" and start["snapshot"] is None
+    assert start["frame_objects"] is not None
 
 
 # ---------- ROI 설정 ----------

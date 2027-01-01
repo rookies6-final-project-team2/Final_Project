@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.db.models import Event
+from app.snapshots import snapshot_ref
 from app.query.events import EventFilters, SortSpec, _cursor_keys, _keyset, _order_by, where_clauses
 
 E = Event.__table__
@@ -81,7 +82,7 @@ def _to_item(row) -> dict[str, Any]:
         "memo": row.label_memo,
         "labeled_by": row.labeled_by,
         "labeled_at": row.labeled_at,
-        "snapshot": None,  # 근거 프레임이 S3에 올라온 뒤 채운다
+        "snapshot": snapshot_ref(row.vlm_input),  # {ts, path}. path는 API에서 url로 바꿈
         "bbox": (row.vlm_input or {}).get("bbox"),
         "quick_status": row.quick_status,
         "vlm_is_false_positive": result.get("is_false_positive"),

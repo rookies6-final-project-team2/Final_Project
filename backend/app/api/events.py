@@ -7,7 +7,7 @@
 - 1차에는 VLM·출동·라벨이 없어 quick_status·clip_status·priority는 저장값, 나머지는 null이다.
 
 E-02 GET /api/v1/events/{event_id} 이벤트 상세 (API 설계서 7.2). clip은 Playback 녹화 구간이고
-clip.url(S3)과 snapshot은 아직 null이다. 녹화 조회에 실패해도 나머지 정보는 응답하고 clip.status만 error로 둔다.
+clip.url(S3)은 아직 null이다. snapshot은 엔진이 start 때 저장한 근거 프레임이고 없으면 null이다(app/snapshots.py). 녹화 조회에 실패해도 나머지 정보는 응답하고 clip.status만 error로 둔다.
 """
 
 import logging
@@ -21,10 +21,12 @@ from pydantic import BaseModel
 
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, invalid_parameter
+from app.api.snapshots import snapshot_settings
 from app.playback.client import PlaybackError
 from app.playback.ranges import event_window
 from app.playback.service import Clip, load_clip
 from app.query.events import SORTS, EventFilters, get_event_detail, list_events
+from app.snapshots import with_url
 
 log = logging.getLogger(__name__)
 
@@ -228,6 +230,7 @@ async def get_event(request: Request, event_id: str):
         detail = await get_event_detail(conn, key)
     if detail is None:
         raise ApiError(404, "EVENT_NOT_FOUND", "해당 이벤트가 없습니다.")
+    detail["snapshot"] = with_url(detail["snapshot"], snapshot_settings(request))
 
     # 녹화 반영을 최대 2초 기다릴 수 있어 DB 연결을 반환한 뒤 조회한다.
     window = event_window(detail["entered_at"], detail["started_at"], detail["ended_at"])
