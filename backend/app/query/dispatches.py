@@ -23,6 +23,9 @@ D = Dispatch.__table__
 E = Event.__table__
 O = Operator.__table__
 C = Camera.__table__
+# 응답 표시용 이름 (reviewed_by·assignee 는 user_id)
+REVIEWER = O.alias("reviewer")
+ASSIGNEE = O.alias("assignee")
 
 # pg_advisory_xact_lock 키 (배치 직렬화용, 다른 용도와 겹치지 않는 임의 값)
 ASSIGN_LOCK_KEY = 7_310_001
@@ -104,10 +107,14 @@ class AssignedDispatch:
 async def _lock_events(conn: AsyncConnection, keys: list[uuid.UUID]):
     """고른 이벤트를 event_id 순으로 잠근다(교착 방지). 없는 event_id 가 있으면 EventsNotFound."""
     stmt = (
-        select(E.c.event_id, E.c.camera_id, E.c.priority, E.c.dispatch_id, E.c.reviewed_by, E.c.reviewed_at)
+        select(
+            E.c.event_id, E.c.camera_id, E.c.priority, E.c.dispatch_id, E.c.reviewed_by, E.c.reviewed_at,
+            REVIEWER.c.name.label("reviewed_by_name"),
+        )
+        .select_from(E.outerjoin(REVIEWER, REVIEWER.c.user_id == E.c.reviewed_by))
         .where(E.c.event_id.in_(keys))
         .order_by(E.c.event_id)
-        .with_for_update()
+        .with_for_update(of=E)
     )
     rows = (await conn.execute(stmt)).all()
     found = {r.event_id for r in rows}
@@ -128,7 +135,16 @@ async def _event_refs(conn: AsyncConnection, dispatch_id: str) -> list[EventRef]
 
 async def get_dispatch(conn: AsyncConnection, dispatch_id: str) -> dict[str, Any] | None:
     """D-01 응답 형식의 출동. 없으면 None."""
-    row = (await conn.execute(select(D).where(D.c.dispatch_id == dispatch_id))).first()
+    stmt = (
+        select(D, REVIEWER.c.name.label("reviewed_by_name"), ASSIGNEE.c.name.label("assignee_name"))
+        .select_from(
+            D.outerjoin(REVIEWER, REVIEWER.c.user_id == D.c.reviewed_by).outerjoin(
+                ASSIGNEE, ASSIGNEE.c.user_id == D.c.assigned_responder_id
+            )
+        )
+        .where(D.c.dispatch_id == dispatch_id)
+    )
+    row = (await conn.execute(stmt)).first()
     if row is None:
         return None
     refs = await _event_refs(conn, dispatch_id)
@@ -137,8 +153,10 @@ async def get_dispatch(conn: AsyncConnection, dispatch_id: str) -> dict[str, Any
         "event_ids": [r.event_id for r in refs],
         "status": row.dispatch_status,
         "reviewed_by": row.reviewed_by,
+        "reviewed_by_name": row.reviewed_by_name,
         "reviewed_at": row.reviewed_at,
         "assignee": row.assigned_responder_id,
+        "assignee_name": row.assignee_name,
         "assigned_at": row.assigned_at,
         "sent_at": row.sent_at,
         "completed_at": row.completed_at,
@@ -185,7 +203,9 @@ async def confirm_dispatch(
 # ---------- D-02 출동 안 함 ----------
 
 
-async def reject_events(conn: AsyncConnection, keys: list[uuid.UUID], user_id: str, now: int) -> RejectResult:
+async def reject_events(
+    conn: AsyncConnection, keys: list[uuid.UUID], user_id: str, user_name: str | None, now: int
+) -> RejectResult:
     rows = await _lock_events(conn, keys)
     dispatched = [str(r.event_id) for r in rows if r.dispatch_id is not None]
     if dispatched:
@@ -207,6 +227,7 @@ async def reject_events(conn: AsyncConnection, keys: list[uuid.UUID], user_id: s
             "event_id": str(key),
             "review_status": "REJECTED",
             "reviewed_by": user_id if changed else r.reviewed_by,
+            "reviewed_by_name": user_name if changed else r.reviewed_by_name,
             "reviewed_at": now if changed else r.reviewed_at,
         })
     changed_refs = [EventRef(str(r.event_id), r.camera_id, r.priority) for r in todo]

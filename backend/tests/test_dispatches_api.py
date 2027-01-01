@@ -121,17 +121,25 @@ def test_confirm_assigns_responder_and_notifies():
         body = res.json()
         assert sorted(body["event_ids"]) == sorted([a, b])
         assert body["status"] == "SENT" and body["reviewed_by"] == users.operator["user_id"]
+        assert body["reviewed_by_name"] == "관제"
+        names = {users.r1["user_id"]: "요원1", users.r2["user_id"]: "요원2"}
+        assert body["assignee_name"] == names[body["assignee"]]
         assert body["assignee"] in (users.r1["user_id"], users.r2["user_id"])
         assert body["assigned_at"] == body["sent_at"] and body["completed_at"] is None
         assert body["appearance_status"] is None
 
-        kinds = [k for k, _ in drain(sub)]
+        events = drain(sub)
+        kinds = [k for k, _ in events]
         assert kinds.count("event.reviewed") == 2 and kinds.count("dispatch.sent") == 1
         assert kinds.index("dispatch.sent") > kinds.index("event.reviewed")
 
         detail = (await c.get(f"/api/v1/events/{a}")).json()
         assert detail["review"]["status"] == "DISPATCHED"
         assert detail["dispatch"]["assignee"] == body["assignee"]
+        assert detail["dispatch"]["assignee_name"] == body["assignee_name"]
+        assert detail["review"]["reviewed_by_name"] == "관제"
+        sent = [d for k, d in events if k == "dispatch.sent"][0]
+        assert (sent["assignee"], sent["assignee_name"]) == (body["assignee"], body["assignee_name"])
         item = next(i for i in (await c.events())["items"] if i["event_id"] == a)
         assert (item["dispatch_id"], item["dispatch_status"]) == (body["dispatch_id"], "SENT")
 
@@ -223,7 +231,8 @@ def test_reject_all_or_nothing():
         items = res.json()["items"]
         assert [i["event_id"] for i in items] == [a, b, old]
         assert items[0]["reviewed_by"] == users.operator["user_id"] and items[0]["review_status"] == "REJECTED"
-        assert (items[2]["reviewed_by"], items[2]["reviewed_at"]) == (None, T0 + 10)  # 기존 값 유지
+        assert items[0]["reviewed_by_name"] == "관제"
+        assert (items[2]["reviewed_by"], items[2]["reviewed_by_name"], items[2]["reviewed_at"]) == (None, None, T0 + 10)
         reviewed = [d for k, d in drain(sub) if k == "event.reviewed"]
         assert sorted(d["event_id"] for d in reviewed) == sorted([a, b])
         assert all(d["review_status"] == "REJECTED" and d["dispatch_id"] is None for d in reviewed)

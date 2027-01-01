@@ -396,7 +396,9 @@ def test_detail_intrusion_fields():
             "status": "recording", "segments": [], "gaps": [], "url": None,
         }  # fmt: skip
         assert body["suspected_false_positive"] is False
-        assert body["review"] == {"status": "WAITING", "reviewed_by": None, "reviewed_at": None}
+        assert body["review"] == {
+            "status": "WAITING", "reviewed_by": None, "reviewed_by_name": None, "reviewed_at": None,
+        }  # fmt: skip
 
     run(fn)
 
@@ -434,16 +436,18 @@ def test_detail_review_rejected_and_dispatch():
     async def fn(c: Ctx):
         rejected = await c.add_event(1, T0 + 1, reviewed_at=T0 + 50)
         assert (await _detail(c, rejected))["review"] == {
-            "status": "REJECTED", "reviewed_by": None, "reviewed_at": T0 + 50,
+            "status": "REJECTED", "reviewed_by": None, "reviewed_by_name": None, "reviewed_at": T0 + 50,
         }  # fmt: skip
 
         d = await c.add_dispatch("SENT")
         a = await c.add_event(2, T0 + 2, dispatch_id=d, reviewed_at=T0, reviewed_by=c.user)
         b = await c.add_event(3, T0 + 3, dispatch_id=d, reviewed_at=T0, reviewed_by=c.user)
         body = await _detail(c, b)
-        assert body["review"] == {"status": "DISPATCHED", "reviewed_by": c.user, "reviewed_at": T0}
+        assert body["review"] == {
+            "status": "DISPATCHED", "reviewed_by": c.user, "reviewed_by_name": "테스트", "reviewed_at": T0,
+        }  # fmt: skip
         assert body["dispatch"] == {
-            "dispatch_id": d, "status": "SENT", "event_ids": [a, b], "assignee": None,
+            "dispatch_id": d, "status": "SENT", "event_ids": [a, b], "assignee": None, "assignee_name": None,
             "assigned_at": None, "sent_at": None, "completed_at": None, "appearance_status": None,
         }  # fmt: skip
 

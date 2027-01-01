@@ -53,8 +53,10 @@ class DispatchResponse(BaseModel):
     event_ids: list[str]
     status: str
     reviewed_by: str
+    reviewed_by_name: str | None
     reviewed_at: int
     assignee: str | None
+    assignee_name: str | None
     assigned_at: int | None
     sent_at: int | None
     completed_at: int | None
@@ -65,6 +67,7 @@ class RejectedEvent(BaseModel):
     event_id: str
     review_status: Literal["REJECTED"]
     reviewed_by: str | None
+    reviewed_by_name: str | None
     reviewed_at: int | None
 
 
@@ -126,7 +129,7 @@ def publish_sent(hub, assigned: list[AssignedDispatch], now: int) -> None:
         d = a.dispatch
         data = {
             "dispatch_id": d["dispatch_id"], "event_ids": d["event_ids"], "status": d["status"],
-            "assignee": d["assignee"], "sent_at": d["sent_at"],
+            "assignee": d["assignee"], "assignee_name": d["assignee_name"], "sent_at": d["sent_at"],
         }  # fmt: skip
         hub.publish("dispatch.sent", data, None)
         _publish_updated(hub, a.events, now)
@@ -199,7 +202,7 @@ async def post_reject(
     now = now_ms()
     try:
         async with request.app.state.engine.begin() as conn:
-            result = await reject_events(conn, keys, user["user_id"], now)
+            result = await reject_events(conn, keys, user["user_id"], user.get("name"), now)
     except EventsNotFound as exc:
         raise _events_not_found(exc) from None
     except AlreadyReviewed as exc:
@@ -259,7 +262,7 @@ async def post_complete(
         d = result.dispatch
         data = {
             "dispatch_id": d["dispatch_id"], "event_ids": d["event_ids"], "status": d["status"],
-            "assignee": d["assignee"], "completed_at": d["completed_at"],
+            "assignee": d["assignee"], "assignee_name": d["assignee_name"], "completed_at": d["completed_at"],
         }  # fmt: skip
         request.app.state.hub.publish("dispatch.completed", data, None)
         _publish_updated(request.app.state.hub, result.events, now)

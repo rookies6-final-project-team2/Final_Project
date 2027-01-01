@@ -696,7 +696,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 
 ### S-01 알림 규칙
 
-- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료, 관제 라벨 저장·삭제, 출동 배치·완료) = event_id, updated_at, priority. `event.reviewed`(출동 확정·출동 안 함) = event_id, review_status, dispatch_id, updated_at. `dispatch.sent` = dispatch_id, event_ids, status, assignee, sent_at. `dispatch.completed` = dispatch_id, event_ids, status, assignee, completed_at. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
+- data는 API 4장 그대로입니다. `event.created`(첫 저장) = event_id, camera_id, type, track_id, started_at, updated_at, priority, review_status. `event.updated`(update·end·engine_offline 종료, 관제 라벨 저장·삭제, 출동 배치·완료) = event_id, updated_at, priority. `event.reviewed`(출동 확정·출동 안 함) = event_id, review_status, dispatch_id, updated_at. `dispatch.sent` = dispatch_id, event_ids, status, assignee, assignee_name, sent_at. `dispatch.completed` = dispatch_id, event_ids, status, assignee, assignee_name, completed_at. `camera.status` = camera_id, status, last_frame_ts. `ping`은 30초마다 `data: {}`
 - 저장 트랜잭션이 커밋된 뒤 알립니다. 알림을 받고 E-01을 조회하면 그 값이 보입니다.
 - SSE id는 백엔드 시작 시각(epoch ms)부터 1씩 늘어납니다. 최근 1000건을 메모리 버퍼에 두고, `Last-Event-ID`로 재연결하면 그 다음 것부터 다시 보냅니다. 버퍼 밖(오래 끊김·백엔드 재시작)이면 다시 보내지 않고 새 메시지부터 보냅니다.
 - `camera.status`는 status를 받을 때마다 보내지만, 버퍼(재전송 대상)에는 카메라 state가 바뀐 것만 id를 붙여 넣습니다. state가 같은 status와 ping은 id 없이 보냅니다.
@@ -712,7 +712,7 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 - 배치는 트랜잭션 advisory lock으로 한 번에 하나씩만 돌아 같은 요원이 두 출동에 배치되지 않습니다. 확정·출동 안 함은 고른 이벤트 행을 잠그고 한 트랜잭션에서 처리합니다.
 - 푸시(P-01)가 아직 없어 배치와 동시에 `SENT`·`sent_at`을 기록하고 SSE `dispatch.sent`만 보냅니다(`PROCESSING`은 푸시를 붙일 때 사용). 인상착의 호출(VLM)도 아직 없어 `appearance_status`는 null입니다.
 - 출동 안 함이었던 이벤트를 다시 출동 확정하면 출동 확정으로 바뀝니다(`reviewed_by`·`reviewed_at` 새 값).
-- `reviewed_by`·`assignee`는 user_id입니다.
+- `reviewed_by`·`assignee`는 user_id이고, 화면 표시용 이름은 `reviewed_by_name`·`assignee_name`입니다(D-01·D-02 응답, E-02 `review`·`dispatch`, `dispatch.sent`·`dispatch.completed`). 계정이 없거나 배치 전이면 null
 - S-01 인증·역할 필터(#272) 전이라 `dispatch.*`는 모든 구독자에게 갑니다.
 
 ### 웹 재연결 절차 (S-01)

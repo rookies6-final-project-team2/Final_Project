@@ -168,6 +168,7 @@ class ClipAssessment(BaseModel):
 class EventReview(BaseModel):
     status: ReviewStatus
     reviewed_by: str | None
+    reviewed_by_name: str | None
     reviewed_at: int | None
 
 
@@ -176,6 +177,7 @@ class EventDispatch(BaseModel):
     status: str
     event_ids: list[str]
     assignee: str | None
+    assignee_name: str | None
     assigned_at: int | None
     sent_at: int | None
     completed_at: int | None
