@@ -15,12 +15,6 @@ export const FALSE_POSITIVE_TYPES: { value: FalsePositiveType; label: string }[]
   { value: 'other', label: '기타' },
 ]
 
-/** 오탐 원인 문구. 모르는 값은 원문 */
-export function falsePositiveTypeLabel(value: string | null | undefined): string {
-  if (value == null) return '—'
-  return FALSE_POSITIVE_TYPES.find((t) => t.value === value)?.label ?? value
-}
-
 // ── 대기열 행 (화면설계서 W-05 #3) ──
 
 /**
@@ -143,7 +137,7 @@ export type VlmComparison = 'match' | 'mismatch' | 'unavailable'
  * 선택한 라벨과 VLM 판정 비교. 아직 고르지 않았으면 null
  * VLM이 오탐으로 본 값은 suspected_false_positive(구간 판정 성공 결과가 있으면 그 is_false_positive, 없으면 quick NOT_PERSON, API 설계서 7.2)
  * 즉시 판정이 PERSON·NOT_PERSON이 아니고 구간 판정 성공 결과도 없으면 비교할 VLM 결과가 없다
- * TODO(문서 확인, #193): VLM 결과가 없을 때 표시는 화면설계서 W-05 #9에 없다(2026-12-17 사용자 결정으로 안내 문구 표시)
+ * TODO(문서 확인, #193): VLM 결과가 없을 때 표시는 화면설계서 W-05 #9에 없다(2026-12-17 결정: 안내 문구 표시)
  */
 export function compareWithVlm(
   detail: Pick<EventDetail, 'quick' | 'clip_assessment' | 'suspected_false_positive'>,

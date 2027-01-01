@@ -1,6 +1,6 @@
 # web
 
-관제 웹: 실시간 대시보드(WebRTC · 실시간 검출 박스), SSE 이벤트 알림, 이벤트 목록, 이벤트 상세(녹화 구간 영상 · 대상 박스 · 시간축 · VLM 판정 · 관제 판단 · 출동 정보).
+관제 웹: 로그인, 실시간 대시보드(WebRTC · 실시간 검출 박스), SSE 이벤트 알림, 이벤트 목록, 이벤트 상세(녹화 구간 영상 · 대상 박스 · 시간축 · VLM 판정 · 관제 판단 · 출동 정보), ROI 설정, 라벨 검토.
 
 - 실시간 영상 테스트: 아래 "실시간 영상(WHEP) 로컬 시험" 참고
 - 녹화 구간 재생: E-02 `clip.url` 우선, 없으면 E-04
@@ -28,9 +28,10 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 | `npm run lint` | ESLint 검사 |
 | `npm run build` | 타입 검사 + 배포용 빌드 (`dist/`, 커밋하지 않음) |
 | `npm run preview` | 빌드 결과 미리 보기 |
+| `npm run mock:sync` | `docs/interface/mock/api/sse_stream.txt`를 mock 폴더로 복사. 원본이 바뀌었을 때만 실행 |
 
 ## 환경변수
-값은 `web/.env`에 두고(커밋하지 않음), 새 변수는 `web/.env.example`에 이름과 공개 가능한 기본값만 추가합니다. Vite는 `web/` 폴더의 `.env`만 읽으며, 브라우저에서 쓰는 변수는 이름이 `VITE_`로 시작해야 합니다.
+값은 `web/.env`에 두고(커밋하지 않음), 새 변수는 `web/.env.example`에 이름과 공개 가능한 기본값만 추가합니다. Vite는 `web/` 폴더의 환경변수 파일만 읽고(저장소 루트의 `.env`는 읽지 않음), 같은 변수가 `web/.env.local`에도 있으면 그 값을 씁니다. 브라우저에서 쓰는 변수는 이름이 `VITE_`로 시작해야 합니다.
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
@@ -39,12 +40,24 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 | `VITE_LIVE_BBOX_DELAY_MS` | `0` | 대시보드 실시간 검출 박스(S-02)를 받은 뒤 이 시간(ms)만큼 늦춰 그림. 박스가 영상보다 앞서 보이면 늘려서 맞춤 (WebRTC 화면 지연 보정, 실측 후 조정) |
 | `API_PROXY_TARGET` | `http://127.0.0.1:8000` | 개발 서버가 `/api` 요청을 넘길 백엔드 주소. `VITE_ENABLE_MOCK=false`일 때만 사용. `vite.config.ts`에서만 읽으므로 `VITE_` 접두어를 붙이지 않음. Windows에서 `localhost`가 `::1`로 풀리면 `127.0.0.1`에만 열린 백엔드에 붙지 못하므로 `127.0.0.1`로 씀 |
 
+## 로그인(W-00) 시험
+모든 화면은 로그인한 뒤에 열립니다.
+- mock 모드: 시험 계정은 `src/mocks/fixtures/auth.ts`에 있습니다. 한 번 로그인하면 새로고침하거나 개발 서버를 다시 켜도 유지됩니다
+- 백엔드와 시험할 때(`VITE_ENABLE_MOCK=false`): 백엔드의 로그인 API(A-01~A-04)와 계정이 필요합니다. 로그인 API가 없는 서버에 연결하면 화면에 들어갈 수 없습니다
+
+mock 모드에서는 브라우저 콘솔의 `__mockAuth`로 아래 상황을 만들 수 있습니다.
+- 세션 만료: 로그인한 뒤 `__mockAuth.expire()`를 입력하고 다른 메뉴로 옮기면 로그인 화면에 "로그인이 만료되었습니다. 다시 로그인하십시오."가 나옵니다
+- 실시간 연결이 끊겨서 만료를 알게 되는 경우: `http://localhost:5173/?mock_sse=drop`을 엽니다. 약 40초 뒤 헤더에 "실시간 연결 끊김"이 보이면 5초 안에 `__mockAuth.expire()`를 입력합니다. 다시 연결하다가 만료를 알게 되어 같은 안내가 나옵니다
+- API 실패: `__mockAuth.fail('logout')`(`'login'` · `'me'` · `'renew'`도 가능)을 입력하면 `__mockAuth.restore()`를 부를 때까지 그 요청이 500으로 실패합니다
+
+세션은 처음 열 때와 그 뒤 5분마다 연장합니다(A-04). 대시보드는 화면이 보이는 동안, 다른 화면은 최근 5분 안에 마우스나 키보드를 썼을 때만 연장합니다. 간격은 `src/hooks/useSessionRenewal.ts`의 `RENEW_INTERVAL_MS`입니다.
+
 ## 실시간 영상(WHEP) 로컬 시험
 대시보드는 C-01의 `webrtc_url`(WHEP 주소)로 MediaMTX에 연결합니다. 값이 `null`이면 연결하지 않고 "영상 연결 전입니다."를 보입니다.
 
 1. 저장소 루트에서 MediaMTX를 켭니다: `docker compose up -d mediamtx`. 브라우저에서 `http://localhost:8889/cam1`이 재생되면 정상입니다 (cam1은 반복 영상. 로컬 cam2는 가상 카메라라 `compose.demo.yaml`을 덧붙여 띄울 때만 재생되고, 아니면 "영상을 불러오지 못했습니다."로 보입니다)
 2. mock 모드(`VITE_ENABLE_MOCK=true`)는 mock 카메라의 `webrtc_url`이 `http://localhost:8889/cam1/whep`이라 그대로 재생됩니다
-3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다
+3. 백엔드와 시험할 때는 루트 `.env`에 `WEBRTC_BASE_URL=http://localhost:8889`를 넣고 백엔드를 다시 시작한 뒤, `web/.env`를 `VITE_ENABLE_MOCK=false`로 둡니다. 백엔드에 로그인 API(A-01~A-04)가 있어야 화면에 들어갈 수 있습니다
 4. 시연 영상(cam1 침입 · 배회, cam2 야간 쓰러짐)으로 볼 때는 `docker compose -f compose.yaml -f compose.demo.yaml up -d --force-recreate mediamtx gst-engine`으로 띄웁니다(GPU PC는 `-f compose.gpu.yaml`도 붙임, 영상 파일 준비는 저장소 루트의 `infra/README.md` 2-5)
 
 - 같은 카메라는 타일·썸네일·크게 보기에 함께 보여도 연결 하나를 같이 씁니다
@@ -60,6 +73,8 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 - 대상 박스 위 번호 라벨은 대시보드와 같이 숨깁니다(팀 결정)
 
 ### W-03용 조회 mock 서버로 시험
+이 서버에는 로그인 API가 없어 지금은 화면에 들어갈 수 없습니다. 서버에 로그인 API(A-01~A-04)가 추가된 뒤 아래 방법으로 시험합니다.
+
 백엔드 조회 mock 서버(저장소 루트의 `backend/README.md`)를 8001로 띄우고 `API_PROXY_TARGET=http://127.0.0.1:8001`, `VITE_ENABLE_MOCK=false`로 둡니다. 이벤트 목록, 이벤트 상세, 대시보드 선택 상태(근거 스냅샷 · 구간 재생 · VLM 판정)를 확인할 수 있습니다. 샘플 영상 준비는 `backend/README.md`를 따릅니다. 이 서버는 카메라 목록(C-01)과 S-01을 제공하지 않아 카메라 칸이 비고 헤더에 연결 끊김이 표시됩니다.
 
 ## ROI 설정(W-04) 시험
@@ -67,7 +82,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 
 - mock의 ROI 설정은 브라우저 탭 안에만 저장되고, 새로고침하면 처음 값으로 돌아갑니다
 - 브라우저 콘솔에서 `__mockRoi`로 저장 상태를 바꿀 수 있습니다(`src/mocks/handlers/rois.ts`)
-- 새 침입 규칙의 기본 시간대는 22:00~07:00입니다. 낮에 시험하려면 시간대를 바꾸거나 "항상 판정"으로 둡니다
+- 새 침입 규칙의 기본 시간대는 22:00~07:00입니다. 낮에 시험하려면 시간대를 바꾸거나 "항상 적용"으로 둡니다
 
 | 콘솔 명령 | 하는 일 |
 |---|---|
@@ -79,7 +94,7 @@ npm run dev                  # 개발 서버 → http://localhost:5173
 확인할 것
 1. `/roi/cam1`에서 배회 체류 시간을 45로 바꾸고 [저장] → "저장했습니다."
 2. 체류 시간을 5로 바꾸고 [저장] → 입력칸 아래 범위 오류와 "입력값을 확인하십시오."
-3. [새 ROI 그리기]로 점을 찍고 첫 점을 누르거나 Enter → "새 구역 n"이 생깁니다. 규칙 없이 [저장]하면 "규칙을 하나 이상 추가하십시오."
+3. [새 ROI 그리기]로 점을 찍고 첫 점을 누르거나 Enter → "새 구역 n"이 생깁니다. 규칙 없이 [저장]하면 "규칙을 하나 이상 추가하십시오." [+ 규칙 추가]의 [침입 · 이탈]은 두 규칙을 함께 추가하고, 카드의 [삭제]로 함께 지웁니다
 4. [꼭짓점 편집]에서 꼭짓점 끌기, 변 가운데 점 끌어 추가, 고른 꼭짓점 Delete(3개 미만은 안 됨), Ctrl+Z 되돌리기
 5. 고친 뒤 다른 메뉴나 카메라로 옮기면 "저장하지 않은 변경 내용이 있습니다." 확인 창
 

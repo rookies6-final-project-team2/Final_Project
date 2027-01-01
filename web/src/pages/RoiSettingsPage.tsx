@@ -44,7 +44,7 @@ const LOAD_ERROR_MESSAGE = '일시적인 오류가 발생했습니다. 다시 �
 
 /**
  * 도구 막대 오른쪽 안내. 그리기는 화면설계서 W-04 #2 문구, 고르기는 안내 없음
- * TODO(임시 문구, #185): 꼭짓점 편집 안내는 화면설계서에 없다. 화면설계서 7장 "ROI 안내"(캔버스 아래)는 2026-12-17 화면에서 뺌
+ * TODO(임시 문구, #185): 꼭짓점 편집 안내는 화면설계서에 없다. 화면설계서 7장 "ROI 안내"(캔버스 아래)는 두지 않는다(2026-12-17 결정)
  */
 const MODE_HINT: Record<CanvasMode, string | null> = {
   select: null,
@@ -92,7 +92,7 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
     setNotice(null)
     setToolWarning(null)
   })
-  const blocker = useUnsavedChangesBlocker(editor.dirty)
+  const leavePrompt = useUnsavedChangesBlocker(editor.dirty)
   const [mode, setMode] = useState<CanvasMode>('select')
   // 카메라 목록을 받기 전이면 undefined, 목록에 없는 카메라면 null
   const camera = cameras.data == null ? undefined : (cameras.data.items.find((c) => c.camera_id === cameraId) ?? null)
@@ -237,9 +237,7 @@ function RoiSettingsEditor({ cameraId }: { cameraId: string }) {
         </div>
       )}
 
-      {blocker.state === 'blocked' && (
-        <UnsavedChangesDialog onProceed={() => blocker.proceed()} onCancel={() => blocker.reset()} />
-      )}
+      {leavePrompt != null && <UnsavedChangesDialog {...leavePrompt} />}
     </div>
   )
 }
@@ -251,7 +249,7 @@ interface StillNoticeProps {
 
 /**
  * 캔버스 아래 정지 화면 안내. 잡지 못했거나 실시간 영상이 없을 때만 보인다 (2026-12-17 결정: 실패하면 어두운 바탕)
- * 잡는 중·잡음은 표시하지 않는다(캡처 시각 표시는 2026-12-17 뺌)
+ * 잡는 중·잡음과 캡처 시각은 표시하지 않는다(2026-12-17 결정)
  * TODO(임시 문구, #185): 정지 화면 안내 문구는 화면설계서·Figma에 없다
  */
 function StillNotice({ status, still }: StillNoticeProps) {

@@ -64,7 +64,7 @@ export function typeTone(type: string | null | undefined): Tone {
 }
 
 /**
- * 종류별 글자 색·굵기. 문서에 종류별 중요도가 없어 강사님 피드백으로 정함
+ * 종류별 글자 색·굵기. 종류별 중요도는 문서에 없다
  * 침입만 밝은 빨강(type-alert)으로 강조하고, 배회·이탈·쓰러짐은 기본 모양(ivory semibold)
  * 오탐 의심(priority=LOW) 이벤트도 같은 규칙을 따른다
  * Tailwind가 찾을 수 있게 전체 클래스 이름을 그대로 적는다

@@ -8,7 +8,7 @@ interface LabelLoadMoreProps {
 const buttonClass =
   'h-8 rounded-full border border-line2 px-4 text-xs font-bold text-ivory hover:bg-line disabled:cursor-default disabled:text-mute disabled:hover:bg-transparent'
 
-// [더 불러오기] (PR #199 리뷰, 12/18): 서버에 남은 미입력 이벤트 다음 500건을 대기열 아래에 이어 받는다
+// [더 불러오기]: 서버에 남은 미입력 이벤트 다음 500건을 대기열 아래에 이어 받는다
 // 대기열 맨 아래와, 받은 항목을 모두 입력했을 때의 안내에 같은 모양으로 둔다
 // TODO(임시 문구, #193): [더 불러오기]와 실패 문구는 화면설계서에 없다. 실패는 6장 서버 오류 문구를 쓴다
 function LabelLoadMore({ loading, failed, onLoad }: LabelLoadMoreProps) {

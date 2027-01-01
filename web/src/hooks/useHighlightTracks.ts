@@ -5,7 +5,7 @@ import { useEventList } from './useEventList.ts'
 /**
  * 2×2 강조 대상을 찾는 E-01 조회. 진행 중(state=open)인 이탈 외 유형 (이탈은 순간 이벤트라 강조 없음)
  * 판단 여부와 관계없이 진행 중이면 강조한다(화면설계서 W-01 #4 "진행 중 이벤트 대상")
- * TODO(임시 규칙): 진행 중 이벤트가 100건을 넘으면 101번째부터는 강조하지 않는다 (다음 페이지를 부르지 않음)
+ * TODO(임시 규칙, #146): 진행 중 이벤트가 100건을 넘으면 101번째부터는 강조하지 않는다 (다음 페이지를 부르지 않음)
  */
 const OPEN_EVENTS_QUERY: EventListQuery = {
   state: 'open',

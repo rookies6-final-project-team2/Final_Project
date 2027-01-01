@@ -1,7 +1,8 @@
 import type { Roi, RoiConfig } from '../../types/roi.ts'
 
 // R-01 mock 초기값 (API 설계서 6장). 저장(R-02)한 값은 handlers/rois.ts의 탭 안 저장소에 둔다
-// cam1의 roi-store·roi-entrance·roi-full 좌표와 규칙은 backend/app/mock.py(W-03 개발용 조회 서버)와 같게 둔다
+// cam1의 roi-store·roi-entrance·roi-full 좌표는 backend/app/mock.py(W-03 개발용 조회 서버)와 같게 둔다
+// 규칙은 화면에서 만들 수 있는 모양에 맞춰 침입과 이탈을 늘 함께 둔다
 // 화면 확인용 추가 데이터 (원본 mock 아님): cam2의 roi-display. 이벤트 mock(fixtures/events.ts)이 이 ROI를 쓴다
 // common은 화면설계서 W-04 "저장 전 초기값"의 판정 정의서 기본값(추적 유지 1.5초, 재알림 대기 10초)
 // min_conf는 R-01에 넣지 않는다(백엔드 서버 설정값, API 설계서 6장 12/11)
@@ -47,7 +48,7 @@ export const mockRoiConfigs: Record<string, RoiConfig> = {
           [0.15, 0.88],
         ],
         enabled: true,
-        rules: [INTRUSION, LOITERING],
+        rules: [INTRUSION, LEAVING, LOITERING],
       },
       {
         roi_id: 'roi-entrance',
@@ -59,7 +60,7 @@ export const mockRoiConfigs: Record<string, RoiConfig> = {
           [0.05, 0.95],
         ],
         enabled: true,
-        rules: [LOITERING, LEAVING],
+        rules: [INTRUSION, LEAVING, LOITERING],
       },
       ROI_FULL,
     ],
@@ -81,7 +82,7 @@ export const mockRoiConfigs: Record<string, RoiConfig> = {
           [0.3, 0.9],
         ],
         enabled: true,
-        rules: [INTRUSION, LOITERING, LEAVING],
+        rules: [INTRUSION, LEAVING, LOITERING],
       },
       ROI_FULL,
     ],

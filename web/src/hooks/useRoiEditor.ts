@@ -133,13 +133,15 @@ export function useRoiEditor(config: RoiConfig | undefined, onEdit?: () => void)
           mapRoi(d, roiKey, (roi) =>
             mapRule(roi, ruleKey, (rule) => ({ ...rule, schedule: { ...rule.schedule, ...patch } })),
           ),
-        // 시각 입력은 글자마다 묶고, 요일·항상 판정은 누를 때마다 기록한다
+        // 시각 입력은 글자마다 묶고, 요일·항상 적용은 누를 때마다 기록한다
         { group: 'start' in patch || 'end' in patch ? `${roiKey}/${ruleKey}/time` : undefined },
       ),
-    addRule: (roiKey: string, type: KnownRuleType) =>
-      edit((d) => mapRoi(d, roiKey, (roi) => ({ ...roi, rules: [...roi.rules, ruleToDraft(defaultRule(type))] }))),
-    removeRule: (roiKey: string, ruleKey: string) =>
-      edit((d) => mapRoi(d, roiKey, (roi) => ({ ...roi, rules: roi.rules.filter((rule) => rule.key !== ruleKey) }))),
+    addRules: (roiKey: string, types: readonly KnownRuleType[]) => {
+      const added = types.map((type) => ruleToDraft(defaultRule(type)))
+      edit((d) => mapRoi(d, roiKey, (roi) => ({ ...roi, rules: [...roi.rules, ...added] })))
+    },
+    removeRules: (roiKey: string, ruleKeys: readonly string[]) =>
+      edit((d) => mapRoi(d, roiKey, (roi) => ({ ...roi, rules: roi.rules.filter((rule) => !ruleKeys.includes(rule.key)) }))),
 
     /** [새 ROI 그리기] 완료: 새 ROI를 만들고 고른다. 규칙은 비어 있고 [+ 규칙 추가]로 넣는다 */
     addRoi: (polygon: readonly RoiPoint[]) => {
@@ -205,5 +207,3 @@ export function useRoiEditor(config: RoiConfig | undefined, onEdit?: () => void)
     reloadFromServer: () => setReloadRequested(true),
   }
 }
-
-export type RoiEditor = ReturnType<typeof useRoiEditor>

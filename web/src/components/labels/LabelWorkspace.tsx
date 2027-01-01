@@ -33,7 +33,7 @@ interface LabelWorkspaceProps {
   loadingMore: boolean
   loadMoreFailed: boolean
   onLoadMore: () => void
-  /** 대기열 위 제목·필터 영역. 진행률(제목 줄 오른쪽)을 받아 그린다 */
+  /** 대기열 위 필터 영역. 진행률(필터 줄 오른쪽)을 받아 그린다 */
   renderTop: (progress: ReactNode) => ReactNode
 }
 

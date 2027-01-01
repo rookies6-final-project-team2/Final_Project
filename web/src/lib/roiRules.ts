@@ -7,10 +7,11 @@ export type KnownRuleType = 'intrusion' | 'loitering' | 'leaving' | 'fall'
 export const RULE_TYPES: readonly KnownRuleType[] = ['intrusion', 'loitering', 'leaving', 'fall']
 
 /**
- * 일반 ROI의 [+ 규칙 추가] 목록과 순서
+ * 일반 ROI의 [+ 규칙 추가] 목록과 순서. 한 묶음은 함께 추가하고 한 카드에서 함께 지운다
+ * 이탈은 침입한 사람만 판정하므로(판정 정의서 6.3) 침입과 묶는다 (2026-12-29 팀 결정)
  * 쓰러짐은 화면 전체(roi-full)에만 둘 수 있어 뺀다. 일반 ROI에 넣으면 R-02가 400으로 거부한다 (#219)
  */
-export const ADDABLE_RULE_TYPES: readonly KnownRuleType[] = ['intrusion', 'loitering', 'leaving']
+export const ADDABLE_RULE_GROUPS: readonly (readonly KnownRuleType[])[] = [['intrusion', 'leaving'], ['loitering']]
 
 /** 시간 길이 키 (화면 단위 초) */
 export type RuleFieldKey = 'min_ms' | 'clear_ms' | 'dwell_ms' | 'lookback_ms' | 'hold_ms'
@@ -68,6 +69,14 @@ export const SCHEDULE_TZ = 'Asia/Seoul'
  * W-04는 공통 설정을 화면에 두지 않는다(2026-12-17 팀 결정)
  */
 export const DEFAULT_COMMON = { track_lost_ms: 1500, cooldown_ms: 10000 }
+
+/**
+ * 시간대를 정하는 유형인지. 이탈은 침입한 사람만 판정하므로 침입 시간대를 따른다
+ * 따로 정하면 시간대가 끝나기 직전에 침입한 사람의 이탈을 놓치므로 늘 항상(null)으로 보낸다 (2026-12-29 결정)
+ */
+export function hasSchedule(type: string): boolean {
+  return type !== 'leaving'
+}
 
 export function isKnownRuleType(type: string): type is KnownRuleType {
   return (RULE_TYPES as readonly string[]).includes(type)

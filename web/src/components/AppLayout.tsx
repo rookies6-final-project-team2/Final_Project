@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useCameras } from '../hooks/useCameras.ts'
 import { useEventStream } from '../hooks/useEventStream.ts'
+import { useSessionRenewal } from '../hooks/useSessionRenewal.ts'
 import type { EventCreatedEventData } from '../types/stream.ts'
 import AppHeader from './AppHeader.tsx'
 import NewEventToasts from './NewEventToasts.tsx'
@@ -22,6 +23,9 @@ function AppLayout() {
   const navigate = useNavigate()
   const isDashboard = pathname === '/'
   const mainPadding = isDashboard ? 'p-4' : 'px-6 py-6'
+
+  // 대시보드는 지켜보기만 해도 사용 중으로 본다
+  useSessionRenewal(isDashboard)
 
   const cameras = useCameras()
   const [toasts, setToasts] = useState<EventCreatedEventData[]>([])

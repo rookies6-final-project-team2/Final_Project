@@ -1,5 +1,5 @@
 // 구간 영상 재생 경로와 상태 문구 (화면설계서 4.3·6장·8장 #3, API 설계서 7.2 clip · 7.4 E-04)
-// W-01 구간 재생 탭(ClipView)과 W-03 녹화 영상이 함께 쓴다
+// W-01 구간 재생 탭(ClipView)과 W-03·W-05 녹화 영상(EventClipPlayer)이 함께 쓴다
 import { eventClipUrl } from '../api/events.ts'
 import { ApiError } from '../api/client.ts'
 import type { EventDetail } from '../types/eventDetail.ts'

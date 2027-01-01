@@ -38,7 +38,7 @@ export interface ListParams {
 
 export const DEFAULT_FILTERS: EventListFilters = {
   // 기간 기본값은 전체 기간(from·to 없음)
-  // TODO(운영 시 '오늘' 기본값 검토): 화면설계서에 기본값이 없어 개발용 mock(11월 날짜)이 보이도록 전체 기간으로 둠
+  // TODO(팀 확인, #55): 화면설계서에 기본값이 없어 개발용 mock(11월 날짜)이 보이도록 전체 기간으로 둠. 운영 때 '오늘'로 할지 검토
   from: null,
   to: null,
   cameraId: null,
@@ -123,8 +123,6 @@ export function intersectReviewStatus(
 
 const WAITING_STATUSES: ReviewStatus[] = ['WAITING']
 const DONE_STATUSES: ReviewStatus[] = ['REJECTED', 'DISPATCHED']
-
-export type GroupId = 'needCheck' | 'suspected' | 'done'
 
 /** 그룹 조회 쿼리 (cursor·size·include_total은 조회 훅이 붙인다) */
 export type GroupQuery = Omit<EventListQuery, 'cursor' | 'size' | 'include_total'>

@@ -3,7 +3,7 @@
 // ICE 후보는 다 모은 뒤 offer에 담아 POST 한 번으로 보낸다 (trickle PATCH 없음)
 //  - STUN 서버 없이 받기만 하므로 수집이 곧 끝나고, PATCH가 없어 요청 수 제한(429)에 덜 걸린다
 //  - MediaMTX는 서버 후보를 answer에 모두 담아 보내므로 서버 쪽 trickle도 필요 없다
-// TODO(화면설계서 8장 #2 WHEP 인증, 12/28 예정): 인증 방식이 정해지면 POST·DELETE에 적용한다. 지금은 인증 없이 연결
+// TODO(인프라 확인, #136): 인증 방식(화면설계서 8장 #2)이 정해지면 POST·DELETE에 적용한다. 지금은 인증 없이 연결
 
 /** ICE 후보 수집을 기다리는 최대 시간. 넘으면 그때까지 모은 후보로 보낸다 */
 const ICE_GATHERING_TIMEOUT_MS = 2_000

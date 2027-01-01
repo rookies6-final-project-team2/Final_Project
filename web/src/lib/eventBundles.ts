@@ -3,7 +3,7 @@ import type { EventListItem } from '../types/event.ts'
 
 /**
  * 묶음 기준 시간(발생 시각 차이). 설정값
- * TODO: 테스트 영상으로 조정 (화면설계서 8장 미결 #1 묶음 기준 시간)
+ * TODO(팀 확인, #55): 테스트 영상으로 조정 (화면설계서 8장 미결 #1 묶음 기준 시간)
  */
 export const BUNDLE_WINDOW_MS = 30_000
 
