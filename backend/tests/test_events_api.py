@@ -401,6 +401,21 @@ def test_detail_intrusion_fields():
     run(fn)
 
 
+def test_detail_snapshot_from_vlm_input():
+    async def fn(c: Ctx):
+        bbox = [0.4123, 0.3011, 0.4987, 0.882]
+        ref = {"ts": T0 + 2, "path": f"{c.cam}/{eid(2)}.jpg"}
+        with_snap = await c.add_event(2, T0 + 2, vlm_input={"snapshot": ref, "bbox": bbox, "frame_objects": []})
+        no_snap = await c.add_event(3, T0 + 3, vlm_input={"snapshot": None, "bbox": bbox, "frame_objects": []})
+        body = await _detail(c, with_snap)
+        assert body["snapshot"] == {
+            "ts": T0 + 2, "url": f"/api/v1/snapshots/{c.cam}/{eid(2)}.jpg", "track_id": 2, "bbox": bbox,
+        }  # fmt: skip
+        assert (await _detail(c, no_snap))["snapshot"] is None
+
+    run(fn)
+
+
 def test_detail_loitering_clip_done():
     async def fn(c: Ctx):
         result = {"attempt": 1, "summary": "배회 아님", "is_false_positive": True, "dispatch_needed": False}

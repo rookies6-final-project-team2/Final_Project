@@ -17,9 +17,11 @@ from pydantic import BaseModel, model_validator
 from app.api.cursor import decode_cursor, encode_cursor
 from app.api.errors import ApiError, invalid_parameter
 from app.api.events import LabelFilter, check_camera_ids
+from app.api.snapshots import snapshot_settings
 from app.ingest.events import now_ms
 from app.query.events import EventFilters
 from app.query.labels import LABEL_SORT, delete_label, list_labels, save_label
+from app.snapshots import with_url
 
 router = APIRouter(prefix="/api/v1", tags=["labels"])
 
@@ -150,6 +152,9 @@ async def get_labels(
     after = decode_cursor(cursor, LABEL_SORT.name, LABEL_SORT.key_types) if cursor else None
     async with request.app.state.engine.connect() as conn:
         items, next_keys = await list_labels(conn, filters, false_positive_type or [], after, size)
+    settings = snapshot_settings(request)
+    for item in items:
+        item["snapshot"] = with_url(item["snapshot"], settings)
     return {
         "items": items,
         "next_cursor": encode_cursor(LABEL_SORT.name, next_keys) if next_keys else None,

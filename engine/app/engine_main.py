@@ -26,6 +26,7 @@ try:
     from app.detection_adapter import DetectionAdapter
     from app.mqtt_publisher import MqttPublisher
     from app.pipeline import CameraPipeline, load_roi_setup, log, roi_config_path
+    from app.snapshot_store import SnapshotStore
 except ModuleNotFoundError as exc:
     if exc.name not in ("app", "app.rtsp_receiver", "app.detection_adapter", "app.mqtt_publisher", "app.pipeline"):
         raise  # ultralytics · gi 등 의존성이 없는 경우는 그대로 알림
@@ -33,6 +34,7 @@ except ModuleNotFoundError as exc:
     from detection_adapter import DetectionAdapter
     from mqtt_publisher import MqttPublisher
     from pipeline import CameraPipeline, load_roi_setup, log, roi_config_path
+    from snapshot_store import SnapshotStore
 
 
 def _load_adapter(cam_id):
@@ -48,6 +50,11 @@ def _load_adapter(cam_id):
 
 def build_pipelines(engine_version):
     pipelines = {}
+    snapshots = SnapshotStore.from_env()
+    if snapshots is None:
+        print("[info] SNAPSHOT_DIR 없음 → 근거 프레임을 저장하지 않음(events.snapshot null)", flush=True)
+    else:
+        print(f"[info] 근거 프레임 저장 {snapshots.root}/{{camera_id}}/{{event_id}}.jpg", flush=True)
     for cam_id, _url in rtsp_receiver.camera_sources():
         path = roi_config_path(cam_id)
         roi = load_roi_setup(cam_id, path)
@@ -61,7 +68,7 @@ def build_pipelines(engine_version):
         log(cam_id, f"[info] 모델 로드 {adapter.MODEL_ID} imgsz={adapter.IMGSZ} conf={adapter.conf}")
         pipelines[cam_id] = CameraPipeline(
             cam_id, rtsp_receiver.ENGINE_RUN_ID, adapter, MqttPublisher(cam_id), roi,
-            model=adapter.MODEL_ID, engine_version=engine_version,
+            model=adapter.MODEL_ID, engine_version=engine_version, snapshot_store=snapshots,
         )
     return pipelines
 

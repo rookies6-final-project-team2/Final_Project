@@ -12,7 +12,7 @@ import pytest
 
 from app.main import app
 from app.realtime.hub import SseHub
-from tests.test_events_api import T0, Ctx, run
+from tests.test_events_api import T0, Ctx, eid, run
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL 없음")
 
@@ -174,7 +174,9 @@ async def add_labeled(c: Ctx) -> dict[str, str]:
         "mannequin": await c.add_event(
             1, T0 + 5, type="fall", clip_status="DONE", clip_result={"is_false_positive": True}
         ),
-        "person": await c.add_event(2, T0 + 5),  # mannequin과 같은 시각이면 event_id 순
+        "person": await c.add_event(
+            2, T0 + 5, vlm_input={"snapshot": {"ts": T0 + 5, "path": f"{c.cam}/{eid(2)}.jpg"}, "bbox": [0.5, 0.5, 0.6, 0.9]}
+        ),  # mannequin과 같은 시각이면 event_id 순
         "unlabeled": await c.add_event(3, T0),
     }
     # 저장한 순서와 상관없이 발생 시각 순이어야 한다
@@ -201,7 +203,7 @@ def test_list_items_oldest_first():
         assert [i["event_id"] for i in body["items"]] == [ids["object"], ids["mannequin"], ids["person"]]
         assert body["next_cursor"] is None
 
-        first, second, _ = body["items"]
+        first, second, third = body["items"]
         assert first == {
             "event_id": ids["object"], "camera_id": c.cam, "type": "intrusion", "started_at": T0 + 1,
             "label": "FALSE_POSITIVE", "false_positive_type": "object", "memo": None,
@@ -211,6 +213,7 @@ def test_list_items_oldest_first():
         assert (second["memo"], second["bbox"], second["vlm_is_false_positive"]) == (
             "진열대 마네킹", None, True,
         )  # fmt: skip
+        assert third["snapshot"] == {"ts": T0 + 5, "url": f"/api/v1/snapshots/{c.cam}/{eid(2)}.jpg"}
 
     run_labels(fn)
 

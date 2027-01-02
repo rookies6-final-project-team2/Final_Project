@@ -110,8 +110,9 @@ class CameraPipeline:
     """카메라 1대의 어댑터 · RuleEngine · 발행기를 묶어 프레임마다 처리하고 status 를 만든다."""
 
     def __init__(self, camera_id, engine_run_id, adapter, publisher, roi_setup, model, engine_version,
-                 clock=time.monotonic, wall_ms=None):
+                 clock=time.monotonic, wall_ms=None, snapshot_store=None):
         self.camera_id = camera_id
+        self.snapshot_store = snapshot_store  # None 이면 근거 프레임을 저장하지 않음(snapshot null)
         self.engine_run_id = str(engine_run_id)
         self.adapter = adapter
         self.publisher = publisher
@@ -306,7 +307,7 @@ class CameraPipeline:
             width=frame_input["width"], height=frame_input["height"], model=self.model, objects=out["objects"],
         ))
         for event in out["events"]:
-            self._publish_event(event, out["objects"])
+            self._publish_event(event, out["objects"], frame)
 
         delay_ms = frame.recv_ts - frame.ts if frame.ts_source == "ntp" else None
         now = self._clock()
@@ -316,13 +317,23 @@ class CameraPipeline:
             self._process_error = None
         return out
 
-    def _publish_event(self, event, objects):
+    def _publish_event(self, event, objects, frame=None):
         is_start = event["state"] == "start"
-        # snapshot 은 1차에서 저장하지 않으므로 항상 null (규격서 3.2: SNAPSHOT_DIR 이 없으면 null, 12/12 결정)
+        snapshot = self._save_snapshot(event, frame) if (is_start and frame is not None) else None
         self.publisher.publish_event(build_event(
             event, config_source=self.config_source, config_version=self.config_version,
-            snapshot=None, frame_objects=objects if is_start else None,
+            snapshot=snapshot, frame_objects=objects if is_start else None,
         ))
+
+    def _save_snapshot(self, event, frame):
+        """start 프레임을 근거 프레임으로 저장한다(규격서 3.2). SNAPSHOT_DIR 이 없거나 저장에 실패하면 None."""
+        if self.snapshot_store is None:
+            return None
+        try:
+            return self.snapshot_store.save(self.camera_id, event["event_id"], frame.ts, frame.bgr)
+        except Exception as exc:  # 저장 실패로 이벤트 발행을 막지 않는다
+            log(self.camera_id, f"[warn] 근거 프레임 저장 실패 event_id={event['event_id']}: {type(exc).__name__}: {exc}")
+            return None
 
     # ---------- status (GLib 메인 스레드) ----------
     def status_message(self, state, receiver_error=None):

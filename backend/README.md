@@ -389,6 +389,8 @@ try {
 | `SESSION_COOKIE_NAME` | 세션 쿠키 이름. 기본 `session_id`. 빈 이름은 허용하지 않음 |
 | `SESSION_COOKIE_SECURE` | HTTPS에서만 쿠키를 전송할지 지정. 로컬 HTTP에서는 기본값 `false`, HTTPS 운영 환경에서는 `true`로 설정 |
 | `SESSION_COOKIE_SAMESITE` | `strict`, `lax`(기본), `none` 중 하나. `none`은 `SESSION_COOKIE_SECURE=true` 필요 |
+| `SNAPSHOT_DIR` | 엔진이 근거 프레임을 저장하는 폴더(같은 볼륨). 비우면 `GET /snapshots`가 항상 404. 로컬 compose는 `/snapshots` |
+| `SNAPSHOT_BASE_URL` | `snapshot.url` 앞부분. 기본 `/api/v1/snapshots`. S3·터널 방식이 정해지면 `app/snapshots.py`만 바꿈 |
 
 ## 실행 방법
 
@@ -585,13 +587,14 @@ pytest tests/test_security.py tests/test_session_settings.py tests/test_create_o
 | A-03 | `GET /auth/me` | 현재 로그인한 사용자의 `user_id`, `name`, `role` 반환(200) |
 | A-04 | `POST /auth/session/renew` | 유효한 세션의 만료 시각 갱신(204) |
 | E-01 | `GET /events` | 이벤트 목록. 항목 20개 필드(API 7.1), `items`·`next_cursor`(+`total_count`) |
-| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 null(2차), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`. 녹화 조회에 실패해도 200이고 `clip.status`가 `error` |
+| E-02 | `GET /events/{event_id}` | 이벤트 상세(API 7.2). `clip`은 아래 "E-02 녹화 구간", `snapshot`은 엔진이 start 때 저장한 근거 프레임(`ts`·`url`·`track_id`·`bbox`, 없으면 null), `clip_assessment`는 배회·쓰러짐만(`clip_result`가 객체이고 DONE일 때 `last_success`), `dispatch`는 출동이 있을 때만. UUID 형식이 아니면 400 `INVALID_PARAMETER`, 없으면 404 `EVENT_NOT_FOUND`. 녹화 조회에 실패해도 200이고 `clip.status`가 `error` |
 | C-01 | `GET /cameras` | 카메라 목록. `items`·`next_cursor: null` |
 | R-01 | `GET /cameras/{camera_id}/rois` | 카메라별 ROI 설정과 엔진 적용 상태(`applied`) 조회. 최초 설정은 `roi-full`과 쓰러짐 규칙. 미등록 카메라는 404 `CAMERA_NOT_FOUND` |
 | R-02 | `PUT /cameras/{camera_id}/rois` | 카메라별 ROI 전체 교체. 커밋 후 MQTT 발행 요청, 버전 충돌 시 409 |
 | L-01 | `PUT /events/{event_id}/label` | 관제 라벨 저장. 다시 보내면 덮어씀. `PERSON`에 온 `false_positive_type`은 버리고 null로 저장. 오탐인데 종류가 없거나 값이 잘못되면 400 `INVALID_PARAMETER`, 없는 이벤트는 404 `EVENT_NOT_FOUND` |
 | L-01 | `DELETE /events/{event_id}/label` | 관제 라벨 삭제. 204(라벨이 없어도 204) |
-| L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. 근거 프레임 업로드 전까지 `snapshot`은 null |
+| L-02 | `GET /labels` | 라벨 목록. `started_at` 오래된 순. `snapshot`은 `ts`·`url`(없으면 null) |
+| - | `GET /snapshots/{camera_id}/{event_id}.jpg` | 근거 프레임 JPEG(`snapshot.url`). `SNAPSHOT_DIR`에서 읽음. 형식이 틀리거나 파일이 없으면 404 `SNAPSHOT_NOT_FOUND` |
 | S-01 | `GET /stream` | SSE `event.created`·`event.updated`·`camera.status`·`ping` |
 | S-02 | `GET /stream/detections` | SSE `detections` (카메라별 최신 track_id·bbox) |
 

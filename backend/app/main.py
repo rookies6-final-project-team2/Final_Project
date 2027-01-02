@@ -21,6 +21,7 @@ from app.api.errors import install_error_handlers
 from app.api.events import router as events_router
 from app.api.health import router as health_router
 from app.api.labels import router as labels_router
+from app.api.snapshots import router as snapshots_router
 from app.api.stream import router as stream_router
 from app.config import (
     MqttSettings,
@@ -38,6 +39,7 @@ from app.mqtt.subscriber import run_subscriber
 from app.playback.client import PlaybackClient
 from app.realtime.hub import SseHub
 from app.realtime.live import LiveDetections
+from app.snapshots import SnapshotSettings
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.live = live
     app.state.playback = playback
     app.state.session_settings=session_settings
+    app.state.snapshot_settings = SnapshotSettings.from_env()
 
     tasks = [
         asyncio.create_task(
@@ -95,5 +98,6 @@ app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(events_router)
 app.include_router(labels_router)
+app.include_router(snapshots_router)
 app.include_router(cameras_router)
 app.include_router(stream_router)

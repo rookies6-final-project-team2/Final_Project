@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.db.models import Camera, Dispatch, Event
 from app.ingest.events import review_status_of
+from app.snapshots import snapshot_ref
 
 E = Event.__table__
 C = Camera.__table__
@@ -236,6 +237,15 @@ def _clip_assessment(row) -> dict[str, Any] | None:
     return {"status": status, "attempt": 1, "last_success": last_success}
 
 
+def _detail_snapshot(row) -> dict[str, Any] | None:
+    """start 때 저장한 근거 프레임 참조·대상 박스(vlm_input). 둘 중 하나라도 없으면 None."""
+    ref = snapshot_ref(row.vlm_input)
+    bbox = row.vlm_input.get("bbox") if isinstance(row.vlm_input, dict) else None
+    if ref is None or not isinstance(bbox, list) or len(bbox) != 4:
+        return None
+    return {**ref, "track_id": row.track_id, "bbox": bbox}
+
+
 def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
     quick = row.quick_result if isinstance(row.quick_result, dict) else {}
     clip_assessment = _clip_assessment(row)
@@ -292,7 +302,7 @@ def _to_detail(row, event_ids: list[str]) -> dict[str, Any]:
         },
         "appearance": row.appearance,
         "clip": None,  # DB 연결을 반환한 뒤 API에서 Playback을 조회해 채움
-        "snapshot": None,  # 엔진 1차가 snapshot을 저장하지 않음
+        "snapshot": _detail_snapshot(row),  # path는 API에서 url로 바꿈
         "clip_assessment": clip_assessment,
         "suspected_false_positive": suspected,
         "review": {
@@ -328,6 +338,7 @@ async def get_event_detail(conn: AsyncConnection, event_id: uuid.UUID) -> dict[s
             E.c.quick_status,
             E.c.quick_result,
             E.c.appearance,
+            E.c.vlm_input,
             E.c.clip_status,
             E.c.clip_result,
             E.c.reviewed_by,
