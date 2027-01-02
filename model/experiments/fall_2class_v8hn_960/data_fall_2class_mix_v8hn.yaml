@@ -1,0 +1,13 @@
+# v7 학습 데이터 + 야간 IR 하드 네거티브 322장(사람이 검수한 배경 오탐 프레임)을 5번 반복
+path: ''
+train:
+  - 'C:/Users/syyun/fall_2class/fall_train_x2.txt'
+  - 'C:/Users/syyun/fall_2class/night2c_train_every3.txt'
+  - 'C:/Object Detection/Data/day_cctv/images/train'
+  - 'C:/Users/syyun/Downloads/fall_2class_scripts/hard_neg_reviewed_x5.txt'
+val:
+  - 'C:/Users/syyun/fall_2class/fall_val.txt'
+  - 'C:/Users/syyun/fall_2class/night2c_val.txt'
+  - 'C:/Users/syyun/fall_2class/day_val.txt'
+nc: 2
+names: ['person', 'fall']
