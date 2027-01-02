@@ -7,7 +7,6 @@
 import type { Roi, RoiCommon, RoiConfig, RoiPoint, RoiRule, RoiSaveRequest } from '../types/roi.ts'
 import {
   DEFAULT_COMMON,
-  FALL_ASPECT_RATIO_MIN,
   LEAVING_REQUIRES,
   ROI_FULL_ID,
   RULE_FIELDS,
@@ -23,7 +22,7 @@ export interface RuleDraft {
   /** 시간 입력칸 값(초, 입력한 글자 그대로) */
   values: Partial<Record<RuleFieldKey, string>>
   schedule: ScheduleDraft
-  /** 받은 규칙 원본. 화면에 없는 키(aspect_ratio_min 등)와 모르는 유형을 그대로 보내려고 둔다 */
+  /** 받은 규칙 원본. 화면에 없는 키와 모르는 유형을 그대로 보내려고 둔다 */
   original: RoiRule
 }
 
@@ -153,8 +152,8 @@ export function configToDraft(config: RoiConfig): ConfigDraft {
 /**
  * 규칙 편집 값 → R-02 규칙
  * - 모르는 유형은 받은 그대로
- * - 화면에 없는 키(aspect_ratio_min 등)는 원본 값을 유지
- * - 쓰러짐 aspect_ratio_min이 없으면 임시 기본값 1.2를 넣는다(판정 정의서 6.4, 12/17 결정)
+ * - 화면에 없는 키는 원본 값을 유지
+ * - 쓰러짐은 1/2 이전 설정에 남은 aspect_ratio_min을 빼고 보낸다(fall 클래스 판정으로 바뀌어 쓰지 않음)
  * 검증하지 않은 값은 숫자가 아니면 키를 빼므로, 저장 전에 validateDraft를 먼저 거친다
  */
 export function draftToRule(draft: RuleDraft): RoiRule {
@@ -166,7 +165,7 @@ export function draftToRule(draft: RuleDraft): RoiRule {
     else rule[field.key] = ms
   }
   if (draft.type === 'leaving') rule.requires = draft.original.requires ?? LEAVING_REQUIRES
-  if (draft.type === 'fall') rule.aspect_ratio_min = draft.original.aspect_ratio_min ?? FALL_ASPECT_RATIO_MIN
+  if (draft.type === 'fall') delete rule.aspect_ratio_min
   rule.schedule = draftToSchedule(draft.schedule)
   return rule
 }

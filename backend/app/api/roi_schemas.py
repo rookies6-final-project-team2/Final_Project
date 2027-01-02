@@ -106,7 +106,6 @@ class LeavingRule(RuleBase):
 
 class FallRule(RuleBase):
     type: Literal["fall"]
-    aspect_ratio_min: float = Field(strict=True, gt=0, allow_inf_nan=False)
     hold_ms: PositiveInt
     clear_ms: PositiveInt
 

@@ -44,10 +44,8 @@ export interface RoiRule {
   requires?: string
   /** 이탈: 선행 침입을 찾는 기간 */
   lookback_ms?: number
-  /** 쓰러짐: 누운 자세가 이 시간 이상 이어지면 쓰러짐 */
+  /** 쓰러짐: fall로 검출된 상태가 이 시간 이상 이어지면 쓰러짐 */
   hold_ms?: number
-  /** 쓰러짐: bbox 가로/세로 비율 기준(실험값, 화면에 표시하지 않음) */
-  aspect_ratio_min?: number
   [key: string]: unknown
 }
 

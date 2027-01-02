@@ -421,20 +421,21 @@ docker exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDAT
 **cam3 · cam4(교육장 카메라) 추가 (12/16)**: 시드에 cam3(교육장 출입구) · cam4(교육장 실내)를 더했습니다. 이미 시드를 돌린 DB(RDS 포함)는 `python -m app.db.seed`를 한 번 더 실행하면 cam3 · cam4만 추가되고 cam1 · cam2는 그대로입니다. 시드를 실행할 수 없으면 아래 SQL을 psql로 직접 실행합니다(`roi_config`는 `default_roi_config()`와 같은 값). RDS에 넣으면 웹 카메라 4칸이 모두 채워지므로, 팀 GPU 서버에서 cam3 · cam4 수신을 확인한 뒤 실행합니다(그 전에는 영상 없이 상태 확인 중으로 보임).
 ```sql
 INSERT INTO cameras (camera_id, name, site, is_ir, stream_path, roi_config)
-VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb),
-       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb)
+VALUES ('cam3', '교육장 출입구', '교육장', false, 'cam3', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb),
+       ('cam4', '교육장 실내', '교육장', false, 'cam4', '{"config_version": null, "updated_at": null, "common": null, "rois": [{"roi_id": "roi-full", "name": "화면 전체", "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "enabled": true, "rules": [{"type": "fall", "hold_ms": 2000, "clear_ms": 3000, "schedule": null}]}]}'::jsonb)
 ON CONFLICT (camera_id) DO NOTHING;
 ```
 
-**쓰러짐 규칙 임시 기본값 (12/17)**: 엔진은 쓰러짐 규칙에 `aspect_ratio_min` · `hold_ms` · `clear_ms`가 없으면 ROI 설정 전체를 무효로 봅니다. 그래서 시드의 기본 쓰러짐 규칙에 12/14 시연과 같은 임시 기본값(1.2 · 2000 · 3000)을 넣었습니다(판정 정의서 6.4). 12/17 이전에 시드를 돌린 DB(RDS 포함)는 웹에서 아직 저장하지 않은 카메라만 아래 SQL로 한 번 고칩니다(웹에서 저장한 설정은 건드리지 않음).
+**쓰러짐 규칙 기본값 (12/17, 1/2 변경)**: 엔진은 쓰러짐 규칙에 `hold_ms` · `clear_ms`가 없으면 ROI 설정 전체를 무효로 봅니다. 그래서 시드의 기본 쓰러짐 규칙에 임시 기본값(2000 · 3000)을 넣었습니다(판정 정의서 6.4). 1/2부터 쓰러짐은 탐지 모델(v7)의 fall 클래스로 판정해 `aspect_ratio_min`을 뺐습니다. 이미 저장된 설정에 남은 `aspect_ratio_min`은 백엔드가 거부하지 않고 엔진도 판정에 쓰지 않으므로 그대로 둬도 됩니다. 지우려면 아래 SQL을 psql로 한 번 실행합니다.
 ```sql
 UPDATE cameras
-SET roi_config = jsonb_set(roi_config, '{rois,0,rules,0}',
-    '{"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": null}'::jsonb)
-WHERE roi_config->>'config_version' IS NULL
-  AND roi_config#>>'{rois,0,roi_id}' = 'roi-full'
-  AND roi_config#>'{rois,0,rules,0}' = '{"type": "fall", "schedule": null}'::jsonb;
+SET roi_config = jsonb_set(roi_config, '{rois}', (
+    SELECT jsonb_agg(jsonb_set(roi, '{rules}', (
+        SELECT jsonb_agg(rule - 'aspect_ratio_min') FROM jsonb_array_elements(roi->'rules') AS rule)))
+    FROM jsonb_array_elements(roi_config->'rois') AS roi))
+WHERE roi_config::text LIKE '%aspect_ratio_min%';
 ```
+`aspect_ratio_min`을 빼고 저장한 설정은 1/2 이전 엔진이 거부합니다. 엔진을 먼저 배포한 뒤 백엔드 · 웹을 배포합니다.
 
 모델을 바꾸면 `alembic revision --autogenerate -m "설명"`으로 새 파일을 만들고, CHECK·인덱스 이름을 직접 확인한 뒤 커밋합니다.
 

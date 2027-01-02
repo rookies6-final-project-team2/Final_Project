@@ -14,8 +14,8 @@ const LEAVING = { type: 'leaving', requires: 'intrusion', lookback_ms: 600_000, 
 
 /**
  * 카메라 등록 시 백엔드가 만드는 화면 전체 ROI (API 설계서 6장)
- * 쓰러짐 판정 키(aspect_ratio_min·hold_ms·clear_ms)는 일부러 넣지 않는다. 키가 없는 규칙을 화면이
- * 임시 기본값(1.2, 2초, 3초)으로 채우는지 보려는 것이다(판정 정의서 6.4, 12/17 결정)
+ * 쓰러짐 판정 키(hold_ms·clear_ms)는 일부러 넣지 않는다. 키가 없는 규칙을 화면이
+ * 임시 기본값(2초, 3초)으로 채우는지 보려는 것이다(판정 정의서 6.4, 12/17 결정)
  */
 export const ROI_FULL: Roi = {
   roi_id: 'roi-full',

@@ -308,6 +308,7 @@ v6와 같은 조건에서 야간 데이터만 2클래스 라벨(누운 사람 fa
 - 장면 속 물체라 실제 야간 카메라에서도 날 수 있다. 안 쓴 야간 train 프레임의 배경 오탐으로 이어 학습해 봤으나(v8hn) 주간 재현율이 내려가 채택하지 않았다(아래). 시연 가상 카메라가 R00007 영상을 쓰면 반복 영상을 만들 때 그 자리를 가린다
 - 사건사고 R00006 · R00007 fall R이 0.04~0.06 내렸다. R00006에서 v6만 잡은 fall 68개 중 31개는 쪼그려 앉은 자세를 v7이 person으로 낸 것이고, 21개는 fall 박스 위치만 어긋났다(summary.md 6절). 평가셋의 경계 자세 fall 272개를 person으로 고친 평가 라벨 v2로 다시 비교해도 순위는 같았다(val은 v6, test는 v7 우세, R00006 R 0.809 → 0.748, summary.md 7절, `eval_labels_v2/`)
 - 시연 모델은 v4를 유지하고, v7은 fall 클래스를 엔진에 붙일 때의 후보로 둔다. 1/9 멘토링에서 bbox 비율 규칙과 비교한다
+- **1/2 시연 모델을 v7로 변경했다.** 엔진 쓰러짐 판정도 bbox 비율 규칙에서 fall 클래스 + hold_ms로 바꿨다(WBS 3.35, 비교 결과는 아래 v7 summary.md 9절)
 
 ### 쓰러짐 판정: bbox 비율 규칙 vs v7 fall 클래스 (WBS 4.9, 1/1)
 
@@ -332,4 +333,5 @@ v7이 학습에 안 쓴 야간 IR 프레임에서 찾은 배경 오탐 프레임
 |---|---|---|---|
 | `yolo26s-person-v2` | 야간 IR (이전 기준) | 공유 드라이브 「최종 프로젝트 (2조) / 모델 가중치」 | 야간 train, imgsz 960, 20 epoch |
 | `yolo26s-person-v3` | 주·야간 통합 (12/09 채택, 12/14 v4로 교체) | 공유 드라이브 「최종 프로젝트 (2조) / 모델 가중치」 | v2에서 이어 학습, 야간+주간 train, imgsz 960, 10 epoch(best 8) |
-| **`yolo26s-person-v4`** | 주·야간 + 사건사고(쓰러짐) (**현재 시연 모델**, 12/14) | 공유 드라이브 「최종 프로젝트 (2조) / 모델 가중치」 | v3에서 이어 학습, 야간+주간+사건사고 train, imgsz 960, best 1 epoch(4 epoch 조기 종료). 로컬 `runs/detect/daynight_event_v4_960/weights/best.pt` |
+| `yolo26s-person-v4` | 주·야간 + 사건사고(쓰러짐) (12/14 시연 모델, 1/2 v7로 교체) | 공유 드라이브 「최종 프로젝트 (2조) / 모델 가중치」 | v3에서 이어 학습, 야간+주간+사건사고 train, imgsz 960, best 1 epoch(4 epoch 조기 종료). 로컬 `runs/detect/daynight_event_v4_960/weights/best.pt` |
+| **`yolo26s-person-fall-v7`** | person · fall 2클래스 (**현재 시연 모델**, 1/2) | 공유 드라이브 「최종 프로젝트 (2조) / 모델 가중치」 | v4에서 이어 학습, 쓰러짐 2클래스 + 야간 2클래스 + 주간 train, imgsz 960, 10 epoch. 로컬 `runs/detect/fall_2class_v7_960_b8/weights/best.pt`. 엔진 쓰러짐 판정은 fall 클래스(`experiments/fall_2class_v7_960/summary.md` 9절) |

@@ -15,20 +15,20 @@ def config():
     return json.loads(SAMPLE.read_text(encoding="utf-8"))
 
 
-def process(engine, ms, tracks=(7,), bbox=DOOR, source="ntp"):
+def process(engine, ms, tracks=(7,), bbox=DOOR, source="ntp", cls="person"):
     return engine.process({
         "ts": T0 + ms, "ts_source": source, "width": 1280, "height": 720,
-        "objects": [{"track_id": tid, "class": "person", "conf": 0.9, "bbox": bbox} for tid in tracks],
+        "objects": [{"track_id": tid, "class": cls, "conf": 0.9, "bbox": bbox} for tid in tracks],
     })
 
 
 def test_change_ends_all_rules_once_with_previous_event_details():
     engine = RuleEngine("cam1", config())
-    # 가로로 누운 대상의 기준점이 문턱과 대문 앞에 모두 들어간다.
+    # fall로 검출된 대상의 기준점이 문턱과 대문 앞에 모두 들어간다.
     bbox = [0.4, 0.45, 0.75, 0.57]
     last = {}
     for ms in range(0, 30001, 500):
-        out = process(engine, ms, bbox=bbox, source="recv" if ms == 30000 else "ntp")
+        out = process(engine, ms, bbox=bbox, source="recv" if ms == 30000 else "ntp", cls="fall")
         for event in out["events"]:
             last[event["type"]] = event
     assert engine.active_count() == 3

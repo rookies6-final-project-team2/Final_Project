@@ -51,12 +51,6 @@ export const RULE_FIELDS: Record<KnownRuleType, readonly RuleFieldDef[]> = {
 /** 이탈의 선행 이벤트 종류. 화면에 내지 않고 고정값으로 보낸다(판정 정의서 6.3) */
 export const LEAVING_REQUIRES = 'intrusion'
 
-/**
- * 쓰러짐 누운 자세 비율(가로/세로) 기준. 화면에 내지 않고, 불러온 규칙에 없으면 이 값을 넣어 보낸다
- * 실험 전 임시 기본값(판정 정의서 6.4, 12/17 결정). 엔진은 이 키가 없으면 쓰러짐 규칙을 판정하지 않는다
- */
-export const FALL_ASPECT_RATIO_MIN = 1.2
-
 /** 화면 전체 ROI의 roi_id. 카메라 등록 때 백엔드가 쓰러짐 규칙과 함께 만든다(API 설계서 6장) */
 export const ROI_FULL_ID = 'roi-full'
 
@@ -86,7 +80,6 @@ export function defaultRule(type: KnownRuleType): RoiRule {
     if (field.defaultMs != null) rule[field.key] = field.defaultMs
   }
   if (type === 'leaving') rule.requires = LEAVING_REQUIRES
-  if (type === 'fall') rule.aspect_ratio_min = FALL_ASPECT_RATIO_MIN
   rule.schedule = defaultSchedule(type)
   return rule
 }

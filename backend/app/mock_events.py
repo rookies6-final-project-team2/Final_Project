@@ -8,7 +8,7 @@ COMMON = {"track_lost_ms": 1500, "cooldown_ms": 10000}
 LEAVING = {"type": "leaving", "requires": "intrusion", "lookback_ms": 600_000, "schedule": None}
 INTRUSION = {"type": "intrusion", "min_ms": 1000, "clear_ms": 2000, "schedule": None}
 LOITERING = {"type": "loitering", "dwell_ms": 30000, "clear_ms": 3000, "schedule": None}
-FALL = {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
+FALL = {"type": "fall", "hold_ms": 2000, "clear_ms": 3000, "schedule": None}
 # 시나리오별 ROI, 적용 규칙, 진입 후 발생까지 걸리는 시간.
 RULES = {
     "leaving": ("roi-entrance", LEAVING, COMMON["track_lost_ms"]),

@@ -168,7 +168,7 @@ def test_rule_uniqueness_is_per_roi(payload, regular_rule):
     {"type": "intrusion", "min_ms": False, "clear_ms": 100},
     {"type": "leaving", "requires": "fall", "lookback_ms": 100},
     {"type": "leaving", "requires": "intrusion"},
-    {"type": "fall", "aspect_ratio_min": 0, "hold_ms": 100, "clear_ms": 100},
+    {"type": "fall", "hold_ms": 0, "clear_ms": 100},
     *[{"type": "loitering", "dwell_ms": ms, "clear_ms": 100} for ms in (9999, 600001)],
 ])
 def test_invalid_rule(rule):
@@ -176,11 +176,17 @@ def test_invalid_rule(rule):
         rule_adapter.validate_python(rule)
 
 
-@pytest.mark.parametrize("key", ["aspect_ratio_min", "hold_ms", "clear_ms"])
+@pytest.mark.parametrize("key", ["hold_ms", "clear_ms"])
 def test_required_fall_params(payload, key):
     del payload["rois"][0]["rules"][0][key]
     with pytest.raises(ValidationError, match=key):
         RoiSaveRequest.model_validate(payload)
+
+
+def test_legacy_aspect_ratio_min_is_kept_as_extra():
+    """1/2 이전에 저장된 aspect_ratio_min은 거부하지 않는다(엔진이 판정에 쓰지 않음)."""
+    rule = {"type": "fall", "aspect_ratio_min": 1.2, "hold_ms": 2000, "clear_ms": 3000}
+    assert rule_adapter.validate_python(rule).model_dump(exclude_unset=True) == rule
 
 
 @pytest.mark.parametrize("ms", [10000, 600000])

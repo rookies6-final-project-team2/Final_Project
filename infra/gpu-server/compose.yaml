@@ -72,7 +72,7 @@ services:
       MQTT_USERNAME_CAM4: engine-cam4
       MQTT_PASSWORD_CAM4: ${ENGINE_MQTT_PASSWORD_CAM4:-}
       ENGINE_VERSION: ${ENGINE_VERSION:-develop}
-      MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-v4.pt}   # 컨테이너 안 가중치 경로 (루트 compose 와 같음)
+      MODEL_PATH: ${MODEL_PATH:-/models/yolo26s-person-fall-v7.pt}   # 컨테이너 안 가중치 경로 (루트 compose 와 같음)
       DETECTION_CONF: ${DETECTION_CONF:-0.10}
       DETECTION_CONF_OVERRIDES: ${DETECTION_CONF_OVERRIDES:-}   # 빈 값은 엔진에서 빈 JSON 객체로 처리
       # ROI 설정(컨테이너 안 경로). 기본값은 가상 카메라 영상 장면에 맞춘 파일 (docs/interface/samples, README 9-1)
@@ -83,7 +83,7 @@ services:
     # 엔진 값(.env)이 비어 있어도 compose 는 오류를 내지 않음 → mediamtx 만 먼저 띄울 수 있음 (docker compose up -d mediamtx)
     volumes:
       # 가중치는 이미지에 없음. 파일이 없으면 엔진이 오류 로그 후 종료(재시작 반복)
-      - ${MODEL_HOST_PATH:-./models/yolo26s-person-v4.pt}:${MODEL_PATH:-/models/yolo26s-person-v4.pt}:ro
+      - ${MODEL_HOST_PATH:-./models/yolo26s-person-fall-v7.pt}:${MODEL_PATH:-/models/yolo26s-person-fall-v7.pt}:ro
       - ./roi:/config/roi:ro                 # 저장소 docs/interface/samples 의 roi_*.json 복사본 (README 9-1)
       - ./certs/ca.crt:/certs/ca.crt:ro      # app-server MQTT CA (~/team02-ca/ca.crt 와 같은 파일)
     logging:

@@ -319,7 +319,7 @@ def test_rule_openapi_discriminator():
     assert set(mapping) == {"intrusion", "loitering", "leaving", "fall"}
     assert {item["$ref"] for item in items["oneOf"]} == set(mapping.values())
     fall = schemas[mapping["fall"].split("/")[-1]]
-    assert set(fall["required"]) == {"type", "aspect_ratio_min", "hold_ms", "clear_ms"}
+    assert set(fall["required"]) == {"type", "hold_ms", "clear_ms"}
 
 
 @pytest.mark.parametrize("row,status,code", [

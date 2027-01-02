@@ -25,10 +25,6 @@ RULE_CLASSES = {
 # 이 간격이면 이벤트 하나당 분당 12건이라 MQTT·DB 부하가 작고, 웹 카드의 진행 시간은 최대 5초 늦게 갱신됨.
 UPDATE_INTERVAL_MS = 5000
 
-# width·height가 없거나 0 이하인 프레임의 경고 로그 간격(프레임 수). 카메라당 처음 1번, 이후 이 횟수마다 1번.
-# 이런 프레임에서 픽셀 기준 규칙(쓰러짐)은 조건 불만족으로 처리됨 (rule_module.md 3장 쓰러짐)
-INVALID_SIZE_LOG_EVERY = 300  # 15fps 기준 약 20초
-
 
 class RuleEngine:
     """카메라 하나의 ROI 설정으로 프레임마다 roi_ids를 채우고 이벤트를 판정한다."""
@@ -38,7 +34,6 @@ class RuleEngine:
         self.camera_id = camera_id
         self._common, self._rois, self._rules = self._prepare_config(roi_config)
         self._last_ts = None
-        self._invalid_size_frames = 0  # width·height가 잘못된 프레임 수 (경고 로그 간격용)
         self._last_ts_source = None  # close_all 기본 ts_source (마지막으로 판정한 프레임)
 
     def _prepare_config(self, roi_config):
@@ -82,24 +77,10 @@ class RuleEngine:
         ]
 
         width, height = frame.get("width"), frame.get("height")
-        self._warn_invalid_size(width, height, ts)
-
         events = []
         for rule in self._rules:
             events.extend(rule.step(ts, frame.get("ts_source"), eligible, width, height))
         return {"objects": objects, "events": events}
-
-    def _warn_invalid_size(self, width, height, ts):
-        """width·height가 없거나 0 이하면 처음 1번, 이후 INVALID_SIZE_LOG_EVERY 프레임마다 경고한다."""
-        if width and height and width > 0 and height > 0:
-            return
-        if self._invalid_size_frames % INVALID_SIZE_LOG_EVERY == 0:
-            logger.warning(
-                "프레임 width·height가 없거나 0 이하라 픽셀 기준 판정(쓰러짐)을 조건 불만족으로 처리함: "
-                "width=%s height=%s ts=%s camera_id=%s (누적 %s프레임)",
-                width, height, ts, self.camera_id, self._invalid_size_frames + 1,
-            )
-        self._invalid_size_frames += 1
 
     def update_config(self, roi_config, ts):
         """검증된 설정으로 교체하고 이전 규칙의 config_changed 종료 이벤트를 돌려준다.
