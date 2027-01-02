@@ -26,6 +26,10 @@ scripts/night_lying_stats.py        야간 사람 박스 가로/세로 비율 �
 scripts/night_lying_review.py       야간 누운 모양 박스 검수 그림 만들기 (4.9)
 scripts/make_night_2class.py        야간 사람 데이터 → 2클래스(누운 사람 fall) 라벨 사본 (4.9, v7)
 scripts/eval_night_2class.py        야간 2클래스 라벨로 평가 (4.9)
+scripts/rule_vs_class.py            엔진 쓰러짐 bbox 비율 규칙과 v7 fall 클래스 프레임 단위 비교 (4.9)
+scripts/mine_hard_negatives.py      학습에 안 쓴 야간 프레임에서 v7 배경 오탐(하드 네거티브) 찾기 (4.9)
+scripts/filter_hard_negatives.py    하드 네거티브 후보 자동 거르기·검수 그림 (4.9)
+scripts/compare_hn.py               v7과 하드 네거티브 이어 학습본(v8hn) 비교 평가 (4.9)
 scripts/dup_box_check.py            conf 0.10 오탐을 중복 / 그 밖으로 나누고 엔진 중복 필터 전후 비교 (4.9)
 scripts/logo_class_check.py         사건사고 영상 가장자리의 밝은 물체를 어떤 클래스로 잡는지 확인 (4.9)
 scripts/missed_fall_check.py        한 지점에서 v6만 잡고 v7은 놓친 fall을 원인별로 나눔 (4.9)
@@ -46,6 +50,7 @@ experiments/daynight_event_v4_960/   v4 설정·기록, v3·v4·v5 평가 결과
 experiments/daynight_event_blur_v5_960/  v5 설정·기록 (4.9, 후보 미달)
 experiments/fall_2class_v6_960/      v6 설정·기록, 평가 결과와 요약(summary.md) (4.9, 시연 미적용)
 experiments/fall_2class_v7_960/      v7 설정·기록, 평가 결과와 요약(summary.md) (4.9, 시연 미적용)
+experiments/fall_2class_v8hn_960/    v7 + 야간 하드 네거티브 이어 학습 기록·비교(summary.md) (4.9, 채택 안 함)
 experiments/day_cctv_960/            비교용 주간 전용 모델 설정·기록, 제로샷·사전학습 야간 평가와 요약(summary.md)
 requirements.txt                     의존성 (torch는 CUDA 버전에 맞춰 따로 설치)
 ```
@@ -300,9 +305,26 @@ v6와 같은 조건에서 야간 데이터만 2클래스 라벨(누운 사람 fa
 | 주간 test | 사람 P / R (conf 0.10) | 0.486 / 0.916 | 0.450 / 0.916 |
 
 - conf 0.10의 P가 내린 것은 사건사고 영상 화면 가장자리에 잘린 밝은 물체(IR 조명을 받은 나뭇잎 · 반사체)를 사람으로 잡은 오탐 때문이다(R00003 · R00007, 처음에는 로고로 판단했다가 정정). R00003을 빼면 야간 P는 v6와 같다. 이 박스는 모두 person으로 잡히고 fall은 0건이다
-- 장면 속 물체라 실제 야간 카메라에서도 날 수 있다. 안 쓴 야간 train 프레임의 배경 오탐으로 이어 학습하는 방안을 진행한다. 시연 가상 카메라가 R00007 영상을 쓰면 반복 영상을 만들 때 그 자리를 가린다
+- 장면 속 물체라 실제 야간 카메라에서도 날 수 있다. 안 쓴 야간 train 프레임의 배경 오탐으로 이어 학습해 봤으나(v8hn) 주간 재현율이 내려가 채택하지 않았다(아래). 시연 가상 카메라가 R00007 영상을 쓰면 반복 영상을 만들 때 그 자리를 가린다
 - 사건사고 R00006 · R00007 fall R이 0.04~0.06 내렸다. R00006에서 v6만 잡은 fall 68개 중 31개는 쪼그려 앉은 자세를 v7이 person으로 낸 것이고, 21개는 fall 박스 위치만 어긋났다(summary.md 6절). 평가셋의 경계 자세 fall 272개를 person으로 고친 평가 라벨 v2로 다시 비교해도 순위는 같았다(val은 v6, test는 v7 우세, R00006 R 0.809 → 0.748, summary.md 7절, `eval_labels_v2/`)
 - 시연 모델은 v4를 유지하고, v7은 fall 클래스를 엔진에 붙일 때의 후보로 둔다. 1/9 멘토링에서 bbox 비율 규칙과 비교한다
+
+### 쓰러짐 판정: bbox 비율 규칙 vs v7 fall 클래스 (WBS 4.9, 1/1)
+
+엔진 1차 규칙(사람 박스 가로/세로 ≥ 1.2)과 v7 fall 클래스를 쓰러짐 2클래스 v2 라벨 val · test에서 프레임 단위로 비교했다(`scripts/rule_vs_class.py`, hold_ms 지속 조건 제외). 자세한 수치는 `experiments/fall_2class_v7_960/summary.md` 9절.
+
+| 방식 | test P / R | val P / R |
+|---|---|---|
+| v4 + 규칙 1.2 (현재 엔진) | 0.930 / 0.561 | 0.851 / 0.734 |
+| v7 + 규칙 1.2 | 0.955 / 0.755 | 0.885 / 0.883 |
+| v7 fall 클래스 | 0.945 / 0.928 | 0.913 / 0.917 |
+
+- 규칙은 정면 · 위에서 본 쓰러짐(CAUCAFall)을 전혀 못 잡는다(R 0.000). 비율을 바꾸면 P와 R이 맞바뀔 뿐이다
+- 쓰러짐은 v7 fall 클래스로 판정하고 hold_ms 지속 조건을 붙이는 방식을 1/9 멘토링에서 제안한다
+
+### v7 + 야간 하드 네거티브 이어 학습 v8hn (WBS 4.9, 1/2) — 채택 안 함
+
+v7이 학습에 안 쓴 야간 IR 프레임에서 찾은 배경 오탐 프레임 322장(그림 검수)을 ×5로 더해 3 epoch 이어 학습했다. 주간 test 사람 R이 0.790 → 0.741, mAP50이 0.863 → 0.836으로 내려갔고 fall P는 0.970 → 0.965로 그대로라 채택하지 않았다. 자세한 내용은 `experiments/fall_2class_v8hn_960/summary.md`.
 
 ## 가중치 위치·버전
 
