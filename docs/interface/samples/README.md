@@ -4,7 +4,7 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 
 - 규격이 바뀌면 규격서와 이 폴더를 **같은 `[docs(interface)]` 커밋**에서 함께 고칩니다.
 - 예시 시각 `1795445017123` = 2026-11-23(월) 23:43:37.123 KST (야간 침입 시간대 안). 다른 명세 예시도 같은 `event_id` · 시각을 이어서 씁니다.
-- `min_conf`는 판정 정의서 12장 D-6 확정(12/07)에 따라 엔진 운영 임계값 0.10과 같게 둡니다(12/09 v3 채택 때 정한 값을 12/14 v4 변경 뒤에도 유지, 시연 영상 시험을 0.10으로 함). 예시 `model` 값은 `yolo26s-person-v4`입니다.
+- `min_conf`는 판정 정의서 12장 D-6 확정(12/07)에 따라 엔진 운영 임계값 0.10과 같게 둡니다(12/09 v3 채택 때 정한 값을 12/14 v4 변경 뒤에도 유지, 시연 영상 시험을 0.10으로 함). 예시 `model` 값은 `yolo26s-person-fall-v7`입니다(1/2 변경).
 
 ## 파일
 
@@ -15,7 +15,7 @@ MQTT 메시지 규격서 v0.9 3장 예시와 같은 내용입니다. 엔진이 �
 | `event_update.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 진행 중 5초마다 |
 | `event_end.json` | `cctv/cam1/events` | QoS 1 | 규격서 3.2 (침입 end, seq 4) |
 | `event_loitering_start.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 배회 start |
-| `event_fall_start.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 쓰러짐 start (`aspect_ratio_min` · `hold_ms` · `clear_ms`는 **임시값**, 판정 정의서 6.4 실험 후 확정) |
+| `event_fall_start.json` | `cctv/cam1/events` | QoS 1 | 추가 예시. 쓰러짐 start (fall 클래스 판정, `hold_ms` · `clear_ms`는 **임시값**, 판정 정의서 6.4 실험 후 확정) |
 | `status_online.json` | `cctv/cam1/status` | QoS 1, retain | 규격서 3.3 |
 | `status_offline.json` | `cctv/cam1/status` | QoS 1, retain | LWT 내용 (schema_version · camera_id · state 외 모두 null) |
 | `roi_cam1.json` | `cctv/cam1/config/roi` | QoS 1, retain | 규격서 3.4 (= 엔진 로컬 파일 초기값). 화면 전체 ROI(roi-full)에 쓰러짐 규칙 포함 |

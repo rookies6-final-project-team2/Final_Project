@@ -10,6 +10,10 @@ YOLO 출력에는 한 사람 위에 박스가 하나 더 잡히는 경우가 있
   2) 세로 겹침(두 박스의 y 구간이 겹치는 길이 / 짧은 박스 높이) >= v_thr
 12/13 시험에서 남은 중복 박스 쌍은 IoS 0.3~0.8, 세로 겹침 0.9 이상이었다.
 조건 2는 앞뒤로 서서 가려진 다른 사람(발 위치가 달라 세로 구간이 어긋남)을 지키기 위한 것이다.
+
+v7(person · fall 2클래스)은 쓰러진 사람 위에 person · fall 박스를 함께 낼 때가 있다. priority를 주면
+같은 사람으로 본 박스 중 priority가 높은 박스(fall)를 conf보다 먼저 남긴다. conf만 보면 person 박스가
+남는 프레임마다 fall 조건이 깨져 hold_ms를 채우지 못한다(1/2).
 """
 import numpy as np
 
@@ -19,24 +23,25 @@ DUP_IOS = 0.3
 DUP_V_OVERLAP = 0.8
 
 
-def nested_keep_indices(xyxy, conf, ios_thr=DUP_IOS, v_thr=DUP_V_OVERLAP):
+def nested_keep_indices(xyxy, conf, ios_thr=DUP_IOS, v_thr=DUP_V_OVERLAP, priority=None):
     """남길 박스의 순번 목록(원래 순서 유지)을 돌려준다.
 
-    xyxy: (N, 4) 픽셀 좌표 [x1, y1, x2, y2], conf: (N,) 신뢰도.
-    conf가 높은 박스부터 남기고, 이미 남긴 박스와 같은 사람으로 판단된 박스는 버린다.
+    xyxy: (N, 4) 픽셀 좌표 [x1, y1, x2, y2], conf: (N,) 신뢰도, priority: (N,) 우선순위(없으면 모두 0).
+    priority가 높은 박스, 같으면 conf가 높은 박스부터 남기고, 이미 남긴 박스와 같은 사람으로 판단된 박스는 버린다.
     같은 깊이에서 나란히 붙어 서서 많이 겹친 두 사람은 하나로 합쳐질 수 있다(알려진 한계).
     """
     xyxy = np.asarray(xyxy, dtype=float).reshape(-1, 4)
     conf = np.asarray(conf, dtype=float).reshape(-1)
     n = len(xyxy)
+    prio = np.zeros(n) if priority is None else np.asarray(priority, dtype=float).reshape(-1)
     if n < 2:
         return list(range(n))
     w = np.clip(xyxy[:, 2] - xyxy[:, 0], 0, None)
     h = np.clip(xyxy[:, 3] - xyxy[:, 1], 0, None)
     area = w * h
     kept = []
-    # conf 내림차순, 같으면 원래 순번이 앞선 박스를 먼저
-    for i in sorted(range(n), key=lambda k: (-conf[k], k)):
+    # priority 내림차순, conf 내림차순, 같으면 원래 순번이 앞선 박스를 먼저
+    for i in sorted(range(n), key=lambda k: (-prio[k], -conf[k], k)):
         drop = False
         for j in kept:
             iw = min(xyxy[i, 2], xyxy[j, 2]) - max(xyxy[i, 0], xyxy[j, 0])

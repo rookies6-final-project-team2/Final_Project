@@ -137,3 +137,41 @@ def test_invalid_unused_camera_conf(engine, monkeypatch, capsys, value):
     """사용하지 않는 카메라도 유한한 0~1 범위의 JSON 숫자만 허용한다."""
     monkeypatch.setenv("DETECTION_CONF_OVERRIDES", f'{{"cam1": 0.2, "cam9": {value}}}')
     _assert_startup_error(engine, capsys, "DETECTION_CONF_OVERRIDES[cam9]는 0~1")
+
+
+class _Boxes:
+    """ultralytics Boxes 대신 쓰는 최소 객체(xyxy · conf · cls, 인덱싱)."""
+
+    def __init__(self, xyxy, conf, cls):
+        self._xyxy, self._conf, self._cls = xyxy, conf, cls
+        self.xyxy = SimpleNamespace(tolist=lambda: list(self._xyxy))
+        self.conf = SimpleNamespace(tolist=lambda: list(self._conf))
+        self.cls = SimpleNamespace(tolist=lambda: list(self._cls))
+
+    def __len__(self):
+        return len(self._xyxy)
+
+    def __getitem__(self, keep):
+        return _Boxes([self._xyxy[i] for i in keep], [self._conf[i] for i in keep], [self._cls[i] for i in keep])
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self
+
+
+def test_objects_carry_model_class_and_prefer_fall(engine):
+    """v7 클래스 이름을 객체 class로 넘기고, 한 사람 위 person · fall 중복은 fall을 남긴다."""
+    adapter = engine.DetectionAdapter("cam1")
+    boxes = _Boxes(
+        [[100, 300, 300, 400], [105, 305, 295, 400], [500, 100, 550, 300]],
+        [0.8, 0.5, 0.9],
+        [0.0, 1.0, 0.0],
+    )
+    adapter.model = Mock(names={0: "person", 1: "fall"})
+    adapter.model.predict.return_value = [SimpleNamespace(boxes=boxes)]
+    # 남은 두 박스(fall, 서 있는 person)에 추적 ID 7 · 8 (마지막 값 = 남은 박스 순번)
+    adapter.tracker.update.return_value = [[0, 0, 0, 0, 7, 0.5, 1, 0], [0, 0, 0, 0, 8, 0.9, 0, 1]]
+    frame = adapter.process_frame(np.zeros((720, 1280, 3), dtype=np.uint8), 1, 0, "pts")
+    assert [(o["track_id"], o["class"]) for o in frame["objects"]] == [(7, "fall"), (8, "person")]

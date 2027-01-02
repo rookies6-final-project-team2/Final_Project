@@ -62,3 +62,16 @@ def test_threshold_boundary():
     # 세로로 어긋난 박스: 세로 겹침 정확히 0.8(IoS 0.8) → 버림 / 0.79 → 남김
     assert nested_keep_indices([big, [20, 20, 60, 120]], [0.9, 0.5]) == [0]
     assert nested_keep_indices([big, [20, 21, 60, 121]], [0.9, 0.5]) == [0, 1]
+
+
+def test_priority_keeps_fall_over_higher_conf_person():
+    # v7: 쓰러진 사람 위에 person(conf 높음) · fall 박스가 함께 나오면 fall을 남긴다(1/2)
+    person = [100, 300, 300, 400]
+    fall = [105, 305, 295, 400]
+    assert nested_keep_indices([person, fall], [0.8, 0.5]) == [0]
+    assert nested_keep_indices([person, fall], [0.8, 0.5], priority=[0, 1]) == [1]
+
+
+def test_priority_does_not_merge_separate_people():
+    # 떨어진 두 사람은 priority와 상관없이 둘 다 남긴다
+    assert nested_keep_indices([[0, 0, 50, 100], [200, 0, 250, 100]], [0.9, 0.3], priority=[0, 1]) == [0, 1]

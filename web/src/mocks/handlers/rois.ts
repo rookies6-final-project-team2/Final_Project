@@ -64,9 +64,6 @@ function invalidRule(rule: RoiRule): string | null {
     return '배회 체류 시간은 10초~10분이어야 합니다.'
   }
   if (rule.type === 'leaving' && rule.requires !== 'intrusion') return 'requires는 intrusion이어야 합니다.'
-  if (rule.type === 'fall' && !(typeof rule.aspect_ratio_min === 'number' && rule.aspect_ratio_min > 0)) {
-    return 'aspect_ratio_min은 0보다 커야 합니다.'
-  }
   if ('min_conf' in rule) return 'min_conf는 서버 전용 설정입니다.'
   return invalidSchedule(rule.schedule)
 }

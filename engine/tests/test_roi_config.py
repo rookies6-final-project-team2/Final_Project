@@ -78,8 +78,6 @@ def test_invalid_roi(config, key, value):
 @pytest.mark.parametrize("index,key,value", [
     (0, "dwell_ms", 9999), (0, "dwell_ms", 600001), (0, "clear_ms", 0),
     (1, "min_ms", True), (1, "min_conf", 0.3), (2, "hold_ms", -1),
-    (2, "aspect_ratio_min", True), (2, "aspect_ratio_min", float("nan")),
-    (2, "aspect_ratio_min", float("inf")), (2, "aspect_ratio_min", 0),
 ])
 def test_invalid_rule(config, index, key, value):
     config["rois"][index]["rules"][0][key] = value
@@ -87,11 +85,17 @@ def test_invalid_rule(config, index, key, value):
         mqtt(config)
 
 
-@pytest.mark.parametrize("key", ["aspect_ratio_min", "hold_ms", "clear_ms"])
+@pytest.mark.parametrize("key", ["hold_ms", "clear_ms"])
 def test_fall_requires_explicit_thresholds(config, key):
     del config["rois"][2]["rules"][0][key]
     with pytest.raises(ValueError, match=key):
         mqtt(config)
+
+
+def test_fall_legacy_aspect_ratio_min_is_ignored(config):
+    """1/2 이전 설정(DB·파일)에 남은 aspect_ratio_min은 거부하지 않고 판정에 쓰지 않는다."""
+    config["rois"][2]["rules"][0]["aspect_ratio_min"] = 1.2
+    assert mqtt(config)["rois"][2]["rules"][0]["aspect_ratio_min"] == 1.2
 
 
 def test_defaults_and_overnight_schedule_do_not_mutate_input(config):

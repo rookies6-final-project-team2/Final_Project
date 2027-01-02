@@ -269,7 +269,7 @@ mkdir -p ~/team2-cctv/{roi,models,certs,videos}
 PC(저장소 루트)에서 올립니다.
 ```powershell
 scp docs\interface\samples\roi_cam1.json docs\interface\samples\roi_cam1_demo.json docs\interface\samples\roi_cam1_trespass03.json docs\interface\samples\roi_cam2_fall_night.json team2@<서버 주소>:~/team2-cctv/roi/
-scp engine\app\weight\yolo26s-person-v4.pt team2@<서버 주소>:~/team2-cctv/models/
+scp engine\app\weight\yolo26s-person-fall-v7.pt team2@<서버 주소>:~/team2-cctv/models/
 scp ca.crt team2@<서버 주소>:~/team2-cctv/certs/      # app-server ~/team02-ca/ca.crt 와 같은 파일
 ```
 
@@ -289,7 +289,7 @@ scp videos\demo\demo_cam1.mp4 videos\demo\demo_fall_night.mp4 team2@<서버 주�
 | 이름 | 값 |
 |---|---|
 | `ENGINE_VERSION` | `develop` (테스트 · 시연은 정식 버전) |
-| `MODEL_HOST_PATH` | `./models/yolo26s-person-v4.pt` (시연 모델, #138) |
+| `MODEL_HOST_PATH` | `./models/yolo26s-person-fall-v7.pt` (시연 모델, 1/2 v4에서 변경) |
 | `ENGINE_MQTT_PASSWORD_CAM1` · `_CAM2` | app-server `.env`의 `MQTT_ENGINE_CAM1_PASSWORD` · `MQTT_ENGINE_CAM2_PASSWORD`와 같은 값 |
 | `ROI_CONFIG_PATH` | **비워 둠.** 비우면 `roi_cam1_trespass03.json`(cam1 영상에 맞춤). 12/17 이전 `.env`에 `/config/roi/roi_cam1_demo.json`이 있으면 지움(남아 있으면 cam1이 낮 시험용 ROI로 돎) |
 | `ROI_CONFIG_PATH_CAM2` | 비워 둠. 비우면 `roi_cam2_fall_night.json` |
@@ -377,4 +377,4 @@ nvidia-smi   # 엔진 프로세스(python3)가 4060 Ti 에, vLLM 이 5080 에 �
 docker compose exec mosquitto mosquitto_sub -h mosquitto -p 8883 --cafile /mosquitto/certs/ca.crt \
   -u backend -P "$MQTT_BACKEND_PASSWORD" -t 'cctv/cam1/status' -C 1
 ```
-4. 엔진 이미지 확인: 로그의 `모델 로드 yolo26s-person-v4`가 v3 이면 예전 이미지입니다. `$DC pull gst-engine && $DC up -d --force-recreate gst-engine`
+4. 엔진 이미지 확인: 로그의 `모델 로드 yolo26s-person-fall-v7`이 v4 이하면 예전 이미지입니다. `$DC pull gst-engine && $DC up -d --force-recreate gst-engine`

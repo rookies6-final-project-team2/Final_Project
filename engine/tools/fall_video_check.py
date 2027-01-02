@@ -2,10 +2,11 @@
 쓰러짐 규칙(3.30) 영상 확인 도구 (PC 전용, ultralytics·opencv 필요)
 
 영상 파일을 프레임마다 DetectionAdapter(탐지·추적)에 넣고, 그 FrameInput을 RuleEngine에 넣어
-쓰러짐 이벤트와 프레임별 bbox 비율을 기록한다. 결과는 engine/validation/ 에 정리할 때 쓴다.
+쓰러짐 이벤트와 프레임별 클래스(person · fall)·bbox 비율을 기록한다. 결과는 engine/validation/ 에 정리할 때 쓴다.
+1/2부터 쓰러짐 판정은 fall 클래스로 한다. 비율은 이전 규칙(가로/세로 >= 1.2)과 비교하는 참고값이다.
 
 실행 (Git Bash, engine/ 폴더에서):
-    export MODEL_PATH="/c/path/to/yolo26s-person-v3.pt"
+    export MODEL_PATH="/c/path/to/yolo26s-person-fall-v7.pt"
     py -3.12 tools/fall_video_check.py --video "/d/fall/01.mp4" --out-dir "$HOME/fall_check" --lying 12.0-25.5
 
 - 영상 경로는 인자로, 가중치는 MODEL_PATH 환경변수로 받는다(경로를 코드에 고정하지 않음).
@@ -28,9 +29,21 @@ ENGINE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE_DIR))
 
 from app.rules import RuleEngine  # noqa: E402
-from app.rules.fall import FallRule, pixel_aspect_ratio, touches_frame_edge  # noqa: E402
+from app.rules.fall import FallRule  # noqa: E402
 
 DEFAULT_CONFIG = ENGINE_DIR.parent / "docs" / "interface" / "samples" / "roi_cam1.json"
+# 이전 쓰러짐 규칙의 비율 기준(1/2 제거, 참고값으로만 씀)과 가장자리 여유(정규화 좌표)
+RATIO_REF = 1.2
+EDGE_MARGIN = 0.01
+
+
+def pixel_aspect_ratio(bbox, width, height):
+    """정규화 bbox의 픽셀 기준 가로/세로 비율. 계산할 수 없으면 None."""
+    if not width or not height or width <= 0 or height <= 0:
+        return None
+    x1, y1, x2, y2 = bbox
+    height_px = (y2 - y1) * height
+    return (x2 - x1) * width / height_px if height_px > 0 else None
 
 
 def parse_args():
@@ -61,8 +74,9 @@ def in_intervals(ms, intervals):
 
 
 def touches_edge(bbox):
-    """bbox가 화면 가장자리에 닿았는지 (잘린 bbox 의심). 쓰러짐 규칙과 같은 기준(fall.EDGE_MARGIN 0.01)을 쓴다."""
-    return touches_frame_edge(bbox)
+    """bbox가 화면 가장자리에 닿았는지 (잘린 bbox 의심)."""
+    x1, y1, x2, y2 = bbox
+    return x1 <= EDGE_MARGIN or y1 <= EDGE_MARGIN or x2 >= 1 - EDGE_MARGIN or y2 >= 1 - EDGE_MARGIN
 
 
 def make_adapter(camera_id):
@@ -132,7 +146,7 @@ def main():
             ratio = pixel_aspect_ratio(obj["bbox"], width, height)
             rows.append({
                 "frame_seq": frame_input["frame_seq"], "ts": ts, "track_id": obj["track_id"],
-                "conf": obj["conf"], "bbox": json.dumps(obj["bbox"]),
+                "class": obj.get("class", ""), "conf": obj["conf"], "bbox": json.dumps(obj["bbox"]),
                 "ratio": round(ratio, 3) if ratio is not None else "",
                 "eligible": obj["track_id"] is not None and obj["conf"] >= min_conf,
                 "in_roi": rule.roi_id in obj["roi_ids"], "edge": touches_edge(obj["bbox"]),
@@ -154,9 +168,9 @@ def main():
                 p2 = (int(x2 * width), int(y2 * height))
                 ratio = pixel_aspect_ratio(obj["bbox"], width, height) or 0
                 color = (0, 0, 255) if obj["track_id"] in active else (
-                    (0, 165, 255) if ratio >= rule.aspect_ratio_min else (0, 200, 0))
+                    (0, 165, 255) if obj.get("class") == "fall" else (0, 200, 0))
                 cv2.rectangle(image, p1, p2, color, 2)
-                cv2.putText(image, f"id{obj['track_id']} r{ratio:.2f}", (p1[0], max(15, p1[1] - 5)),
+                cv2.putText(image, f"id{obj['track_id']} {obj.get('class', '')} r{ratio:.2f}", (p1[0], max(15, p1[1] - 5)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
             cv2.putText(image, f"{ts / 1000:.1f}s", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
             writer.write(image)
@@ -182,8 +196,8 @@ def build_summary(video, fps, stride, rule, events, rows, lying):
     """영상 1개의 요약(마크다운). result.md에 붙여 넣는 용도."""
     lines = [
         f"### {video.name}",
-        f"- fps {fps:.1f}, 처리 간격 {stride}프레임, 기준 aspect_ratio_min {rule.aspect_ratio_min} · "
-        f"hold_ms {rule.hold_ms} · clear_ms {rule.clear_ms}",
+        f"- fps {fps:.1f}, 처리 간격 {stride}프레임, 판정 fall 클래스 · "
+        f"hold_ms {rule.hold_ms} · clear_ms {rule.clear_ms} (비율 참고 기준 {RATIO_REF})",
         "",
         "| 시각(s) | track_id | state | entered_at(s) | ended_at(s) | end_reason | 가장자리 bbox |",
         "|---|---|---|---|---|---|---|",
@@ -202,11 +216,11 @@ def build_summary(video, fps, stride, rule, events, rows, lying):
     if lying:
         lying_ratios = [r["ratio"] for r in in_roi if r["lying_label"]]
         standing_ratios = [r["ratio"] for r in in_roi if not r["lying_label"]]
-        below = sum(1 for v in lying_ratios if v < rule.aspect_ratio_min)
+        below = sum(1 for v in lying_ratios if v < RATIO_REF)
         lines += [
             f"- 누운 구간 비율: {describe(lying_ratios)}",
             f"- 서 있는(그 밖) 구간 비율: {describe(standing_ratios)}",
-            f"- 누운 구간 안에서 기준 미만 객체-프레임: {below}/{len(lying_ratios)} (흔들림으로 후보가 다시 시작될 수 있음)",
+            f"- 누운 구간 안에서 참고 기준 미만 객체-프레임: {below}/{len(lying_ratios)}",
         ]
         for start, end in lying:
             starts = [e for e in events if e["state"] == "start" and start <= e["ts"] <= end + rule.clear_ms]
@@ -214,8 +228,11 @@ def build_summary(video, fps, stride, rule, events, rows, lying):
             lines.append(f"- 누운 구간 {start / 1000:.1f}~{end / 1000:.1f}s: 누운 시각 → start {delay}")
     else:
         lines.append(f"- 전체 비율(ROI 안): {describe([r['ratio'] for r in in_roi])}")
-    edge = sum(1 for r in in_roi if r["edge"] and r["ratio"] >= rule.aspect_ratio_min)
-    lines.append(f"- 기준 이상 객체-프레임 중 가장자리에 닿은 bbox: {edge}")
+    fall_rows = [r for r in in_roi if r["class"] == "fall"]
+    lines.append(f"- fall 클래스 객체-프레임: {len(fall_rows)}/{len(in_roi)}")
+    if lying:
+        lines.append(f"- 누운 구간 안 fall 클래스: {sum(1 for r in fall_rows if r['lying_label'])}"
+                     f"/{sum(1 for r in in_roi if r['lying_label'])}")
     return "\n".join(lines) + "\n"
 
 

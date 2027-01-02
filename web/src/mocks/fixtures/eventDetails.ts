@@ -49,7 +49,6 @@ const RULE_BY_TYPE: Partial<Record<EventType, Record<string, unknown>>> = {
   // event_fall_start.json
   fall: {
     type: 'fall',
-    aspect_ratio_min: 1.2,
     hold_ms: 2000,
     clear_ms: 3000,
     schedule: null,

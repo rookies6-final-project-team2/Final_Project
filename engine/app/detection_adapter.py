@@ -40,7 +40,7 @@ def get_detection_conf(camera_id: str) -> float:
 
 # 카메라 한 대의 프레임을 받아 규칙 모듈에 전달할 FrameInput을 만든다.
 class DetectionAdapter:
-    MODEL_ID="yolo26s-person-v4"  # 12/14 시연 모델 변경(v3 → v4, model/README.md)
+    MODEL_ID="yolo26s-person-fall-v7"  # 1/2 시연 모델 변경(v4 → v7 person · fall 2클래스, model/README.md)
     IMGSZ=960
     TRACKER="bytetrack.yaml"
     
@@ -103,17 +103,22 @@ class DetectionAdapter:
         results = self.model.predict(source=frame, imgsz=self.IMGSZ, conf=self.conf, verbose=False)
         # 한 프레임을 입력했으므로 results[0].boxes에 이번 프레임에서 탐지한 모든 사람의 박스가 있다.
         boxes=results[0].boxes
+        # 모델 클래스 이름(v7: person · fall). 1클래스 모델(v4 이전)은 모두 person이다.
+        classes=[self.model.names[int(c)] for c in boxes.cls.tolist()]
         # 같은 사람 위에 겹쳐 잡힌 좁은 박스를 추적기에 넣기 전에 버린다(box_filter.py).
         # 남기지 않으면 짧은 트랙이 되어 이벤트를 따로 만들고 메인 트랙 ID를 가져가기도 한다.
+        # 한 사람 위의 person · fall 박스는 fall을 남긴다(쓰러짐 판정이 fall 클래스를 보므로).
         if len(boxes)>1:
-            keep=nested_keep_indices(boxes.xyxy.tolist(), boxes.conf.tolist())
+            keep=nested_keep_indices(boxes.xyxy.tolist(), boxes.conf.tolist(),
+                                     priority=[1 if c=="fall" else 0 for c in classes])
             if len(keep)<len(boxes):
                 boxes=boxes[keep]
+                classes=[classes[i] for i in keep]
         # 검출 순서를 유지한다. 아직 추적 ID가 없는 사람도 목록에 남긴다.
         detections=[]
-        # 같은 순번의 픽셀 좌표와 신뢰도를 한 사람의 검출로 묶는다.
-        for bbox, conf in zip(boxes.xyxy.tolist(), boxes.conf.tolist()):
-            detections.append({"bbox":bbox, "conf": conf, "track_id":None})
+        # 같은 순번의 픽셀 좌표와 신뢰도, 클래스를 한 사람의 검출로 묶는다.
+        for bbox, conf, cls_name in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), classes):
+            detections.append({"bbox":bbox, "conf": conf, "track_id":None, "class": cls_name})
         boxes=boxes.cpu().numpy()
         # 검출이 0건이어도 프레임당 한 번 갱신해 사람이 보이지 않은 프레임도 추적에 반영한다.
         tracks=self.tracker.update(boxes, frame)
@@ -138,8 +143,9 @@ class DetectionAdapter:
             # 화면 밖으로 벗어나 면적이 사라지는 등 좌표가 유효하지 않은 검출만 제외한다.
             except ValueError:
                 continue
-            # 규칙 모듈에 전달할 사람 객체에는 정규화 좌표와 클래스, 신뢰도, 추적 ID를 담는다.
-            person={"conf": round(detection["conf"], 3), "track_id":detection['track_id'], "class":"person", "bbox": normalize_bbox}
+            # 규칙 모듈에 전달할 사람 객체에는 정규화 좌표와 클래스(person · fall), 신뢰도, 추적 ID를 담는다.
+            person={"conf": round(detection["conf"], 3), "track_id":detection['track_id'],
+                    "class": detection.get("class", "person"), "bbox": normalize_bbox}
                         
             objects.append(person)
         return objects

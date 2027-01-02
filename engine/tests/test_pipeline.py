@@ -42,7 +42,7 @@ def frame(seq, ts, ts_source="ntp", delay=8, cam="cam1"):
 
 
 class FakeAdapter:
-    MODEL_ID = "yolo26s-person-v4"
+    MODEL_ID = "yolo26s-person-fall-v7"
     conf = 0.10
 
     def __init__(self, objects_at=None, infer_ms=20.0):
@@ -125,7 +125,7 @@ def test_one_frame_publishes_one_detections():
     assert len(det) == 1 and pub.of("event") == []
     d = det[0]
     assert (d["camera_id"], d["engine_run_id"], d["frame_seq"], d["ts"], d["recv_ts"]) == ("cam1", RUN_ID, 1530, T0, T0 + 8)
-    assert (d["ts_source"], d["infer_ms"], d["model"], d["width"], d["height"]) == ("ntp", 20.0, "yolo26s-person-v4", 1280, 720)
+    assert (d["ts_source"], d["infer_ms"], d["model"], d["width"], d["height"]) == ("ntp", 20.0, "yolo26s-person-fall-v7", 1280, 720)
     assert d["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
     assert out["objects"][0]["roi_ids"] == ["roi-store", "roi-full"]
 
@@ -459,7 +459,7 @@ def test_status_values_over_last_window():
     assert s["fps_in"] == 2.0 and s["fps_infer"] == 0.8
     assert s["delay_ms_avg"] == 17.0  # (16+17+18)/3, recv 프레임 제외
     assert s["infer_ms_avg"] == 20.0
-    assert (s["engine_version"], s["model"], s["config_source"], s["config_version"]) == ("test", "yolo26s-person-v4", "file", 2)
+    assert (s["engine_version"], s["model"], s["config_source"], s["config_version"]) == ("test", "yolo26s-person-fall-v7", "file", 2)
     clock.now += 10  # 창 밖으로 밀려나면 0 · null
     s = pipe.status_message("online")
     assert (s["fps_in"], s["fps_infer"], s["delay_ms_avg"], s["infer_ms_avg"]) == (0.0, 0.0, None, None)
@@ -743,13 +743,13 @@ def test_trespass03_demo_roi_loads():
 
 
 def test_cam2_fall_night_demo_roi_loads():
-    """cam2 시연 영상용 ROI(roi_cam2_fall_night.json)가 cam2에서 읽히고, 누운 사람이 2초 넘게 이어지면 fall start."""
+    """cam2 시연 영상용 ROI(roi_cam2_fall_night.json)가 cam2에서 읽히고, fall로 검출된 사람이 2초 넘게 이어지면 fall start."""
     setup = load_roi_setup("cam2", SAMPLES / "roi_cam2_fall_night.json")
     assert setup.rule_engine is not None and setup.config_source == "file" and setup.config_version == 1
-    lying = [0.40, 0.55, 0.52, 0.62]  # 1280x720 기준 가로 153.6px · 세로 50.4px, 비율 약 3.0
+    lying = [0.40, 0.55, 0.52, 0.62]  # 누운 사람 박스
     starts = []
     for i in range(0, 31):  # 15fps, 0~2000ms
         out = setup.rule_engine.process({"ts": 1000 + i * 1000 // 15, "ts_source": "ntp", "width": 1280, "height": 720,
-                                         "objects": [{"track_id": 1, "class": "person", "conf": 0.9, "bbox": lying}]})
+                                         "objects": [{"track_id": 1, "class": "fall", "conf": 0.9, "bbox": lying}]})
         starts += [e for e in out.get("events", []) if e["type"] == "fall" and e["state"] == "start"]
     assert len(starts) == 1 and starts[0]["roi_id"] == "roi-full"

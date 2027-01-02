@@ -93,9 +93,6 @@ def _validate_rule(rule):
             raise ValueError("dwell_ms는 10000~600000 범위여야 합니다.")
     elif kind == "fall":
         _positive_int(rule, "hold_ms")
-        ratio = rule.get("aspect_ratio_min")
-        if type(ratio) not in (int, float) or not 0 < ratio < float("inf"):
-            raise ValueError("aspect_ratio_min은 유한한 양수여야 합니다.")
     return kind
 
 
